@@ -30,7 +30,6 @@ IGNORE_IDS=(
   RUSTSEC-2023-0071 # rsa — optional MySQL backend only; must remain unbuilt
   RUSTSEC-2026-0235 # rkyv — lockfile-only, never compiled into this app
   RUSTSEC-2024-0429 # glib — Linux-only GTK3 binding, never compiled on macOS
-  RUSTSEC-2026-0594 # cookie — PrivateJar nonce reuse across fork(); app does not fork()
 )
 
 # Two sources of truth for one list is how the previous claim went stale, so a
