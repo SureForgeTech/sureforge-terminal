@@ -1,0 +1,1 @@
+- [SECURITY] Take cookie 0.18.3 for RUSTSEC-2026-0594, private cookie nonces that can repeat in a process that forks, and drop the advisory exception it makes unnecessary (#639)

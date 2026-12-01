@@ -47,12 +47,6 @@ ignore = [
   # RE-EVALUATE WHEN: Tauri upgrades gtk-rs/glib >= 0.20.0, a Linux target
   # is added, or `cargo tree` stops reporting glib as unbuilt.
   "RUSTSEC-2024-0429",
-
-  # cookie 0.18.1 — PrivateJar nonce reuse across fork() (GHSA-8wcq-xq25-7fhm).
-  # Accepted because this desktop app does not fork() worker processes or use
-  # PrivateJar across forked processes.
-  # RE-EVALUATE WHEN: cookie >= 0.18.3 is bumped in Cargo.lock.
-  "RUSTSEC-2026-0594",
 ]
 # Note: cargo audit also reports gtk-rs GTK3 bindings (atk/gdk/gtk/…) as
 # "unmaintained". Those are Linux-only deps Tauri links for its Linux target;

@@ -54,7 +54,7 @@ it("applies exceptions only after checking both macOS dependency graphs", () => 
   expect(result.calls).toEqual([
     "tree --locked --edges normal,build --target aarch64-apple-darwin --prefix none --format {p}",
     "tree --locked --edges normal,build --target x86_64-apple-darwin --prefix none --format {p}",
-    "audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0235 --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2026-0594",
+    "audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0235 --ignore RUSTSEC-2024-0429",
   ]);
 }, 30_000);
 
