@@ -448,8 +448,9 @@ export const useHostsStore = create<HostsState>()(
         return hostId;
       },
       // UX-19: soft delete with an undo window. The record leaves the
-      // inventory at once and is stashed here; the Keychain wipe and the
-      // tombstone follow the window's expiry unless Undo cancels them.
+      // inventory at once and is stashed here. The Keychain wipe follows the
+      // window's expiry unless Undo cancels it; the vault tombstone is
+      // written now and cleared on undo.
       deleteHost: (hostId) => {
         const target = get().hosts.find((host) => host.id === hostId);
         if (!target) {
