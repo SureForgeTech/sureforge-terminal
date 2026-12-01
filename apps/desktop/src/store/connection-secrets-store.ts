@@ -32,6 +32,13 @@ interface ConnectionSecretsState {
   hydrateHostSecrets: (hostId: string) => Promise<ConnectionSecretRecord | undefined>;
   setHostSecrets: (hostId: string, values: ConnectionSecretValues) => void;
   clearHostSecrets: (hostId: string) => void;
+  /**
+   * Drop the in-memory copy of a host's credentials without wiping the
+   * Keychain entry. A host delete uses this so the credentials stop being
+   * offered at once while the Keychain wipe waits for the undo window's
+   * expiry — an Undo inside that window must find them still there.
+   */
+  clearHostSecretsCache: (hostId: string) => void;
 }
 
 let cacheGeneration = 0;
@@ -182,6 +189,30 @@ async function persistSecretsWithIdentityRouting(
   }
 }
 
+/**
+ * Drop the in-memory copy of a host's credentials, without touching the
+ * Keychain. A host delete uses this so the credentials stop being offered at
+ * once while the Keychain wipe waits for the undo window's expiry — an Undo
+ * inside that window must find them still there.
+ */
+function clearHostSecretsCache(
+  hostId: string,
+  set: (update: (state: ConnectionSecretsState) => Partial<ConnectionSecretsState>) => void
+) {
+  invalidateHostHydration(hostId);
+  hostCancellations.set(hostId, (hostCancellations.get(hostId) ?? 0) + 1);
+  const prompt = useConnectionSecretPromptStore.getState();
+  if (prompt.pendingRequest?.hostId === hostId) prompt.clearPrompt(false);
+  set((state) => {
+    const nextSecrets = { ...state.secretsByHostId };
+    delete nextSecrets[hostId];
+
+    return {
+      secretsByHostId: nextSecrets,
+    };
+  });
+}
+
 export const useConnectionSecretsStore = create<ConnectionSecretsState>((set, get) => ({
   secretsByHostId: {},
   hydrateHostSecrets: async (hostId): Promise<ConnectionSecretRecord | undefined> => {
@@ -272,18 +303,7 @@ export const useConnectionSecretsStore = create<ConnectionSecretsState>((set, ge
     });
   },
   clearHostSecrets: (hostId) => {
-    invalidateHostHydration(hostId);
-    hostCancellations.set(hostId, (hostCancellations.get(hostId) ?? 0) + 1);
-    const prompt = useConnectionSecretPromptStore.getState();
-    if (prompt.pendingRequest?.hostId === hostId) prompt.clearPrompt(false);
-    set((state) => {
-      const nextSecrets = { ...state.secretsByHostId };
-      delete nextSecrets[hostId];
-
-      return {
-        secretsByHostId: nextSecrets,
-      };
-    });
+    clearHostSecretsCache(hostId, set);
 
     if (!isTauriRuntime()) {
       return;
@@ -296,6 +316,9 @@ export const useConnectionSecretsStore = create<ConnectionSecretsState>((set, ge
     void clearNativeHostSecrets(hostId).catch((error) => {
       logSecretPersistenceError("clear", hostId, error);
     });
+  },
+  clearHostSecretsCache: (hostId) => {
+    clearHostSecretsCache(hostId, set);
   },
 }));
 

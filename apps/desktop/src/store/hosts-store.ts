@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createTermsnipStorage } from "../lib/persistence";
+import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
+import { isTauriRuntime } from "../lib/backend-runtime";
+import { clearNativeHostSecrets } from "../lib/native-secrets";
 import { useGroupSettingsStore } from "./group-settings-store";
 import { buildHostSearchText, parseEnvironmentVariables, splitCommaList } from "../lib/utils";
 import {
@@ -27,6 +30,12 @@ interface HostFilters {
   activeTag: string;
   favoritesOnly: boolean;
 }
+
+// UX-19: undoable delete. The record leaves the inventory immediately and is
+// stashed here until the undo window expires. The Keychain wipe is deferred to
+// that expiry, so an Undo inside the window leaves the credentials usable.
+const UNDO_WINDOW_KEY = "hosts:delete";
+const UNDO_WINDOW_MS = 5_000;
 
 function normalizeTags(tags: string[]) {
   return tags.filter((tag) => tag.trim() && tag.trim().toLowerCase() !== "favorite");
@@ -271,6 +280,42 @@ export function collectHostTags(hosts: HostRecord[]) {
   );
 }
 
+/**
+ * Wipe a host's saved credentials from the Keychain. The browser runtime has
+ * no Keychain, so this is a no-op there. A failed wipe must not block the
+ * deletion, so the error is swallowed.
+ */
+export async function clearHostSecretsById(hostId: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  try {
+    await clearNativeHostSecrets(hostId);
+  } catch {
+    // The record is already gone from the inventory; a failed Keychain wipe
+    // cannot be surfaced to a user who no longer has the host.
+  }
+}
+
+/**
+ * Finalise a deletion: forget the pending cleanup, drop the stash if it still
+ * belongs to this host, and wipe the Keychain unless the host exists again.
+ */
+function finalizeHostDeletion(
+  deleted: HostRecord,
+  get: () => HostsState,
+  set: (update: (state: HostsState) => Partial<HostsState>) => void
+) {
+  const stillUsed = get().hosts.some((host) => host.id === deleted.id);
+  set((state) => ({
+    pendingDeletedHost: state.pendingDeletedHost?.id === deleted.id ? undefined : state.pendingDeletedHost,
+    pendingSecretCleanupIds: state.pendingSecretCleanupIds.filter((entry) => entry !== deleted.id),
+  }));
+  if (!stillUsed) {
+    void clearHostSecretsById(deleted.id);
+  }
+}
+
 export function applyHostFilters(hosts: HostRecord[], filters: HostFilters) {
   const trimmedQuery = filters.query.trim().toLowerCase();
 
@@ -316,9 +361,31 @@ export function sortHostCollection(hosts: HostRecord[]) {
 
 interface HostsState {
   hosts: HostRecord[];
+  /** Record removed by the most recent delete, pending expiry or undo. */
+  pendingDeletedHost?: HostRecord;
+  /**
+   * Host ids whose Keychain wipe is deferred to the undo window's expiry.
+   * Persisted, so a quit inside the window still wipes at the next start.
+   */
+  pendingSecretCleanupIds: string[];
   createHost: (values: HostFormValues) => string;
   updateHost: (hostId: string, values: HostFormValues) => string;
   deleteHost: (hostId: string) => void;
+  /**
+   * Restore the pending deleted host, but only if it is the one named by
+   * `hostId`, so an Undo bound to an older deletion cannot restore a newer one.
+   */
+  restoreDeletedHost: (hostId: string) => HostRecord | undefined;
+  /**
+   * End the undo window now without restoring. Used when the inventory is
+   * replaced (config import) while a delete is pending.
+   */
+  expirePendingDeletion: () => void;
+  /**
+   * Run the Keychain wipes a quit inside the undo window left behind. A host
+   * that exists again is skipped, because its credentials are in use.
+   */
+  reconcilePendingCleanups: () => void;
   toggleFavorite: (hostId: string) => void;
   markConnected: (hostId: string) => void;
   setSnippetCounts: (counts: Record<string, number>) => void;
@@ -364,6 +431,7 @@ export const useHostsStore = create<HostsState>()(
   persist(
     (set, get) => ({
       hosts: sortHostCollection(sampleHosts),
+      pendingSecretCleanupIds: [],
       createHost: (values) => {
         const host = createHostRecord(values);
         set((state) => ({
@@ -379,13 +447,82 @@ export const useHostsStore = create<HostsState>()(
         useVaultSyncStore.getState().clearDeleted("hosts", hostId);
         return hostId;
       },
-      deleteHost: (hostId) =>
-        set((state) => {
-          useVaultSyncStore.getState().markDeleted("hosts", hostId);
-          return {
-            hosts: deleteHostFromCollection(state.hosts, hostId),
-          };
-        }),
+      // UX-19: soft delete with an undo window. The record leaves the
+      // inventory at once and is stashed here; the Keychain wipe and the
+      // tombstone follow the window's expiry unless Undo cancels them.
+      deleteHost: (hostId) => {
+        const target = get().hosts.find((host) => host.id === hostId);
+        if (!target) {
+          return;
+        }
+
+        const finalize = (deleted: HostRecord) => finalizeHostDeletion(deleted, get, set);
+
+        const stale = get().pendingDeletedHost;
+        expireUndoWindowNow(UNDO_WINDOW_KEY, () => {
+          if (stale) {
+            finalize(stale);
+          }
+        });
+        // The removal and the durable cleanup record are one state change, so
+        // they are persisted together.
+        set((state) => ({
+          pendingDeletedHost: target,
+          pendingSecretCleanupIds: Array.from(new Set([...state.pendingSecretCleanupIds, hostId])),
+          hosts: deleteHostFromCollection(state.hosts, hostId),
+        }));
+        useVaultSyncStore.getState().markDeleted("hosts", hostId);
+        startUndoWindow(UNDO_WINDOW_KEY, UNDO_WINDOW_MS, () => finalize(target));
+      },
+      restoreDeletedHost: (hostId) => {
+        const stash = get().pendingDeletedHost;
+        if (!stash || stash.id !== hostId) {
+          return undefined;
+        }
+        if (get().hosts.some((host) => host.id === stash.id)) {
+          // The inventory already has this id (e.g. an import brought it
+          // back): restoring would duplicate it.
+          get().expirePendingDeletion();
+          return undefined;
+        }
+        cancelUndoWindow(UNDO_WINDOW_KEY);
+        const restored = {
+          ...stash,
+          updatedAt: restoredUpdatedAt("hosts", stash.id, stash.updatedAt),
+        };
+        useVaultSyncStore.getState().clearDeleted("hosts", stash.id);
+        set((state) => ({
+          pendingDeletedHost: undefined,
+          pendingSecretCleanupIds: state.pendingSecretCleanupIds.filter((entry) => entry !== stash.id),
+          hosts: sortHostCollection([...state.hosts, restored]),
+        }));
+        return restored;
+      },
+      expirePendingDeletion: () => {
+        const stash = get().pendingDeletedHost;
+        if (!stash) {
+          return;
+        }
+        cancelUndoWindow(UNDO_WINDOW_KEY);
+        finalizeHostDeletion(stash, get, set);
+      },
+      reconcilePendingCleanups: () => {
+        // A live undo window owns its own id; leave that one alone.
+        const live = get().pendingDeletedHost?.id;
+        const due = get().pendingSecretCleanupIds.filter((entry) => entry !== live);
+        if (due.length === 0) {
+          return;
+        }
+        const inUse = new Set(get().hosts.map((host) => host.id));
+        set((state) => ({
+          pendingSecretCleanupIds: state.pendingSecretCleanupIds.filter((entry) => !due.includes(entry)),
+        }));
+        for (const hostId of due) {
+          if (!inUse.has(hostId)) {
+            void clearHostSecretsById(hostId);
+          }
+        }
+      },
       toggleFavorite: (hostId) =>
         set((state) => ({
           hosts: toggleHostFavoriteInCollection(state.hosts, hostId),
@@ -525,12 +662,22 @@ export const useHostsStore = create<HostsState>()(
       merge: (persistedState, currentState) => {
         const persistedHosts =
           (persistedState as Partial<HostsState> | undefined)?.hosts ?? currentState.hosts;
+        const persistedCleanups = (persistedState as Partial<HostsState> | undefined)
+          ?.pendingSecretCleanupIds;
 
         return {
           ...currentState,
           ...(persistedState as Partial<HostsState>),
           hosts: sortHostCollection(persistedHosts),
+          pendingSecretCleanupIds: Array.isArray(persistedCleanups) ? persistedCleanups : [],
+          // The stash is deliberately not persisted: a host deleted before a
+          // quit is gone for good, and only its Keychain wipe is still owed.
+          pendingDeletedHost: undefined,
         };
+      },
+      onRehydrateStorage: () => () => {
+        // Run after the store is assigned (hydration may finish synchronously).
+        setTimeout(() => useHostsStore.getState().reconcilePendingCleanups(), 0);
       },
     }
   )
