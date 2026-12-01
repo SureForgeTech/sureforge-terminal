@@ -1,0 +1,1 @@
+- [FEATURE] Deleting a host can be undone within a short window, which restores the host, its key assignments and its snippet targets, and keeps its saved credentials until that window closes (#640)

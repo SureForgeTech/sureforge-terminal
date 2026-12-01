@@ -6,7 +6,8 @@ import { describeHostRuntime, formatEnvironmentVariables, formatHostAddress, for
 import { useAppStore } from "../store/app-store";
 import { useConnectionSecretsStore } from "../store/connection-secrets-store";
 import { useHostsStore } from "../store/hosts-store";
-import { deleteHostAndCascade } from "../store/cascade-actions";
+import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade-actions";
+import { pushUndoToast } from "../lib/undo-toast";
 import { useKnownHostsStore } from "../store/known-hosts-store";
 import { HostEditor } from "../components/hosts/HostEditor";
 import { HostFilterBar } from "../components/hosts/HostFilterBar";
@@ -544,9 +545,23 @@ export function HostsPage() {
         onCancel={() => setHostPendingDelete(null)}
         onConfirm={() => {
           if (hostPendingDelete) {
-            deleteHostAndCascade(hostPendingDelete);
+            const deletedHostId = hostPendingDelete;
+            // The label is read before the delete, while the record is still
+            // in the inventory.
+            const deletedLabel = hostsById[deletedHostId]?.label ?? deletedHostId;
+            const links = deleteHostAndCascade(deletedHostId);
             setHostPendingDelete(null);
             updateParams({ focus: null, edit: null });
+            // UX-19: the delete is undoable within the hosts store's undo
+            // window. Undo restores the host record and the links the cascade
+            // severed; the Keychain wipe waits for that window to expire.
+            pushUndoToast("hosts", `Deleted host "${deletedLabel}"`, () => {
+              // Bound to this host's id: a no-op if a newer delete replaced it.
+              const restored = useHostsStore.getState().restoreDeletedHost(deletedHostId);
+              if (restored) {
+                restoreHostDeletionLinks(deletedHostId, links);
+              }
+            });
           }
         }}
       />

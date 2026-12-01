@@ -931,9 +931,11 @@ export function applyImportedLocalConfigBundle(bundle: unknown, options: ApplyLo
   useSnippetsStore.getState().expirePendingDeletion();
   useKeysStore.getState().expirePendingDeletion();
   useIdentitiesStore.getState().expirePendingDeletion();
+  useHostsStore.getState().expirePendingDeletion();
   dismissUndoToast("snippets");
   dismissUndoToast("keys");
   dismissUndoToast("identities");
+  dismissUndoToast("hosts");
   const importedVault = getImportedVaultMetadata(importedBundle);
   if (importedVault?.vaultId) {
     useAppStore.getState().setVaultId(importedVault.vaultId);

@@ -41,6 +41,11 @@ interface SnippetsState {
   duplicateSnippet: (snippetId: string) => string;
   markSnippetRun: (snippetId: string) => void;
   removeHostFromAllTargets: (hostId: string) => void;
+  /**
+   * Add a host back to a snippet's targets. Used by an Undo of a host delete,
+   * which must put the snippet's links back where they were.
+   */
+  addHostToTargets: (snippetId: string, hostId: string) => void;
 }
 
 export const useSnippetsStore = create<SnippetsState>()(
@@ -149,6 +154,16 @@ export const useSnippetsStore = create<SnippetsState>()(
               ...snippet,
               targetHostIds: snippet.targetHostIds.filter((id) => id !== hostId),
             }))
+          ),
+        })),
+      addHostToTargets: (snippetId, hostId) =>
+        set((state) => ({
+          snippets: sortSnippets(
+            state.snippets.map((snippet) =>
+              snippet.id === snippetId && !snippet.targetHostIds.includes(hostId)
+                ? { ...snippet, targetHostIds: [...snippet.targetHostIds, hostId] }
+                : snippet
+            )
           ),
         })),
       markSnippetRun: (snippetId) =>
