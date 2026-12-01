@@ -142,6 +142,44 @@ describe("host delete undo", () => {
     expect(useHostsStore.getState().pendingSecretCleanupIds).toEqual([]);
   });
 
+  it("a wipe owed for a host that exists again is skipped", () => {
+    // The host is back in the inventory, so its credentials are in use.
+    useHostsStore.setState({ pendingSecretCleanupIds: [HOST_ID] });
+
+    useHostsStore.getState().reconcilePendingCleanups();
+    expect(nativeMocks.clearHostSecrets).not.toHaveBeenCalled();
+    expect(useHostsStore.getState().pendingSecretCleanupIds).toEqual([]);
+  });
+
+  it("reconcile leaves a live undo window's own wipe alone", () => {
+    deleteHostAndCascade(HOST_ID);
+    useHostsStore.getState().reconcilePendingCleanups();
+    expect(nativeMocks.clearHostSecrets).not.toHaveBeenCalled();
+    expect(useHostsStore.getState().pendingSecretCleanupIds).toEqual([HOST_ID]);
+  });
+
+  it("ending the window early still wipes unless the inventory uses the host", () => {
+    deleteHostAndCascade(HOST_ID);
+    useHostsStore.getState().expirePendingDeletion();
+    expect(nativeMocks.clearHostSecrets).toHaveBeenCalledWith(HOST_ID);
+    expect(useHostsStore.getState().pendingDeletedHost).toBeUndefined();
+    expect(useHostsStore.getState().pendingSecretCleanupIds).toEqual([]);
+
+    // The window is gone, so the timer must not fire a second wipe.
+    nativeMocks.clearHostSecrets.mockClear();
+    vi.advanceTimersByTime(10_000);
+    expect(nativeMocks.clearHostSecrets).not.toHaveBeenCalled();
+  });
+
+  it("ending the window early skips the wipe when the inventory still has the host", () => {
+    deleteHostAndCascade(HOST_ID);
+    // An import replaced the inventory with one that still has this host.
+    useHostsStore.setState({ hosts: initial.hosts });
+    useHostsStore.getState().expirePendingDeletion();
+    expect(nativeMocks.clearHostSecrets).not.toHaveBeenCalled();
+    expect(useHostsStore.getState().pendingSecretCleanupIds).toEqual([]);
+  });
+
   it("a stale host Undo does not restore a newer deletion", () => {
     const otherId = useHostsStore
       .getState()
@@ -174,5 +212,37 @@ describe("host delete undo", () => {
 
     deleteHostAndCascade(HOST_ID);
     expect(useConnectionSecretsStore.getState().secretsByHostId[HOST_ID]).toBeUndefined();
+  });
+
+  it("undo restores a host that was assigned to two keys", () => {
+    // An imported configuration may list one host on two keys, so the restore
+    // must put it back on both rather than only the last one.
+    const otherKeyId = "key-second";
+    useKeysStore.setState({
+      keys: useKeysStore.getState().keys.map((key) =>
+        key.id === KEY_ID ? { ...key, assignedHostIds: [...key.assignedHostIds, "other-host"] } : key
+      ),
+    });
+    useKeysStore.setState({
+      keys: [
+        ...useKeysStore.getState().keys,
+        {
+          ...useKeysStore.getState().keys[0],
+          id: otherKeyId,
+          label: "Second key",
+          assignedHostIds: [HOST_ID],
+        },
+      ],
+    });
+
+    const links = deleteHostAndCascade(HOST_ID);
+    expect(links.keyIds).toEqual(expect.arrayContaining([KEY_ID, otherKeyId]));
+
+    restoreHostDeletionLinks(HOST_ID, links);
+    const assigned = useKeysStore
+      .getState()
+      .keys.filter((key) => key.assignedHostIds.includes(HOST_ID))
+      .map((key) => key.id);
+    expect(assigned).toEqual(expect.arrayContaining([KEY_ID, otherKeyId]));
   });
 });

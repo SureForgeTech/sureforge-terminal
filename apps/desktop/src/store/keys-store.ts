@@ -110,6 +110,12 @@ interface KeysState {
   expirePendingDeletion: () => void;
   assignHost: (keyId: string, hostId: string) => void;
   unassignHostFromAll: (hostId: string) => void;
+  /**
+   * Put a host back on exactly the keys it was assigned to before a delete.
+   * Unlike `assignHost`, which enforces one key per host, this restores the
+   * set as it was — an imported configuration may list a host on two keys.
+   */
+  restoreHostAssignments: (hostId: string, keyIds: string[]) => void;
 }
 
 // Finalise a deletion: forget the pending cleanup, drop the stash if it still
@@ -267,6 +273,25 @@ export const useKeysStore = create<KeysState>()(
                   ? new Date().toISOString()
                   : key.updatedAt,
             }))
+          ),
+        })),
+      restoreHostAssignments: (hostId, keyIds) =>
+        set((state) => ({
+          keys: sortKeys(
+            state.keys.map((key) => {
+              const assigned = key.assignedHostIds.includes(hostId);
+              const shouldBeAssigned = keyIds.includes(key.id);
+              if (assigned === shouldBeAssigned) {
+                return key;
+              }
+              return {
+                ...key,
+                assignedHostIds: shouldBeAssigned
+                  ? Array.from(new Set([...key.assignedHostIds, hostId]))
+                  : key.assignedHostIds.filter((entry) => entry !== hostId),
+                updatedAt: new Date().toISOString(),
+              };
+            })
           ),
         })),
     }),

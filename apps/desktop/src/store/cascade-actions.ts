@@ -68,9 +68,7 @@ export function deleteHostAndCascade(hostId: string): HostDeletionLinks {
  * hosts store, which owns the undo window.
  */
 export function restoreHostDeletionLinks(hostId: string, links: HostDeletionLinks) {
-  for (const keyId of links.keyIds) {
-    useKeysStore.getState().assignHost(keyId, hostId);
-  }
+  useKeysStore.getState().restoreHostAssignments(hostId, links.keyIds);
   for (const snippetId of links.snippetIds) {
     useSnippetsStore.getState().addHostToTargets(snippetId, hostId);
   }

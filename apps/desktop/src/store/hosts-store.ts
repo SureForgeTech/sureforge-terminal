@@ -659,6 +659,12 @@ export const useHostsStore = create<HostsState>()(
           hosts: sortHostCollection(state?.hosts ?? sampleHosts),
         };
       },
+      // UX-19: the undo stash is session-only, but the pending Keychain
+      // cleanups are persisted so they survive quitting inside the window.
+      partialize: (state) => ({
+        hosts: state.hosts,
+        pendingSecretCleanupIds: state.pendingSecretCleanupIds,
+      }),
       merge: (persistedState, currentState) => {
         const persistedHosts =
           (persistedState as Partial<HostsState> | undefined)?.hosts ?? currentState.hosts;
