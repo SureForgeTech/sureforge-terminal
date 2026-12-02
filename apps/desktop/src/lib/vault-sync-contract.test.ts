@@ -244,7 +244,10 @@ describe("vault sync contract", () => {
         ...envelope,
         cipher: {
           ...envelope.cipher,
-          ciphertext: "tampered-ciphertext",
+          // Rewritten without recomputing the check: the check is unkeyed, so
+          // this is a corrupted ciphertext rather than an adversary's edit —
+          // an adversary would recompute the digest to match.
+          ciphertext: "corrupted-ciphertext",
         },
       },
       {
