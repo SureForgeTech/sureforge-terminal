@@ -7,6 +7,7 @@ import {
   inspectVaultSyncEnvelope,
   parseVaultSyncEnvelope,
   parseVaultSyncTrustPolicy,
+  type VaultSyncEnvelope,
 } from "./vault-sync-contract";
 
 const baseBundle: LocalConfigBundle = {
@@ -125,7 +126,88 @@ describe("vault sync contract", () => {
     expect(envelope.digest.value).toHaveLength(64);
   });
 
-  it("inspects a valid fast-forward envelope and verifies its digest", async () => {
+  // #479: the envelope is a versioned wire format, so an envelope written by
+  // one build has to keep parsing in the next one.
+  //
+  // The fixture below is a literal envelope captured from the base commit
+  // 336e3ab, not one this build produces: an envelope this build writes and
+  // this build re-reads would agree with itself by construction, and a change
+  // to the material that is hashed would go unnoticed. A literal breaks that
+  // self-agreement — if the material, the joiner, or the field list changes,
+  // the check no longer matches the value a previous build wrote, and this
+  // test fails while the rest of the suite stays green.
+  //
+  // What protects the format is that the parser must accept this literal and
+  // the writer must reproduce its value, both of which are asserted below.
+  // The shape of the literal itself is asserted too, but that only fails if
+  // someone edits the literal: it is documentation of what the envelope looks
+  // like, not the guard. The writer's own key set is asserted in the test
+  // that follows, because a rename there is a format change that should be
+  // noticed rather than stumbled into.
+  it("accepts an envelope written by a previous build, unchanged", async () => {
+    const writtenElsewhere: VaultSyncEnvelope = {
+      header: {
+        schema: "terminal-workspace-sync",
+        version: 1,
+        payloadKind: "local-config-bundle",
+        vaultId: "vault-current",
+        sourceDeviceId: "device-a",
+        snapshotId: "snapshot-next",
+        baseSnapshotId: "snapshot-current",
+        exportedAt: "2026-04-04T16:30:00.000Z",
+        recordCounts: { hosts: 1, keys: 1, snippets: 1, knownHosts: 1 },
+        deletionCounts: { hosts: 1, keys: 0, snippets: 0, knownHosts: 1 },
+      },
+      cipher: {
+        algorithm: "AES-256-GCM",
+        keyId: "wrap-key-1",
+        nonce: "nonce-value",
+        ciphertext: "ciphertext-value",
+        authTag: "auth-tag-value",
+      },
+      digest: {
+        algorithm: "SHA-256",
+        value: "067335420dc8066b15d74cd72ce291b744b9007356cf9669d86fa51a3ad10bdb",
+      },
+    };
+
+    expect(Object.keys(writtenElsewhere).sort()).toEqual(["cipher", "digest", "header"]);
+    expect(Object.keys(writtenElsewhere.digest).sort()).toEqual(["algorithm", "value"]);
+    expect(writtenElsewhere.digest.algorithm).toBe("SHA-256");
+
+    const analysis = await inspectVaultSyncEnvelope(
+      JSON.parse(JSON.stringify(writtenElsewhere)) as VaultSyncEnvelope,
+      {
+        vaultId: "vault-current",
+        lastAppliedSnapshotId: "snapshot-next",
+      }
+    );
+    expect(analysis.corruptionCheckPassed).toBe(true);
+  });
+
+  // The same golden value, asserted against what this build writes, so the
+  // check and the writer cannot drift apart. The writer's key set is asserted
+  // here rather than on the literal: renaming a key the writer emits is a
+  // format change, and it should fail this test rather than pass silently.
+  // Adding a key — #479's planned `signature` — will fail it too, which is
+  // the point: a new wire field is a format change someone should choose.
+  it("writes the same check for the same content as the base commit", async () => {
+    const envelope = await buildVaultSyncEnvelope(baseBundle, {
+      algorithm: "AES-256-GCM",
+      keyId: "wrap-key-1",
+      nonce: "nonce-value",
+      ciphertext: "ciphertext-value",
+      authTag: "auth-tag-value",
+    });
+
+    expect(Object.keys(envelope).sort()).toEqual(["cipher", "digest", "header"]);
+    expect(Object.keys(envelope.digest).sort()).toEqual(["algorithm", "value"]);
+    expect(envelope.digest.value).toBe(
+      "067335420dc8066b15d74cd72ce291b744b9007356cf9669d86fa51a3ad10bdb"
+    );
+  });
+
+  it("inspects a valid fast-forward envelope and passes its corruption check", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
       keyId: "wrap-key-1",
@@ -140,11 +222,15 @@ describe("vault sync contract", () => {
     });
 
     expect(analysis.strategy).toBe("fast_forward");
-    expect(analysis.digestMatches).toBe(true);
+    expect(analysis.corruptionCheckPassed).toBe(true);
     expect(analysis.header.deletionCounts.hosts).toBe(1);
   });
 
-  it("detects digest tampering and classifies cross-vault adoption", async () => {
+  // The ciphertext is rewritten here WITHOUT recomputing the check, so this
+  // is a corruption scenario. The check does not detect an adversary: anyone
+  // who rewrites the envelope can recompute the digest and make it match.
+  // See the note on `digest` in the contract.
+  it("detects a corrupted cipher and classifies cross-vault adoption", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
       keyId: "wrap-key-1",
@@ -158,7 +244,10 @@ describe("vault sync contract", () => {
         ...envelope,
         cipher: {
           ...envelope.cipher,
-          ciphertext: "tampered-ciphertext",
+          // Rewritten without recomputing the check: the check is unkeyed, so
+          // this is a corrupted ciphertext rather than an adversary's edit —
+          // an adversary would recompute the digest to match.
+          ciphertext: "corrupted-ciphertext",
         },
       },
       {
@@ -168,7 +257,7 @@ describe("vault sync contract", () => {
     );
 
     expect(analysis.strategy).toBe("adopt_vault");
-    expect(analysis.digestMatches).toBe(false);
+    expect(analysis.corruptionCheckPassed).toBe(false);
   });
 
   it("classifies same-snapshot and divergent envelopes without parsing", () => {

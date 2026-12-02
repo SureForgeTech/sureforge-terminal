@@ -30,9 +30,33 @@ interface VaultSyncCipherPayload {
   authTag: string;
 }
 
-interface VaultSyncEnvelope {
+/**
+ * A written envelope.
+ *
+ * Exported so a test can hold a literal envelope written by an earlier build
+ * and prove the current build still accepts it, which is the only way to pin
+ * the wire format rather than this build's own output.
+ */
+export interface VaultSyncEnvelope {
   header: VaultSyncEnvelopeHeader;
   cipher: VaultSyncCipherPayload;
+  /**
+   * An unkeyed SHA-256 over the header and the cipher.
+   *
+   * #479: this is a CORRUPTION CHECK, not a tamper check. It has no key, so
+   * anyone who can rewrite the envelope can recompute the digest and make it
+   * match again. What it detects is damage in transit or on disk — a truncated
+   * ciphertext, a mangled field — not an adversary.
+   *
+   * The field names on the wire are fixed: an envelope written by one build
+   * has to keep parsing in the next one, so `digest`, `algorithm` and the
+   * `"SHA-256"` value stay exactly as they are, here and in the JSON.
+   *
+   * Do not rename this property to match the names below. The property name
+   * *is* the wire key, so renaming it would change the JSON every envelope
+   * serialises and break every envelope already written. The names that were
+   * changed are the analysis result and the helpers, which no envelope carries.
+   */
   digest: {
     algorithm: "SHA-256";
     value: string;
@@ -46,7 +70,14 @@ interface VaultSyncLocalContext {
 
 export interface VaultSyncEnvelopeAnalysis {
   strategy: LocalConfigImportStrategy;
-  digestMatches: boolean;
+  /**
+   * Whether the envelope's corruption check agrees with its own contents.
+   *
+   * #479: named for what it proves. A `true` here says the envelope was not
+   * damaged; it says nothing about whether anyone rewrote it, because the
+   * digest is unkeyed and can be recomputed by whoever rewrote it.
+   */
+  corruptionCheckPassed: boolean;
   header: VaultSyncEnvelopeHeader;
 }
 
@@ -163,7 +194,23 @@ function countBundleDeletions(bundle: LocalConfigBundle): VaultSyncCountSummary 
   };
 }
 
-function createDigestMaterial(header: VaultSyncEnvelopeHeader, cipher: VaultSyncCipherPayload) {
+/**
+ * The material the envelope's corruption check hashes.
+ *
+ * #479: the material is the header's and the cipher's individual field
+ * values flattened into one array — not the two objects — joined with `"|"`.
+ * The two count summaries are joined internally with `":"` before they reach
+ * that join, and a null `baseSnapshotId` reaches it as the empty string,
+ * which is the form a first snapshot has. It is unkeyed, so it is a
+ * fingerprint of what the envelope says rather than a proof of who said it.
+ *
+ * The joiner and the field list are part of the wire format: an envelope
+ * written by an earlier build only verifies if the material is hashed the
+ * same way. Change either and every envelope already written stops matching.
+ * `accepts an envelope written by a previous build, unchanged` in the tests
+ * is what notices.
+ */
+function createCorruptionCheckMaterial(header: VaultSyncEnvelopeHeader, cipher: VaultSyncCipherPayload) {
   return [
     header.schema,
     String(header.version),
@@ -197,6 +244,21 @@ async function sha256Hex(value: string) {
   const bytes = new TextEncoder().encode(value);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Compute the envelope's corruption check.
+ *
+ * #479: an unkeyed SHA-256. It proves the envelope was not damaged; it does
+ * not prove who wrote it, and it can be recomputed by anyone who rewrites the
+ * envelope. Labelling it for what it is keeps a later change from mistaking
+ * it for a signature.
+ */
+async function computeCorruptionCheck(
+  header: VaultSyncEnvelopeHeader,
+  cipher: VaultSyncCipherPayload
+): Promise<string> {
+  return sha256Hex(createCorruptionCheckMaterial(header, cipher));
 }
 
 export function classifyVaultSyncStrategy(
@@ -237,14 +299,12 @@ export async function buildVaultSyncEnvelope(
     recordCounts: countBundleRecords(bundle),
     deletionCounts: countBundleDeletions(bundle),
   };
-  const digest = await sha256Hex(createDigestMaterial(header, cipher));
-
   return {
     header,
     cipher,
     digest: {
       algorithm: "SHA-256",
-      value: digest,
+      value: await computeCorruptionCheck(header, cipher),
     },
   };
 }
@@ -255,11 +315,11 @@ export async function inspectVaultSyncEnvelope(
 ): Promise<VaultSyncEnvelopeAnalysis> {
   const envelope = parseVaultSyncEnvelope(value);
 
-  const expectedDigest = await sha256Hex(createDigestMaterial(envelope.header, envelope.cipher));
+  const expectedCheck = await computeCorruptionCheck(envelope.header, envelope.cipher);
 
   return {
     strategy: classifyVaultSyncStrategy(envelope.header, localContext),
-    digestMatches: expectedDigest === envelope.digest.value,
+    corruptionCheckPassed: expectedCheck === envelope.digest.value,
     header: envelope.header,
   };
 }
@@ -274,7 +334,7 @@ export function parseVaultSyncEnvelope(value: unknown): VaultSyncEnvelope {
     value.digest.algorithm !== "SHA-256" ||
     typeof value.digest.value !== "string"
   ) {
-    throw new Error("Vault sync envelope digest is invalid.");
+    throw new Error("Vault sync envelope corruption check is invalid.");
   }
 
   return value as unknown as VaultSyncEnvelope;

@@ -70,7 +70,7 @@ describe("vault sync runtime", () => {
     const inspection = await inspectVaultSyncEnvelopeWithLocalPolicy(envelope);
 
     expect(inspection.envelope.strategy).toBe("fast_forward");
-    expect(inspection.envelope.digestMatches).toBe(true);
+    expect(inspection.envelope.corruptionCheckPassed).toBe(true);
     expect(inspection.trust).toMatchObject({
       accepted: true,
       status: "active",
