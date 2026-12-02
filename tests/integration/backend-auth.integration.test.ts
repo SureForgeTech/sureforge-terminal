@@ -57,6 +57,14 @@ describe("backend auth helper", () => {
       expect(extractTokenFromHeaders({ "x-termsnip-token": KNOWN_TOKEN })).toBe(KNOWN_TOKEN);
     });
 
+    // #490: the current header name is read as well as the legacy one, so a
+    // caller that has been migrated still authenticates and one that has not
+    // keeps working.
+    it("reads X-Term-Workspace-Token", async () => {
+      const { extractTokenFromHeaders } = await loadAuth();
+      expect(extractTokenFromHeaders({ "x-term-workspace-token": KNOWN_TOKEN })).toBe(KNOWN_TOKEN);
+    });
+
     it("reads Authorization: Bearer <token>", async () => {
       const { extractTokenFromHeaders } = await loadAuth();
       expect(extractTokenFromHeaders({ authorization: `Bearer ${KNOWN_TOKEN}` })).toBe(
@@ -219,7 +227,7 @@ describe("backend auth helper", () => {
     });
 
     function makeTmpdir() {
-      const dir = mkdtempSync(join(tmpdir(), "termsnip-auth-test-"));
+      const dir = mkdtempSync(join(tmpdir(), "terminal-workspace-auth-test-"));
       created.push(dir);
       return dir;
     }
@@ -239,6 +247,33 @@ describe("backend auth helper", () => {
       expect(result.source).toBe("env");
       expect(result.publish(18790)).toBeNull();
       expect(existsSync(join(dir, "backend"))).toBe(false);
+    });
+
+    // #490: the current name is read alongside the legacy one, so an
+    // environment that has been migrated still supplies the token, and the
+    // legacy spelling keeps working for one that has not.
+    it("uses TERM_WORKSPACE_BACKEND_TOKEN when set", async () => {
+      const { loadOrCreateBackendToken } = await loadAuth();
+      const dir = makeTmpdir();
+      const result = loadOrCreateBackendToken({
+        env: { TERM_WORKSPACE_BACKEND_TOKEN: KNOWN_TOKEN },
+        stateDir: dir,
+      });
+      expect(result.token).toBe(KNOWN_TOKEN);
+      expect(result.source).toBe("env");
+    });
+
+    it("prefers the current token name when both are set", async () => {
+      const { loadOrCreateBackendToken } = await loadAuth();
+      const dir = makeTmpdir();
+      const result = loadOrCreateBackendToken({
+        env: {
+          TERM_WORKSPACE_BACKEND_TOKEN: KNOWN_TOKEN,
+          TERMSNIP_BACKEND_TOKEN: `${KNOWN_TOKEN.slice(0, -1)}0`,
+        },
+        stateDir: dir,
+      });
+      expect(result.token).toBe(KNOWN_TOKEN);
     });
 
     it("rejects an env token shorter than 32 chars and falls through", async () => {

@@ -35,11 +35,19 @@ async function waitFor(predicate: () => boolean, timeoutMs = 10_000) {
 describe("failed backend sessions", () => {
   let stateDir: string;
   let previousStateDir: string | undefined;
+  // #490: the backend reads the state directory under the current
+  // `TERM_WORKSPACE_STATE_DIR` name as well as the legacy one, and the
+  // current name wins. A developer who has migrated their shell profile
+  // would otherwise have their real state directory used here, instead of
+  // the fixture's.
+  let previousCurrentStateDir: string | undefined;
 
   beforeEach(async () => {
     stateDir = await mkdtemp(join(tmpdir(), "tw-failed-session-"));
     previousStateDir = process.env.TERMSNIP_STATE_DIR;
+    previousCurrentStateDir = process.env.TERM_WORKSPACE_STATE_DIR;
     process.env.TERMSNIP_STATE_DIR = stateDir;
+    delete process.env.TERM_WORKSPACE_STATE_DIR;
     vi.resetModules();
   });
 
@@ -48,6 +56,11 @@ describe("failed backend sessions", () => {
       delete process.env.TERMSNIP_STATE_DIR;
     } else {
       process.env.TERMSNIP_STATE_DIR = previousStateDir;
+    }
+    if (previousCurrentStateDir === undefined) {
+      delete process.env.TERM_WORKSPACE_STATE_DIR;
+    } else {
+      process.env.TERM_WORKSPACE_STATE_DIR = previousCurrentStateDir;
     }
     await rm(stateDir, { recursive: true, force: true });
   });

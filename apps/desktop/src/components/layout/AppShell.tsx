@@ -222,7 +222,7 @@ export function AppShell() {
           // Unknown ids should be a no-op (forwards-compat for new menu
           // items added on the Rust side before the renderer learns about
           // them). Log only, do not throw.
-          console.warn(`[termsnip] unhandled menu id: ${id}`);
+          console.warn(`[terminal-workspace] unhandled menu id: ${id}`);
       }
     };
 
@@ -363,7 +363,7 @@ export function AppShell() {
         // names the missing permission, which is the part worth having.
         const reason = errorMessageFromUnknown(error);
         console.error(
-          `[termsnip] window setTitle failed — if this names a permission, add it to capabilities/default.json: ${reason}`,
+          `[terminal-workspace] window setTitle failed — if this names a permission, add it to capabilities/default.json: ${reason}`,
         );
       });
     return () => {

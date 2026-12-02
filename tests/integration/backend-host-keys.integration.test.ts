@@ -85,7 +85,7 @@ describe("backend SSH host-key trust", () => {
   let storePath = "";
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "termsnip-host-keys-"));
+    root = await mkdtemp(join(tmpdir(), "terminal-workspace-host-keys-"));
     storePath = join(root, "ssh", "known_hosts");
   });
 

@@ -1096,11 +1096,11 @@ mod tests {
             .expect("isolated keychain directory should be created");
         std::fs::create_dir_all(isolated_home.join("Library/Preferences"))
             .expect("isolated preferences directory should be created");
-        let keychain_path = keychain_dir.join("termsnip-argv-test.keychain-db");
+        let keychain_path = keychain_dir.join("terminal-workspace-argv-test.keychain-db");
         let keychain_arg = keychain_path
             .to_str()
             .expect("temporary keychain path should be UTF-8");
-        let keychain_password = "termsnip-isolated-keychain-password";
+        let keychain_password = "terminal-workspace-isolated-keychain-password";
 
         assert_security_success(&["create-keychain", "-p", keychain_password, keychain_arg]);
         assert_security_success(&["list-keychains", "-d", "user", "-s", keychain_arg]);
@@ -1113,7 +1113,7 @@ mod tests {
             "the default keychain inside the isolated home must be the throwaway keychain"
         );
 
-        let service = format!("com.termsnip.argv-test.{}", std::process::id());
+        let service = format!("com.terminalworkspace.argv-test.{}", std::process::id());
         let account = format!("argv-test-account-{}", std::process::id());
         let sentinel = "TS_KEYCHAIN_ARGV_SENTINEL_318_9f31a7c2";
 
@@ -1186,7 +1186,7 @@ mod tests {
             .expect("system clock should be after the Unix epoch")
             .as_nanos();
         let isolated_home = std::env::temp_dir().join(format!(
-            "termsnip-keychain-argv-test-{}-{unique}",
+            "terminal-workspace-keychain-argv-test-{}-{unique}",
             std::process::id()
         ));
         std::fs::create_dir_all(&isolated_home)

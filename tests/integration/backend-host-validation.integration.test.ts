@@ -78,6 +78,17 @@ describe("backend host validation", () => {
       expect(agentForwardingAllowed({ TERMSNIP_ALLOW_AGENT_FORWARDING: "1" })).toBe(true);
     });
 
+    // #490: the current name is read alongside the legacy one, so an
+    // environment that has been migrated still turns agent forwarding on, and
+    // the legacy spelling keeps working for an environment that has not.
+    it("reads the current name as well as the legacy one", async () => {
+      const { agentForwardingAllowed } = await load();
+
+      expect(agentForwardingAllowed({ TERM_WORKSPACE_ALLOW_AGENT_FORWARDING: "1" })).toBe(true);
+      expect(agentForwardingAllowed({ TERM_WORKSPACE_ALLOW_AGENT_FORWARDING: "0" })).toBe(false);
+      expect(agentForwardingAllowed({ TERM_WORKSPACE_ALLOW_AGENT_FORWARDING: "true" })).toBe(false);
+    });
+
     it("refuses a request that asks for it while it is off", async () => {
       const { assertHostRequestIsAllowed } = await load();
 

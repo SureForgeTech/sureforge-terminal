@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { envWithLegacyAlias } from "./env-aliases.mjs";
 
 /**
  * Origins permitted to talk to the backend without presenting an auth token.
@@ -35,8 +36,18 @@ export const DEFAULT_ALLOWED_ORIGINS = Object.freeze([
   "http://tauri.localhost",
 ]);
 
-/** Header keys we accept the per-launch token under, lowercased. */
+/**
+ * Header keys we accept the per-launch token under, lowercased.
+ *
+ * #490: `x-term-workspace-token` is the current name and
+ * `x-termsnip-token` the legacy one. Both are accepted, because the header is
+ * a wire name between the browser client and this backend: a client that
+ * still sends the legacy spelling must keep working, and the browser client
+ * sends no token at all (the backend authenticates it by origin), so nothing
+ * here depends on which spelling a caller uses.
+ */
 const TOKEN_HEADER_NAMES = Object.freeze([
+  "x-term-workspace-token",
   "x-termsnip-token",
   "authorization", // "Bearer <token>"
 ]);
@@ -61,8 +72,9 @@ export function parseAllowedOrigins(value) {
 }
 
 /**
- * Extract a token value from a header map. Accepts both `X-Termsnip-Token`
- * and `Authorization: Bearer <token>` formats. Returns undefined if neither
+ * Extract a token value from a header map. Accepts both
+ * `X-Term-Workspace-Token` (and the legacy `X-Termsnip-Token`) and
+ * `Authorization: Bearer <token>` formats. Returns undefined if neither
  * is present or well-formed.
  *
  * The header map is the one Node's IncomingMessage exposes, where keys are
@@ -158,7 +170,8 @@ export function isRequestAuthorized({ headers, allowedOrigins, expectedToken }) 
 
 /**
  * On startup, resolve the per-launch backend auth token:
- *   1. `TERMSNIP_BACKEND_TOKEN` env var (if non-empty and >= MIN_TOKEN_LENGTH).
+ *   1. `TERM_WORKSPACE_BACKEND_TOKEN` env var (if non-empty and >=
+ *      MIN_TOKEN_LENGTH); the legacy `TERMSNIP_BACKEND_TOKEN` still works.
  *      `publish()` writes nothing and returns null.
  *   2. Otherwise a fresh 32-byte random hex token. `publish(port)` writes it to
  *      `<stateDir>/backend/backend.<port>.token` with mode 0600, so a developer
@@ -178,7 +191,7 @@ export function isRequestAuthorized({ headers, allowedOrigins, expectedToken }) 
  * throws when the file cannot be created exclusively.
  */
 export function loadOrCreateBackendToken({ env, stateDir }) {
-  const fromEnv = env?.TERMSNIP_BACKEND_TOKEN?.trim();
+  const fromEnv = envWithLegacyAlias(env, "TERM_WORKSPACE_BACKEND_TOKEN", "TERMSNIP_BACKEND_TOKEN")?.trim();
   if (fromEnv && fromEnv.length >= MIN_TOKEN_LENGTH) {
     return { token: fromEnv, source: "env", publish: () => null };
   }

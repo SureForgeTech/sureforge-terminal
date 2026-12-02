@@ -264,7 +264,7 @@ async function main() {
 
     // Agent forwarding hands the local ssh-agent to the remote host. The host
     // record asking for it is caller-controlled, so the backend only honours
-    // it when it was started with TERMSNIP_ALLOW_AGENT_FORWARDING=1 — which
+    // it when it was started with TERM_WORKSPACE_ALLOW_AGENT_FORWARDING=1 — which
     // this fixture does not set.
     const agentForwarding = await api("/api/backend/sessions", {
       method: "POST",

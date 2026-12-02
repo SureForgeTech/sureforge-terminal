@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { backendEnv } from "./backend-env.helper";
 
 // #473: the backend accepts only the SSH sign-in methods it supports, and
 // forwards the SSH agent only for requests that present the token. These
@@ -38,12 +39,13 @@ beforeAll(async () => {
   stateDir = mkdtempSync(join(tmpdir(), "tw-auth-method-"));
   backend = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
     env: {
-      ...process.env,
-      TERMSNIP_BACKEND_PORT: String(port),
-      TERMSNIP_BACKEND_TOKEN: TOKEN,
-      TERMSNIP_ALLOWED_ORIGINS: ORIGIN,
-      TERMSNIP_STATE_DIR: stateDir,
-      TERMSNIP_ALLOW_AGENT_FORWARDING: "1",
+      ...backendEnv({
+        TERMSNIP_BACKEND_PORT: String(port),
+        TERMSNIP_BACKEND_TOKEN: TOKEN,
+        TERMSNIP_ALLOWED_ORIGINS: ORIGIN,
+        TERMSNIP_STATE_DIR: stateDir,
+        TERMSNIP_ALLOW_AGENT_FORWARDING: "1",
+      }),
     },
     stdio: "ignore",
   });

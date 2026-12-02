@@ -134,15 +134,25 @@ echo "[backend-fixture] sshd listening on 127.0.0.1:$SSH_PORT (pid $SSHD_PID)"
 # A deterministic token and one unique Origin, so the client can exercise each
 # credential on its own. A fixture TMPDIR keeps the backend away from any real
 # token sidecar on this machine.
-export TERMSNIP_BACKEND_TOKEN="fixture-token-0123456789abcdef0123456789abcdef"
-export TERMSNIP_ALLOWED_ORIGINS="http://backend-fixture.termsnip.invalid"
-export TERMSNIP_BACKEND_PORT="$BACKEND_PORT"
+#
+# #490: these are the current `TERM_WORKSPACE_*` names, so the fixture
+# exercises the path a user who has migrated their environment takes. The
+# legacy `TERMSNIP_*` spellings are covered by the alias tests.
+export TERM_WORKSPACE_BACKEND_TOKEN="fixture-token-0123456789abcdef0123456789abcdef"
+export TERM_WORKSPACE_ALLOWED_ORIGINS="http://backend-fixture.terminalworkspace.invalid"
+export TERM_WORKSPACE_BACKEND_PORT="$BACKEND_PORT"
+# The client asserts that agent forwarding is refused, so the flag is pinned
+# off here: a developer who has it set in their shell must not change what
+# this fixture proves. The legacy spelling is cleared too, because the
+# backend reads the current name first and the legacy one second.
+export TERM_WORKSPACE_ALLOW_AGENT_FORWARDING=""
+unset TERMSNIP_ALLOW_AGENT_FORWARDING
 
 # The backend's durable SSH host-key store. It lives inside the fixture root
 # so the fixture never writes to the developer's real store, and so the client
 # can read back what the backend pinned.
-export TERMSNIP_STATE_DIR="$FIXTURE_ROOT/state"
-mkdir -p "$TERMSNIP_STATE_DIR"
+export TERM_WORKSPACE_STATE_DIR="$FIXTURE_ROOT/state"
+mkdir -p "$TERM_WORKSPACE_STATE_DIR"
 
 HOME="$FIXTURE_ROOT/fixture-home" TMPDIR="$FIXTURE_ROOT/tmp" node apps/desktop/server/backend.mjs \
   >"$FIXTURE_ROOT/backend.log" 2>&1 &
@@ -171,9 +181,9 @@ TW_FIXTURE_ROOT="$FIXTURE_ROOT" \
 TW_BACKEND_PORT="$BACKEND_PORT" \
 TW_SSH_PORT="$SSH_PORT" \
 TW_SSH_USER="$(id -un)" \
-TW_BACKEND_TOKEN="$TERMSNIP_BACKEND_TOKEN" \
-TW_ALLOWED_ORIGIN="$TERMSNIP_ALLOWED_ORIGINS" \
-TW_STATE_DIR="$TERMSNIP_STATE_DIR" \
+TW_BACKEND_TOKEN="$TERM_WORKSPACE_BACKEND_TOKEN" \
+TW_ALLOWED_ORIGIN="$TERM_WORKSPACE_ALLOWED_ORIGINS" \
+TW_STATE_DIR="$TERM_WORKSPACE_STATE_DIR" \
   node tests/system/backend-transport-client.mjs
 
 echo "[backend-fixture] PASS"

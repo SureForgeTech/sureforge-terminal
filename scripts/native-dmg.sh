@@ -92,7 +92,7 @@ DMG_PATH="$PROMOTION_ROOT/$DMG_NAME"
 
 # 1. Stage the notarized + stapled .app plus an /Applications symlink so the DMG
 #    opens with the familiar drag-to-Applications installer layout.
-STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/termsnip-dmg.XXXXXX")"
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminal-workspace-dmg.XXXXXX")"
 ditto "$APP_PATH" "$STAGING_DIR/$(basename "$APP_PATH")"
 ln -s /Applications "$STAGING_DIR/Applications"
 
@@ -107,7 +107,7 @@ hdiutil create \
 
 # 3. Notarize the DMG itself and wait for Apple's verdict.
 echo "Submitting $DMG_NAME for notarization with profile $NOTARY_PROFILE..."
-NOTARY_SUBMIT_JSON="$(mktemp "${TMPDIR:-/tmp}/termsnip-dmg-notary.XXXXXX.json")"
+NOTARY_SUBMIT_JSON="$(mktemp "${TMPDIR:-/tmp}/terminal-workspace-dmg-notary.XXXXXX.json")"
 xcrun notarytool submit \
   "$DMG_PATH" \
   --keychain-profile "$NOTARY_PROFILE" \

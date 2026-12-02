@@ -12,6 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createForwardOperations } from "./backend-forwards.mjs";
+import { envWithLegacyAlias } from "./env-aliases.mjs";
 import { basename, dirname, join, normalize, posix as posixPath } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -74,9 +75,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const appRoot = normalize(join(__dirname, ".."));
 const distRoot = join(appRoot, "dist");
 const serveStatic = createStaticHandler({ root: distRoot });
-const port = Number.parseInt(process.env.TERMSNIP_BACKEND_PORT ?? "8790", 10);
+const port = Number.parseInt(
+  envWithLegacyAlias(process.env, "TERM_WORKSPACE_BACKEND_PORT", "TERMSNIP_BACKEND_PORT") ?? "8790",
+  10
+);
 
-// Per-launch auth gate. The token comes from TERMSNIP_BACKEND_TOKEN or is
+// Per-launch auth gate. The token comes from TERM_WORKSPACE_BACKEND_TOKEN or is
 // generated fresh, and is also written to a 0600 file in a private app data
 // directory for manual use (#474). Browser callers are authenticated by a
 // matching Origin header. See parity-and-hardening-review §3.S-4 / §3.S-8.
@@ -87,14 +91,16 @@ try {
     stateDir: resolveAppDataDirectory(process.env),
   });
 } catch (error) {
-  console.error(`[termsnip] backend not started: ${error.message}`);
+  console.error(`[terminal-workspace] backend not started: ${error.message}`);
   process.exit(1);
 }
-const allowedOrigins = parseAllowedOrigins(process.env.TERMSNIP_ALLOWED_ORIGINS);
-console.error(
-  `[termsnip] backend auth gate: token source=${backendAuth.source}`
+const allowedOrigins = parseAllowedOrigins(
+  envWithLegacyAlias(process.env, "TERM_WORKSPACE_ALLOWED_ORIGINS", "TERMSNIP_ALLOWED_ORIGINS")
 );
-console.error(`[termsnip] backend allowed origins: ${allowedOrigins.join(", ")}`);
+console.error(
+  `[terminal-workspace] backend auth gate: token source=${backendAuth.source}`
+);
+console.error(`[terminal-workspace] backend allowed origins: ${allowedOrigins.join(", ")}`);
 
 function denyUnauthorized(response, decision) {
   response.writeHead(403, { "content-type": "application/json; charset=utf-8" });
@@ -365,7 +371,7 @@ async function generateKeyPair({ comment, passphrase, path, type }) {
   // that prints it, scrub both files when done. Originally reported as
   // QWEN security finding S-2 against this Node code path; the Tauri
   // path was already protected.
-  const sessionDir = await mkdtemp(join(os.tmpdir(), "termsnip-keygen-"));
+  const sessionDir = await mkdtemp(join(os.tmpdir(), "terminal-workspace-keygen-"));
   const passPath = join(sessionDir, "pass");
   const askpassPath = join(sessionDir, "askpass.sh");
 
@@ -1037,10 +1043,10 @@ server.on("upgrade", (request, socket, head) => {
 // terminate the whole process and drop *every* session at once. Log it and
 // keep serving the other sessions.
 process.on("unhandledRejection", (reason) => {
-  console.error("[termsnip] unhandled promise rejection:", reason);
+  console.error("[terminal-workspace] unhandled promise rejection:", reason);
 });
 process.on("uncaughtException", (error) => {
-  console.error("[termsnip] uncaught exception (continuing):", error);
+  console.error("[terminal-workspace] uncaught exception (continuing):", error);
 });
 
 let shuttingDown = false;
@@ -1052,7 +1058,7 @@ function gracefulShutdown(signal) {
     return;
   }
   shuttingDown = true;
-  console.error(`[termsnip] received ${signal}; shutting down backend…`);
+  console.error(`[terminal-workspace] received ${signal}; shutting down backend…`);
   shutdownBackend({
     server,
     websocketServer,
@@ -1076,7 +1082,7 @@ server.on("error", (error) => {
   const message =
     describeServerListenError(error, port) ??
     `backend server error: ${error?.message ?? error}`;
-  console.error(`[termsnip] ${message}`);
+  console.error(`[terminal-workspace] ${message}`);
   process.exit(1);
 });
 
@@ -1087,11 +1093,11 @@ server.listen(port, "127.0.0.1", () => {
   try {
     publishedTokenPath = backendAuth.publish(boundPort);
   } catch (error) {
-    console.error(`[termsnip] backend not started: could not write the token file: ${error.message}`);
+    console.error(`[terminal-workspace] backend not started: could not write the token file: ${error.message}`);
     process.exit(1);
   }
   if (publishedTokenPath) {
-    console.error(`[termsnip] backend token file: ${publishedTokenPath}`);
+    console.error(`[terminal-workspace] backend token file: ${publishedTokenPath}`);
   }
   console.log(`Terminal Workspace backend listening on http://127.0.0.1:${boundPort}`);
 });

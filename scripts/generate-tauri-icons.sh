@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_ICON="$ROOT_DIR/apps/desktop/public/favicon.svg"
 TARGET_DIR="$ROOT_DIR/src-tauri/icons"
 TMP_DIR="$(mktemp -d)"
-ICONSET_DIR="$TMP_DIR/termsnip.iconset"
+ICONSET_DIR="$TMP_DIR/terminal-workspace.iconset"
 
 cleanup() {
   rm -rf "$TMP_DIR"

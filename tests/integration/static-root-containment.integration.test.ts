@@ -42,7 +42,7 @@ let port: number;
 const openedPaths: string[] = [];
 
 beforeAll(async () => {
-  fixtureRoot = await mkdtemp(join(tmpdir(), "termsnip-static-root-"));
+  fixtureRoot = await mkdtemp(join(tmpdir(), "terminal-workspace-static-root-"));
   const lexicalRoot = join(fixtureRoot, "dist");
   const outsideRoot = join(fixtureRoot, "outside");
 

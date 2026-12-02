@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isJsonContentType } from "../../apps/desktop/server/backend-buffers.mjs";
+import { backendEnv } from "./backend-env.helper";
 
 // #470: an allowed Origin must not be enough for a web page to drive the
 // backend. These run against the real backend process, because the protection
@@ -38,11 +39,12 @@ beforeAll(async () => {
   stateDir = mkdtempSync(join(tmpdir(), "tw-preflight-"));
   backend = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
     env: {
-      ...process.env,
-      TERMSNIP_BACKEND_PORT: String(port),
-      TERMSNIP_BACKEND_TOKEN: "t".repeat(48),
-      TERMSNIP_ALLOWED_ORIGINS: ALLOWED_ORIGIN,
-      TERMSNIP_STATE_DIR: stateDir,
+      ...backendEnv({
+        TERMSNIP_BACKEND_PORT: String(port),
+        TERMSNIP_BACKEND_TOKEN: "t".repeat(48),
+        TERMSNIP_ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+        TERMSNIP_STATE_DIR: stateDir,
+      }),
     },
     stdio: "ignore",
   });

@@ -147,6 +147,10 @@ export function createLocalShellHostRecord(): HostRecord {
     hostKeyPolicy: defaultHostKeyPolicy,
     agentForwarding: false,
     environment: {
+      // #490: this reaches the user's shell, so a script or an rc file that
+      // checks the legacy name must keep working. Both spellings are
+      // exported, and the current one is the one to read.
+      TERM_WORKSPACE_SHELL_MODE: "native",
       TERMSNIP_SHELL_MODE: "native",
     },
     jumpHostId: undefined,
@@ -259,6 +263,10 @@ export const sampleHosts: HostRecord[] = [
     hostKeyPolicy: defaultHostKeyPolicy,
     agentForwarding: false,
     environment: {
+      // #490: this reaches the user's shell, so a script or an rc file that
+      // checks the legacy name must keep working. Both spellings are
+      // exported, and the current one is the one to read.
+      TERM_WORKSPACE_SHELL_MODE: "native",
       TERMSNIP_SHELL_MODE: "native",
     },
     jumpHostId: undefined,

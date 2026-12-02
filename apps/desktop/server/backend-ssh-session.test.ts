@@ -153,11 +153,18 @@ function host(overrides: Record<string, unknown> = {}) {
 describe("backend ssh session lifecycle", () => {
   let stateDir: string;
   let previousStateDir: string | undefined;
+  // #490: the backend reads the state directory under the current
+  // `TERM_WORKSPACE_STATE_DIR` name as well as the legacy one, and the
+  // current name wins. A developer who has migrated their shell profile
+  // would otherwise have their real state directory used here.
+  let previousCurrentStateDir: string | undefined;
 
   beforeEach(async () => {
     stateDir = await mkdtemp(join(tmpdir(), "tw-session-lifecycle-"));
     previousStateDir = process.env.TERMSNIP_STATE_DIR;
+    previousCurrentStateDir = process.env.TERM_WORKSPACE_STATE_DIR;
     process.env.TERMSNIP_STATE_DIR = stateDir;
+    delete process.env.TERM_WORKSPACE_STATE_DIR;
     ssh2.clients.length = 0;
     vi.resetModules();
   });
@@ -167,6 +174,11 @@ describe("backend ssh session lifecycle", () => {
       delete process.env.TERMSNIP_STATE_DIR;
     } else {
       process.env.TERMSNIP_STATE_DIR = previousStateDir;
+    }
+    if (previousCurrentStateDir === undefined) {
+      delete process.env.TERM_WORKSPACE_STATE_DIR;
+    } else {
+      process.env.TERM_WORKSPACE_STATE_DIR = previousCurrentStateDir;
     }
     await rm(stateDir, { recursive: true, force: true });
   });

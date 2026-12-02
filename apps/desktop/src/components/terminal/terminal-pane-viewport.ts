@@ -1,7 +1,7 @@
 import type { Terminal } from "xterm";
 
 interface PrivateViewport {
-  __termsnipGuarded?: boolean;
+  __terminalWorkspaceGuarded?: boolean;
   _coreBrowserService?: { window: Window };
   _innerRefresh?: () => void;
   _refreshAnimationFrame?: number | null;
@@ -19,7 +19,7 @@ export function clearViewportRefreshFrame(viewport?: PrivateViewport) {
 
 export function guardViewportRefresh(terminal: Terminal) {
   const viewport = getPrivateViewport(terminal);
-  if (!viewport || viewport.__termsnipGuarded || typeof viewport._innerRefresh !== "function") return;
+  if (!viewport || viewport.__terminalWorkspaceGuarded || typeof viewport._innerRefresh !== "function") return;
   const originalInnerRefresh = viewport._innerRefresh.bind(viewport);
   viewport._innerRefresh = () => {
     if (!viewport._renderService?._renderer?.value) {
@@ -28,5 +28,5 @@ export function guardViewportRefresh(terminal: Terminal) {
     }
     originalInnerRefresh();
   };
-  viewport.__termsnipGuarded = true;
+  viewport.__terminalWorkspaceGuarded = true;
 }

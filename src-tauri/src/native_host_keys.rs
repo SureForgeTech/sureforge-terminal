@@ -180,7 +180,7 @@ impl NativeHostKeyStore {
             Ok(guard) => guard,
             Err(poisoned) => {
                 eprintln!(
-                    "[termsnip] SSH host-key store mutex was poisoned by an earlier panic; \
+                    "[terminal-workspace] SSH host-key store mutex was poisoned by an earlier panic; \
                      re-reading trust state from disk"
                 );
                 let guard = poisoned.into_inner();

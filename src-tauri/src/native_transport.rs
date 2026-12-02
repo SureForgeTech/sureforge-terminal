@@ -687,9 +687,9 @@ pub(crate) fn build_connection_chain(host: &BackendHostConnection) -> Vec<&Backe
 
 pub(crate) fn build_ssh_host_alias(index: usize, last_index: usize) -> String {
     if index == last_index {
-        "termsnip-target".to_string()
+        "terminal-workspace-target".to_string()
     } else {
-        format!("termsnip-hop-{index}")
+        format!("terminal-workspace-hop-{index}")
     }
 }
 
@@ -2783,7 +2783,10 @@ mod tests {
     fn test_root(label: &str) -> PathBuf {
         let root = native_ssh_session_root()
             .expect("native SSH session root should be available")
-            .join(format!("termsnip-native-test-{}", test_suffix(label)));
+            .join(format!(
+                "terminal-workspace-native-test-{}",
+                test_suffix(label)
+            ));
         fs::create_dir_all(&root).expect("test root should be created");
         root
     }
@@ -2798,7 +2801,7 @@ mod tests {
         let key_path = root.join("id_ed25519");
         let passphrase = "askpass-fixture-passphrase";
         generate_key_pair(&GenerateKeyRequest {
-            comment: "termsnip-askpass-test".to_string(),
+            comment: "terminal-workspace-askpass-test".to_string(),
             passphrase: passphrase.to_string(),
             path: key_path.to_string_lossy().into_owned(),
             key_type: "ed25519".to_string(),
@@ -3051,7 +3054,7 @@ mod tests {
                 "-t",
                 "ed25519",
                 "-C",
-                "termsnip-native-test",
+                "terminal-workspace-native-test",
                 "-N",
                 passphrase,
                 "-f",
@@ -3113,7 +3116,7 @@ mod tests {
                 "-t",
                 "ed25519",
                 "-C",
-                "termsnip-native-stderr-fixture",
+                "terminal-workspace-native-stderr-fixture",
                 "-N",
                 passphrase.unwrap_or(""),
                 "-f",
@@ -3433,7 +3436,10 @@ LogLevel VERBOSE\n",
             .expect("session dir should be created under private root");
 
         assert!(dir.starts_with(&root));
-        assert_ne!(dir, PathBuf::from("/tmp/termsnip-native-ssh-native-7"));
+        assert_ne!(
+            dir,
+            PathBuf::from("/tmp/terminal-workspace-native-ssh-native-7")
+        );
         assert_ne!(
             dir.file_name().and_then(|name| name.to_str()),
             Some(format!("{NATIVE_SSH_DIR_PREFIX}native-7").as_str())
@@ -3561,7 +3567,8 @@ LogLevel VERBOSE\n",
         let passphrase = "fixture-passphrase";
         generate_test_key(&key_path, passphrase);
         let session_id = format!("native-keytest-{}", test_suffix("predictable"));
-        let predictable_path = PathBuf::from(format!("/tmp/termsnip-native-ssh-{session_id}"));
+        let predictable_path =
+            PathBuf::from(format!("/tmp/terminal-workspace-native-ssh-{session_id}"));
         let session_dir =
             create_native_ssh_session_dir(&session_id).expect("session dir should be created");
         let staged_path = prepare_native_identity_file(
