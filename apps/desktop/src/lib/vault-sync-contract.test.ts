@@ -137,9 +137,13 @@ describe("vault sync contract", () => {
   // the check no longer matches the value a previous build wrote, and this
   // test fails while the rest of the suite stays green.
   //
-  // Renaming the wire keys fails it too: the key names and the "SHA-256"
-  // algorithm value are asserted, so a later change cannot quietly break the
-  // format for every envelope already written.
+  // What protects the format is that the parser must accept this literal and
+  // the writer must reproduce its value, both of which are asserted below.
+  // The shape of the literal itself is asserted too, but that only fails if
+  // someone edits the literal: it is documentation of what the envelope looks
+  // like, not the guard. The writer's own key set is asserted in the test
+  // that follows, because a rename there is a format change that should be
+  // noticed rather than stumbled into.
   it("accepts an envelope written by a previous build, unchanged", async () => {
     const writtenElsewhere: VaultSyncEnvelope = {
       header: {
@@ -182,7 +186,11 @@ describe("vault sync contract", () => {
   });
 
   // The same golden value, asserted against what this build writes, so the
-  // check and the writer cannot drift apart.
+  // check and the writer cannot drift apart. The writer's key set is asserted
+  // here rather than on the literal: renaming a key the writer emits is a
+  // format change, and it should fail this test rather than pass silently.
+  // Adding a key — #479's planned `signature` — will fail it too, which is
+  // the point: a new wire field is a format change someone should choose.
   it("writes the same check for the same content as the base commit", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
@@ -192,6 +200,8 @@ describe("vault sync contract", () => {
       authTag: "auth-tag-value",
     });
 
+    expect(Object.keys(envelope).sort()).toEqual(["cipher", "digest", "header"]);
+    expect(Object.keys(envelope.digest).sort()).toEqual(["algorithm", "value"]);
     expect(envelope.digest.value).toBe(
       "067335420dc8066b15d74cd72ce291b744b9007356cf9669d86fa51a3ad10bdb"
     );

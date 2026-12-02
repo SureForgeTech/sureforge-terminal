@@ -200,8 +200,9 @@ function countBundleDeletions(bundle: LocalConfigBundle): VaultSyncCountSummary 
  * #479: the material is the header's and the cipher's individual field
  * values flattened into one array — not the two objects — joined with `"|"`.
  * The two count summaries are joined internally with `":"` before they reach
- * that join. It is unkeyed, so it is a fingerprint of what the envelope says
- * rather than a proof of who said it.
+ * that join, and a null `baseSnapshotId` reaches it as the empty string,
+ * which is the form a first snapshot has. It is unkeyed, so it is a
+ * fingerprint of what the envelope says rather than a proof of who said it.
  *
  * The joiner and the field list are part of the wire format: an envelope
  * written by an earlier build only verifies if the material is hashed the
