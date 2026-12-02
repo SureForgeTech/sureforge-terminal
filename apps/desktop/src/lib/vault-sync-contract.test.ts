@@ -207,7 +207,7 @@ describe("vault sync contract", () => {
     );
   });
 
-  it("inspects a valid fast-forward envelope and verifies its digest", async () => {
+  it("inspects a valid fast-forward envelope and passes its corruption check", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
       keyId: "wrap-key-1",
@@ -226,7 +226,11 @@ describe("vault sync contract", () => {
     expect(analysis.header.deletionCounts.hosts).toBe(1);
   });
 
-  it("detects digest tampering and classifies cross-vault adoption", async () => {
+  // The ciphertext is rewritten here WITHOUT recomputing the check, so this
+  // is a corruption scenario. The check does not detect an adversary: anyone
+  // who rewrites the envelope can recompute the digest and make it match.
+  // See the note on `digest` in the contract.
+  it("detects a corrupted cipher and classifies cross-vault adoption", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
       keyId: "wrap-key-1",
