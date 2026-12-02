@@ -30,7 +30,14 @@ interface VaultSyncCipherPayload {
   authTag: string;
 }
 
-interface VaultSyncEnvelope {
+/**
+ * A written envelope.
+ *
+ * Exported so a test can hold a literal envelope written by an earlier build
+ * and prove the current build still accepts it, which is the only way to pin
+ * the wire format rather than this build's own output.
+ */
+export interface VaultSyncEnvelope {
   header: VaultSyncEnvelopeHeader;
   cipher: VaultSyncCipherPayload;
   /**
@@ -43,8 +50,12 @@ interface VaultSyncEnvelope {
    *
    * The field names on the wire are fixed: an envelope written by one build
    * has to keep parsing in the next one, so `digest`, `algorithm` and the
-   * `"SHA-256"` value stay exactly as they are. Only the names this module
-   * uses in memory say what the check really is.
+   * `"SHA-256"` value stay exactly as they are, here and in the JSON.
+   *
+   * Do not rename this property to match the names below. The property name
+   * *is* the wire key, so renaming it would change the JSON every envelope
+   * serialises and break every envelope already written. The names that were
+   * changed are the analysis result and the helpers, which no envelope carries.
    */
   digest: {
     algorithm: "SHA-256";
@@ -186,9 +197,17 @@ function countBundleDeletions(bundle: LocalConfigBundle): VaultSyncCountSummary 
 /**
  * The material the envelope's corruption check hashes.
  *
- * #479: the material is the header and the cipher joined with a separator.
- * It is unkeyed, so it is a fingerprint of what the envelope says rather
- * than a proof of who said it.
+ * #479: the material is the header's and the cipher's individual field
+ * values flattened into one array — not the two objects — joined with `"|"`.
+ * The two count summaries are joined internally with `":"` before they reach
+ * that join. It is unkeyed, so it is a fingerprint of what the envelope says
+ * rather than a proof of who said it.
+ *
+ * The joiner and the field list are part of the wire format: an envelope
+ * written by an earlier build only verifies if the material is hashed the
+ * same way. Change either and every envelope already written stops matching.
+ * `accepts an envelope written by a previous build, unchanged` in the tests
+ * is what notices.
  */
 function createCorruptionCheckMaterial(header: VaultSyncEnvelopeHeader, cipher: VaultSyncCipherPayload) {
   return [
