@@ -157,12 +157,12 @@ describe("backend started with no token in the environment (#474)", () => {
     backend = await start(port);
     const running = readFileSync(file, "utf8").trim();
 
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
+    const env: NodeJS.ProcessEnv = backendEnv({
       TERMSNIP_BACKEND_PORT: String(port),
       TERMSNIP_STATE_DIR: stateDir,
-    };
+    });
     delete env.TERMSNIP_BACKEND_TOKEN;
+    delete env.TERM_WORKSPACE_BACKEND_TOKEN;
     const second = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
       env,
       stdio: "ignore",

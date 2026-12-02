@@ -7787,7 +7787,7 @@ lrwxr-xr-x    1 ops ops  11 Mar 31 12:00 current -> releases
                 .as_nanos();
             let seq = KEYCHAIN_ACCOUNT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let fingerprint = format!(
-                "SHA256:term-snip-test-{}-{unique_suffix}-{seq}",
+                "SHA256:terminal-workspace-test-{}-{unique_suffix}-{seq}",
                 process::id()
             );
             let service = format!("{KEYCHAIN_KEY_PASSPHRASE_SERVICE}.tests");
