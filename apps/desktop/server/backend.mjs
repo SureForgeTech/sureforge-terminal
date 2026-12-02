@@ -371,7 +371,7 @@ async function generateKeyPair({ comment, passphrase, path, type }) {
   // that prints it, scrub both files when done. Originally reported as
   // QWEN security finding S-2 against this Node code path; the Tauri
   // path was already protected.
-  const sessionDir = await mkdtemp(join(os.tmpdir(), "termsnip-keygen-"));
+  const sessionDir = await mkdtemp(join(os.tmpdir(), "terminal-workspace-keygen-"));
   const passPath = join(sessionDir, "pass");
   const askpassPath = join(sessionDir, "askpass.sh");
 

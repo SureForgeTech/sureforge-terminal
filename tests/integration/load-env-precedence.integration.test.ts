@@ -179,8 +179,9 @@ describe("scripts/load-env.sh precedence (#481)", () => {
   });
 
   it("never reads the repository's own env files", () => {
-    // The repository's .env.shared sets TERMSNIP_UI_PORT=5173; a value that only
-    // the temporary copy provides proves the repository's files were not read.
+    // The repository's .env.shared sets TERM_WORKSPACE_UI_PORT=5173; a value
+    // that only the temporary copy provides proves the repository's files were
+    // not read.
     const root = makeRoot("TERMSNIP_UI_PORT=9999\n", null);
 
     expect(load(root).TERMSNIP_UI_PORT).toBe("9999");

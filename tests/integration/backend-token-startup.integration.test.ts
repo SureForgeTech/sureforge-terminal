@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { backendEnv } from "./backend-env.helper";
 
 // #474: the real backend, started with no TERMSNIP_BACKEND_TOKEN, as a
 // developer would run it. Every other backend fixture supplies a token from
@@ -25,12 +26,14 @@ async function freePort() {
 }
 
 async function start(port: number) {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  const env: NodeJS.ProcessEnv = backendEnv({
     TERMSNIP_BACKEND_PORT: String(port),
     TERMSNIP_STATE_DIR: stateDir,
-  };
+  });
+  // No token from the environment, so the backend generates one and writes it
+  // to its token file — which is what this test is about.
   delete env.TERMSNIP_BACKEND_TOKEN;
+  delete env.TERM_WORKSPACE_BACKEND_TOKEN;
   const child = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
     env,
     stdio: "ignore",
@@ -98,12 +101,12 @@ describe("backend started with no token in the environment (#474)", () => {
   }, 60_000);
 
   it("two backends asked for port 0 each get their own file, named for the port they bound", async () => {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
+    const env: NodeJS.ProcessEnv = backendEnv({
       TERMSNIP_BACKEND_PORT: "0",
       TERMSNIP_STATE_DIR: stateDir,
-    };
+    });
     delete env.TERMSNIP_BACKEND_TOKEN;
+    delete env.TERM_WORKSPACE_BACKEND_TOKEN;
     const launch = () => {
       const child = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
         env,

@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { backendEnv } from "./backend-env.helper";
 
 // #486: the real browser backend, with HOME pointed at a throwaway directory,
 // so its ~/.ssh is one this test builds.
@@ -43,11 +44,12 @@ beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
   backend = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
     env: {
-      ...process.env,
-      HOME: home,
-      TERMSNIP_BACKEND_PORT: String(port),
-      TERMSNIP_BACKEND_TOKEN: TOKEN,
-      TERMSNIP_STATE_DIR: join(home, "state"),
+      ...backendEnv({
+        HOME: home,
+        TERMSNIP_BACKEND_PORT: String(port),
+        TERMSNIP_BACKEND_TOKEN: TOKEN,
+        TERMSNIP_STATE_DIR: join(home, "state"),
+      }),
     },
     stdio: "ignore",
   });

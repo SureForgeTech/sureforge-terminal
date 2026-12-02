@@ -56,7 +56,7 @@ describe("S-2: ssh-keygen passphrase does not leak via argv", () => {
     // 32-char random-ish probe; if any process argv contains this exact
     // string while ssh-keygen runs, the leak is back.
     const probe = "TS_LEAK_PROBE_b59c1d4e7a2f0938a516c";
-    const sessionDir = await mkdtemp(join(tmpdir(), "termsnip-keygen-test-"));
+    const sessionDir = await mkdtemp(join(tmpdir(), "terminal-workspace-keygen-test-"));
     const passPath = join(sessionDir, "pass");
     const askpassPath = join(sessionDir, "askpass.sh");
     const keyPath = join(sessionDir, "id_test_ed25519");

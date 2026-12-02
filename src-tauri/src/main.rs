@@ -795,8 +795,14 @@ fn resolve_command_path(candidates: &[&str]) -> Option<PathBuf> {
 /// script or a shell profile that sets them keeps working. The current
 /// `TERM_WORKSPACE_*` name wins when both are set, so a user who migrates
 /// their environment does not silently keep the old value.
+///
+/// A blank value is a placeholder, not an override — the same rule
+/// `scripts/load-env.sh` applies — so it does not shadow the name that does
+/// carry a value. This matches the Node backend's `envWithLegacyAlias`.
 fn env_var_with_legacy_alias(current: &str, legacy: &str) -> Option<OsString> {
-    env::var_os(current).or_else(|| env::var_os(legacy))
+    env::var_os(current)
+        .filter(|value| !value.is_empty())
+        .or_else(|| env::var_os(legacy).filter(|value| !value.is_empty()))
 }
 
 /// Resolve a command override that may be set under either its current
@@ -5381,15 +5387,15 @@ mod env_alias_tests {
     /// they keep working; the `TERM_WORKSPACE_*` names are the current ones
     /// and win when both are set.
     ///
-    /// Every test names its own variables: these run concurrently in one
-    /// test process, so a shared name would let one test's variable answer
-    /// another's question.
+    /// Every test names its own variables, and none of them names a variable
+    /// another test sets: these run concurrently in one test process, so a
+    /// shared name would let one test's variable answer another's question.
     #[test]
     fn reads_the_legacy_name_when_it_is_the_only_one_set() {
         let legacy = ScopedEnv::set("TERMSNIP_TEST_ALIAS_ONLY_LEGACY", "legacy-value");
         assert_eq!(
             env_var_with_legacy_alias(
-                "TERM_WORKSPACE_TEST_ALIAS_ONLY_CURRENT",
+                "TERM_WORKSPACE_TEST_ALIAS_ONLY_LEGACY_CURRENT",
                 "TERMSNIP_TEST_ALIAS_ONLY_LEGACY"
             ),
             Some(OsString::from("legacy-value"))
@@ -5433,6 +5439,37 @@ mod env_alias_tests {
             ),
             None
         );
+    }
+
+    /// A blank value is a placeholder, not an override, so it does not
+    /// shadow the name that does carry a value — the rule
+    /// `scripts/load-env.sh` applies, and the Node backend's
+    /// `envWithLegacyAlias` follows.
+    #[test]
+    fn a_blank_current_value_does_not_shadow_the_legacy_one() {
+        let current = ScopedEnv::set("TERM_WORKSPACE_TEST_ALIAS_BLANK_CURRENT", "");
+        let legacy = ScopedEnv::set("TERMSNIP_TEST_ALIAS_BLANK_CURRENT", "legacy-value");
+        assert_eq!(
+            env_var_with_legacy_alias(
+                "TERM_WORKSPACE_TEST_ALIAS_BLANK_CURRENT",
+                "TERMSNIP_TEST_ALIAS_BLANK_CURRENT"
+            ),
+            Some(OsString::from("legacy-value"))
+        );
+        drop((current, legacy));
+    }
+
+    #[test]
+    fn a_blank_legacy_value_reads_as_unset() {
+        let legacy = ScopedEnv::set("TERMSNIP_TEST_ALIAS_BLANK_LEGACY", "");
+        assert_eq!(
+            env_var_with_legacy_alias(
+                "TERM_WORKSPACE_TEST_ALIAS_BLANK_LEGACY_CURRENT",
+                "TERMSNIP_TEST_ALIAS_BLANK_LEGACY"
+            ),
+            None
+        );
+        drop(legacy);
     }
 
     /// Sets an environment variable for the life of the guard and restores

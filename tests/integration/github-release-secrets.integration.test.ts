@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 function makeTempFile(name: string, contents: string) {
-  const directory = mkdtempSync(join(tmpdir(), "termsnip-release-secrets-"));
+  const directory = mkdtempSync(join(tmpdir(), "terminal-workspace-release-secrets-"));
   tempDirs.push(directory);
   const filePath = join(directory, name);
   writeFileSync(filePath, contents);

@@ -3,6 +3,7 @@ import { createServer } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { BackendProbeError, probeBackendStatus } from "../../apps/desktop/src/lib/backend-runtime";
+import { backendEnv } from "./backend-env.helper";
 
 // #502: the preview banner's startup probe must get past the REAL auth gate in
 // apps/desktop/server/backend.mjs. A browser sends an Origin header on a
@@ -33,10 +34,11 @@ beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
   backend = spawn(process.execPath, ["apps/desktop/server/backend.mjs"], {
     env: {
-      ...process.env,
-      TERMSNIP_BACKEND_PORT: String(port),
-      TERMSNIP_BACKEND_TOKEN: "t".repeat(48),
-      TERMSNIP_ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+      ...backendEnv({
+        TERMSNIP_BACKEND_PORT: String(port),
+        TERMSNIP_BACKEND_TOKEN: "t".repeat(48),
+        TERMSNIP_ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+      }),
     },
     stdio: "ignore",
   });

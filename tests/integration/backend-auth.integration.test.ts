@@ -227,7 +227,7 @@ describe("backend auth helper", () => {
     });
 
     function makeTmpdir() {
-      const dir = mkdtempSync(join(tmpdir(), "termsnip-auth-test-"));
+      const dir = mkdtempSync(join(tmpdir(), "terminal-workspace-auth-test-"));
       created.push(dir);
       return dir;
     }
