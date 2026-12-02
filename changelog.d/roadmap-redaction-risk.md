@@ -1,0 +1,1 @@
+- [INTERNAL] Record that the session-history output-preview redaction risk is closed: previews are redacted before they are stored, redaction is on by default, and the Settings toggle exists (#643)

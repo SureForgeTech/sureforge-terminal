@@ -41,6 +41,15 @@ and Sessions search can match against that saved output context.
   instead of a speculative data model.
 - Risk: persisted output previews improve search and replay evidence, but they can still retain
   sensitive command results until explicit redaction and sensitivity controls exist.
+  **Both halves closed, rechecked 2026-12-02.** Redaction runs before a preview is stored —
+  `apps/desktop/src/store/sessions-store.ts` feeds each command's output through `OutputRedactor`
+  before it reaches the store, so a secret that straddles two pieces is still caught — and it is
+  on by default (`redactCommandOutput`, `apps/desktop/src/store/app-store.ts`). The explicit
+  control exists too: Settings › Preferences toggles it
+  (`apps/desktop/src/routes/SettingsPreferencesSection.tsx`). One part stays open: previews
+  written before `04d39a2` are already on disk unredacted and nothing rewrites them, so they keep
+  whatever they held until the history is cleared. Clearing the history
+  (Sessions › Clear history) clears them.
 - Opportunity: the hosted release workflow now has a branch-safe preview path, explicit secret
   preflight, branch-SHA release targeting, and shared Node-based secret validation, so once secret
   material is supplied it can be rerun without additional workflow design work.
