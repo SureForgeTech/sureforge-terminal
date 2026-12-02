@@ -147,7 +147,7 @@ export function createLocalShellHostRecord(): HostRecord {
     hostKeyPolicy: defaultHostKeyPolicy,
     agentForwarding: false,
     environment: {
-      TERMSNIP_SHELL_MODE: "native",
+      TERM_WORKSPACE_SHELL_MODE: "native",
     },
     jumpHostId: undefined,
     sftpRoot: "",
@@ -259,7 +259,7 @@ export const sampleHosts: HostRecord[] = [
     hostKeyPolicy: defaultHostKeyPolicy,
     agentForwarding: false,
     environment: {
-      TERMSNIP_SHELL_MODE: "native",
+      TERM_WORKSPACE_SHELL_MODE: "native",
     },
     jumpHostId: undefined,
     sftpRoot: "",

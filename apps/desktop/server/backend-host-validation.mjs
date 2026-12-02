@@ -3,6 +3,8 @@
 // reason backend-buffers.mjs, backend-responses.mjs and backend-lifecycle.mjs
 // live outside it.
 
+import { envWithLegacyAlias } from "./env-aliases.mjs";
+
 /**
  * The authentication methods the backend accepts.
  *
@@ -53,12 +55,15 @@ export function isSupportedAuthMethod(authMethod) {
  * browser client carries no per-launch token. So the authorisation has to come
  * from the operator who started the backend, not from the request.
  *
- * Off unless `TERMSNIP_ALLOW_AGENT_FORWARDING=1` is set in the backend's
+ * Off unless `TERM_WORKSPACE_ALLOW_AGENT_FORWARDING=1` is set in the backend's
  * environment. The native (shipping) transport is a separate surface with a
  * different threat model and is not affected.
  */
 export function agentForwardingAllowed(env = process.env) {
-  return env?.TERMSNIP_ALLOW_AGENT_FORWARDING === "1";
+  return (
+    envWithLegacyAlias(env, "TERM_WORKSPACE_ALLOW_AGENT_FORWARDING", "TERMSNIP_ALLOW_AGENT_FORWARDING") ===
+    "1"
+  );
 }
 
 /**

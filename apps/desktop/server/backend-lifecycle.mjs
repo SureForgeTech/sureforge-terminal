@@ -56,7 +56,7 @@ export function shutdownBackend({ server, websocketServer, sessions, forwards, s
  */
 export function describeServerListenError(error, port) {
   if (error?.code === "EADDRINUSE") {
-    return `Port ${port} is already in use — another Terminal Workspace backend is probably already running. Close it, or set TERMSNIP_BACKEND_PORT to a free port, and try again.`;
+    return `Port ${port} is already in use — another Terminal Workspace backend is probably already running. Close it, or set TERM_WORKSPACE_BACKEND_PORT to a free port, and try again.`;
   }
   return null;
 }

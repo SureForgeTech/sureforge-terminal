@@ -45,14 +45,14 @@ build_notary_auth_args() {
   local -n auth_args_ref=$1
 
   if [[ -z "$NOTARY_KEY_PATH" && -n "$NOTARY_KEY_CONTENT" ]]; then
-    TEMP_KEY_PATH="$(mktemp "${TMPDIR:-/tmp}/termsnip-notary-key.XXXXXX.p8")"
+    TEMP_KEY_PATH="$(mktemp "${TMPDIR:-/tmp}/terminal-workspace-notary-key.XXXXXX.p8")"
     printf '%s' "$NOTARY_KEY_CONTENT" >"$TEMP_KEY_PATH"
     NOTARY_KEY_PATH="$TEMP_KEY_PATH"
     NOTARY_KEY_SOURCE="content"
   fi
 
   if [[ -z "$NOTARY_KEY_PATH" && -n "$NOTARY_KEY_BASE64" ]]; then
-    TEMP_KEY_PATH="$(mktemp "${TMPDIR:-/tmp}/termsnip-notary-key.XXXXXX.p8")"
+    TEMP_KEY_PATH="$(mktemp "${TMPDIR:-/tmp}/terminal-workspace-notary-key.XXXXXX.p8")"
     decode_base64_to_file "$NOTARY_KEY_BASE64" "$TEMP_KEY_PATH"
     NOTARY_KEY_PATH="$TEMP_KEY_PATH"
     NOTARY_KEY_SOURCE="base64"

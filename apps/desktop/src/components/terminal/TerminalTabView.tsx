@@ -25,7 +25,7 @@ interface TerminalTabViewProps {
   onContextMenu?: (tabId: string, x: number, y: number) => void;
 }
 
-const DRAG_DATA_KEY = "application/x-termsnip-tab-index";
+const DRAG_DATA_KEY = "application/x-terminal-workspace-tab-index";
 
 export function TerminalTabView({
   tabs,

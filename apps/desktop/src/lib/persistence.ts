@@ -185,7 +185,7 @@ async function removeNativeDeletionItem() {
 
 function logPersistenceFallback(action: string, name: string, error: unknown) {
   const message = errorMessageFromUnknown(error);
-  writeFrontendLog("warn", `[termsnip] SQLite persistence ${action} failed for ${name}: ${message}`);
+  writeFrontendLog("warn", `[terminal-workspace] SQLite persistence ${action} failed for ${name}: ${message}`);
 }
 
 // #146: a write/remove that fails must fail LOUDLY and must NOT shadow-write
@@ -196,7 +196,7 @@ function logPersistenceError(action: string, name: string, error: unknown) {
   const message = errorMessageFromUnknown(error);
   writeFrontendLog(
     "error",
-    `[termsnip] SQLite persistence ${action} failed for ${name}; not shadow-writing localStorage (SQLite is the source of truth): ${message}`
+    `[terminal-workspace] SQLite persistence ${action} failed for ${name}; not shadow-writing localStorage (SQLite is the source of truth): ${message}`
   );
 }
 

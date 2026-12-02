@@ -31,9 +31,9 @@ const FIXTURE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const FIXTURE_REAPER_TIMEOUT: Duration = Duration::from_secs(5);
 const FIXTURE_OWNER_LOCK: &str = ".owner.lock";
 #[cfg(unix)]
-const FIXTURE_REAPER_LOCK: &str = ".termsnip-native-transport-reaper.lock";
+const FIXTURE_REAPER_LOCK: &str = ".terminal-workspace-native-transport-reaper.lock";
 #[cfg(unix)]
-const TRANSPORT_FIXTURE_PREFIX: &str = "termsnip-native-transport-";
+const TRANSPORT_FIXTURE_PREFIX: &str = "terminal-workspace-native-transport-";
 #[cfg(unix)]
 const OPENSSH_CONCURRENT_WRITES: usize = 12;
 
@@ -269,7 +269,7 @@ fn make_fixture_root(label: &str) -> FixtureRoot {
         .expect("system time should be after unix epoch")
         .as_nanos();
     let root = env::temp_dir().join(format!(
-        "termsnip-native-{label}-{}-{suffix}",
+        "terminal-workspace-native-{label}-{}-{suffix}",
         process::id()
     ));
     fs::create_dir_all(&root).expect("fixture root should be created");
@@ -762,7 +762,7 @@ fn generate_keypair(path: &Path, key_type: &str, passphrase: Option<&str>) {
         "-t",
         key_type,
         "-C",
-        "termsnip-fixture",
+        "terminal-workspace-fixture",
         "-N",
         passphrase.unwrap_or(""),
         "-f",
@@ -1143,14 +1143,17 @@ fn assert_native_trust_tooling(fixture: &NativeTransportFixture) {
         .join("generated")
         .join("terminal_workspace_fixture_id_ed25519");
     let generated_key_metadata = generate_key_pair(&GenerateKeyRequest {
-        comment: "termsnip-generated".to_string(),
+        comment: "terminal-workspace-generated".to_string(),
         passphrase: "generated-passphrase".to_string(),
         path: generated_key_path.to_string_lossy().into_owned(),
         key_type: "ed25519".to_string(),
     })
     .expect("native key generation should succeed");
     assert_eq!(generated_key_metadata.algorithm, "ED25519");
-    assert_eq!(generated_key_metadata.comment, "termsnip-generated");
+    assert_eq!(
+        generated_key_metadata.comment,
+        "terminal-workspace-generated"
+    );
     assert_eq!(
         generated_key_metadata.private_key_path,
         generated_key_path.to_string_lossy()
@@ -1322,7 +1325,7 @@ fn run_openssh_accept_new(
         .arg("true")
         .env("SSH_ASKPASS", askpass_path)
         .env("SSH_ASKPASS_REQUIRE", "force")
-        .env("DISPLAY", "termsnip-native-trust-fixture")
+        .env("DISPLAY", "terminal-workspace-native-trust-fixture")
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("OpenSSH accept-new fixture failed to start: {error}"))?;
@@ -1608,7 +1611,7 @@ fn localhost_ssh_transport_fixture_flow() {
     let generated_key_root = make_fixture_root("generated-key");
     let generated_key_path = generated_key_root.join("id_fixture_ed25519");
     let generated_key = generate_key_pair(&GenerateKeyRequest {
-        comment: "termsnip-generated-fixture".to_string(),
+        comment: "terminal-workspace-generated-fixture".to_string(),
         passphrase: "generated-passphrase".to_string(),
         path: generated_key_path.to_string_lossy().into_owned(),
         key_type: "ed25519".to_string(),
@@ -1895,14 +1898,14 @@ fn native_key_tooling_fixture_flow() {
     assert!(!imported_key.fingerprint.is_empty());
 
     let generated_key = generate_key_pair(&GenerateKeyRequest {
-        comment: "termsnip-generated".to_string(),
+        comment: "terminal-workspace-generated".to_string(),
         passphrase: "generated-passphrase".to_string(),
         path: generated_key_path.to_string_lossy().into_owned(),
         key_type: "ed25519".to_string(),
     })
     .expect("native key generation should succeed");
     assert_eq!(generated_key.algorithm, "ED25519");
-    assert_eq!(generated_key.comment, "termsnip-generated");
+    assert_eq!(generated_key.comment, "terminal-workspace-generated");
     assert_eq!(
         generated_key.private_key_path,
         generated_key_path.to_string_lossy().into_owned()
@@ -2184,7 +2187,7 @@ impl Drop for FixtureHelper {
 fn fixture_helper_state_path_at(nanos: u128) -> PathBuf {
     let sequence = FIXTURE_HELPER_STATE_SEQ.fetch_add(1, Ordering::Relaxed);
     env::temp_dir().join(format!(
-        "termsnip-fixture-reaper-helper-{}-{nanos}-{sequence}",
+        "terminal-workspace-fixture-reaper-helper-{}-{nanos}-{sequence}",
         process::id()
     ))
 }

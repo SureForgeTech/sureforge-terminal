@@ -39,7 +39,7 @@ export function useAutoUpdateCheck() {
       // on demand, which is the right place for it.
       .catch(() => {
         console.error(
-          "[termsnip] launch update check failed — open Settings › Check for updates for the reason.",
+          "[terminal-workspace] launch update check failed — open Settings › Check for updates for the reason.",
         );
       });
   }, [enabled, setUpdateResult]);

@@ -3,7 +3,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     env,
-    ffi::{c_int, c_short, c_ulong},
+    ffi::{c_int, c_short, c_ulong, OsString},
     fs,
     io::{self, Read, Write},
     net::{TcpStream, ToSocketAddrs},
@@ -58,6 +58,30 @@ const UPDATE_INSTALL_PROGRESS_EVENT_NAME: &str = "terminal_workspace://update-in
 /// which is smooth for a progress bar without making work scale with chunk rate.
 /// The completed download bypasses this interval so the final state is never lost.
 const UPDATE_DOWNLOAD_PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(100);
+// Do not rename — compatibility identity.
+//
+// The `com.termsnip.runtime.*` Keychain service names below are the on-disk
+// identity of existing installs: the password entry, the per-host passphrase
+// entry, the per-fingerprint passphrase entry and the per-identity passphrase
+// entry are looked up by these exact strings in the user's Keychain. Renaming
+// one silently orphans every credential already stored under it, and the
+// user sees their saved passwords and passphrases disappear with no error and
+// no way back.
+//
+// The names are legacy because the app was called term-snip when they were
+// chosen. That is a reason to add new services under a current name, not a
+// reason to rename these: an existing install's Keychain cannot be migrated
+// by renaming, only by copying, and copying every credential is a migration
+// nobody asked for.
+//
+// So: new Keychain services get a `com.terminalworkspace.*` name, and these
+// four stay exactly as they are. The same rule covers the legacy database
+// URL further down, the `TERMSNIP_*` environment variables, and the
+// `x-termsnip-token` header: they are compatibility identities too, so the
+// current spelling is added alongside them rather than replacing them, and
+// the legacy spelling keeps working.
+//
+// Before changing any of these, read the issue that tracks them.
 const KEYCHAIN_PASSWORD_SERVICE: &str = "com.termsnip.runtime.password";
 /// Per-host passphrase entry. Retained for backward compatibility (older
 /// builds wrote here) and as the migration source. New writes go to
@@ -400,6 +424,9 @@ const NATIVE_SSH_CONTROL_READY_TIMEOUT_MS: u64 = 15_000;
 const NATIVE_SSH_CONNECT_TIMEOUT_MS: u64 = 15_000;
 const NATIVE_SSH_IO_TIMEOUT_MS: u32 = 30_000;
 const TERMINAL_WORKSPACE_DATABASE_URL: &str = "sqlite:terminalworkspace.db";
+/// Do not rename — compatibility identity. The database file an existing
+/// install wrote is `termsnip.db`; this URL is the migration source that
+/// moves it forward, so renaming it would strand every install's data.
 const LEGACY_DATABASE_URL: &str = "sqlite:termsnip.db";
 static SESSION_STREAM_COUNTER: AtomicU64 = AtomicU64::new(1);
 static NATIVE_SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -533,7 +560,7 @@ fn forward_window_close_request(app_handle: &tauri::AppHandle, seq: u64) {
         return;
     };
     if let Err(error) = window.emit(WINDOW_CLOSE_REQUESTED_EVENT, seq) {
-        log::warn!("[termsnip] failed to forward window close request: {error}");
+        log::warn!("[terminal-workspace] failed to forward window close request: {error}");
     }
     let app_handle = app_handle.clone();
     thread::spawn(move || {
@@ -542,11 +569,13 @@ fn forward_window_close_request(app_handle: &tauri::AppHandle, seq: u64) {
         if !gate.request_unanswered(seq) {
             return;
         }
-        log::warn!("[termsnip] renderer did not answer window close request; closing anyway");
+        log::warn!(
+            "[terminal-workspace] renderer did not answer window close request; closing anyway"
+        );
         gate.confirmed.store(true, Ordering::SeqCst);
         if let Some(window) = app_handle.get_webview_window("main") {
             if let Err(error) = window.close() {
-                log::warn!("[termsnip] failed to close unresponsive window: {error}");
+                log::warn!("[terminal-workspace] failed to close unresponsive window: {error}");
             }
         }
     });
@@ -760,16 +789,28 @@ fn resolve_command_path(candidates: &[&str]) -> Option<PathBuf> {
     None
 }
 
-fn resolve_command_path_with_override(
-    override_env: Option<&str>,
+/// Read an environment variable that has a current name and a legacy one.
+///
+/// #490: the `TERMSNIP_*` names are the ones the app shipped under, so a
+/// script or a shell profile that sets them keeps working. The current
+/// `TERM_WORKSPACE_*` name wins when both are set, so a user who migrates
+/// their environment does not silently keep the old value.
+fn env_var_with_legacy_alias(current: &str, legacy: &str) -> Option<OsString> {
+    env::var_os(current).or_else(|| env::var_os(legacy))
+}
+
+/// Resolve a command override that may be set under either its current
+/// `TERM_WORKSPACE_*` name or its legacy `TERMSNIP_*` one. See
+/// `env_var_with_legacy_alias` for which one wins.
+fn resolve_command_path_with_aliased_override(
+    current_env: &str,
+    legacy_env: &str,
     candidates: &[&str],
 ) -> Option<PathBuf> {
-    if let Some(override_env) = override_env {
-        if let Some(path) = env::var_os(override_env) {
-            let candidate = PathBuf::from(path);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+    if let Some(path) = env_var_with_legacy_alias(current_env, legacy_env) {
+        let candidate = PathBuf::from(path);
+        if candidate.is_file() {
+            return Some(candidate);
         }
     }
 
@@ -834,8 +875,9 @@ fn build_protocol_runtime_status(protocol: &str) -> ProtocolRuntimeStatusRespons
                 None,
             )
         }
-        "telnet" => match resolve_command_path_with_override(
-            Some("TERMSNIP_TELNET_PATH"),
+        "telnet" => match resolve_command_path_with_aliased_override(
+            "TERM_WORKSPACE_TELNET_PATH",
+            "TERMSNIP_TELNET_PATH",
             &["/usr/bin/telnet", "telnet"],
         ) {
             Some(path) => protocol_runtime_response(
@@ -859,8 +901,9 @@ fn build_protocol_runtime_status(protocol: &str) -> ProtocolRuntimeStatusRespons
             ),
         },
         "serial" => {
-            if let Some(path) = resolve_command_path_with_override(
-                Some("TERMSNIP_SCREEN_PATH"),
+            if let Some(path) = resolve_command_path_with_aliased_override(
+                "TERM_WORKSPACE_SCREEN_PATH",
+                "TERMSNIP_SCREEN_PATH",
                 &["/usr/bin/screen", "screen"],
             ) {
                 protocol_runtime_response(
@@ -872,7 +915,7 @@ fn build_protocol_runtime_status(protocol: &str) -> ProtocolRuntimeStatusRespons
                     None,
                 )
             } else if let Some(path) =
-                resolve_command_path_with_override(Some("TERMSNIP_CU_PATH"), &["/usr/bin/cu", "cu"])
+                resolve_command_path_with_aliased_override("TERM_WORKSPACE_CU_PATH", "TERMSNIP_CU_PATH", &["/usr/bin/cu", "cu"])
             {
                 protocol_runtime_response(
                     protocol,
@@ -896,8 +939,9 @@ fn build_protocol_runtime_status(protocol: &str) -> ProtocolRuntimeStatusRespons
                 )
             }
         }
-        "mosh" => match resolve_command_path_with_override(
-            Some("TERMSNIP_MOSH_PATH"),
+        "mosh" => match resolve_command_path_with_aliased_override(
+            "TERM_WORKSPACE_MOSH_PATH",
+            "TERMSNIP_MOSH_PATH",
             &[
                 "/opt/homebrew/bin/mosh",
                 "/usr/local/bin/mosh",
@@ -973,7 +1017,7 @@ fn validate_network_host(
 /// beginning with `-` is handed to the client where it reads a flag.
 ///
 /// Rejecting is deliberate rather than inserting a `--` separator. Apple's
-/// telnet uses getopt and would honour `--`, but `TERMSNIP_TELNET_PATH` lets an
+/// telnet uses getopt and would honour `--`, but `TERM_WORKSPACE_TELNET_PATH` lets an
 /// operator substitute a different client whose parser we have not verified —
 /// and a value that must never be a flag is better refused than escaped for one
 /// specific implementation. No DNS name, IPv4 or IPv6 literal can begin with a
@@ -1101,8 +1145,9 @@ fn build_external_command_session_spec(
             })
         }
         "telnet" => {
-            let executable = resolve_command_path_with_override(
-                Some("TERMSNIP_TELNET_PATH"),
+            let executable = resolve_command_path_with_aliased_override(
+                "TERM_WORKSPACE_TELNET_PATH",
+                "TERMSNIP_TELNET_PATH",
                 &["/usr/bin/telnet", "telnet"],
             )
             .ok_or_else(|| "Telnet client is not installed on this workstation".to_string())?;
@@ -1118,8 +1163,9 @@ fn build_external_command_session_spec(
             })
         }
         "serial" => {
-            let command = if let Some(executable) = resolve_command_path_with_override(
-                Some("TERMSNIP_SCREEN_PATH"),
+            let command = if let Some(executable) = resolve_command_path_with_aliased_override(
+                "TERM_WORKSPACE_SCREEN_PATH",
+                "TERMSNIP_SCREEN_PATH",
                 &["/usr/bin/screen", "screen"],
             ) {
                 let mut command = CommandBuilder::new(executable);
@@ -1130,9 +1176,11 @@ fn build_external_command_session_spec(
                 command.arg(host.hostname.clone());
                 command.arg(host.port.to_string());
                 command
-            } else if let Some(executable) =
-                resolve_command_path_with_override(Some("TERMSNIP_CU_PATH"), &["/usr/bin/cu", "cu"])
-            {
+            } else if let Some(executable) = resolve_command_path_with_aliased_override(
+                "TERM_WORKSPACE_CU_PATH",
+                "TERMSNIP_CU_PATH",
+                &["/usr/bin/cu", "cu"],
+            ) {
                 let mut command = CommandBuilder::new(executable);
                 command.arg("-l");
                 command.arg(host.hostname.clone());
@@ -1153,8 +1201,9 @@ fn build_external_command_session_spec(
             })
         }
         "mosh" => {
-            let executable = resolve_command_path_with_override(
-                Some("TERMSNIP_MOSH_PATH"),
+            let executable = resolve_command_path_with_aliased_override(
+                "TERM_WORKSPACE_MOSH_PATH",
+                "TERMSNIP_MOSH_PATH",
                 &[
                     "/opt/homebrew/bin/mosh",
                     "/usr/local/bin/mosh",
@@ -3972,7 +4021,7 @@ mod ssh_config_command_tests {
 
     fn test_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "term-snip-{label}-{}-{}",
+            "terminal-workspace-{label}-{}-{}",
             std::process::id(),
             TEST_ROOT_COUNTER.fetch_add(1, Ordering::Relaxed)
         ))
@@ -5195,7 +5244,9 @@ fn main() {
             app.on_menu_event(move |_app_handle, event| {
                 let id_str = event.id().0.clone();
                 if let Err(error) = event_handle.emit(MENU_EVENT_NAME, id_str.clone()) {
-                    log::warn!("[termsnip] failed to forward menu event {id_str}: {error}");
+                    log::warn!(
+                        "[terminal-workspace] failed to forward menu event {id_str}: {error}"
+                    );
                 }
             });
             Ok(())
@@ -5320,6 +5371,94 @@ mod pty_session_loop_tests;
 
 #[cfg(test)]
 mod tauri_events;
+
+#[cfg(test)]
+mod env_alias_tests {
+    use super::env_var_with_legacy_alias;
+    use std::ffi::OsString;
+
+    /// #490: the `TERMSNIP_*` names are the ones the app has always read, and
+    /// they keep working; the `TERM_WORKSPACE_*` names are the current ones
+    /// and win when both are set.
+    ///
+    /// Every test names its own variables: these run concurrently in one
+    /// test process, so a shared name would let one test's variable answer
+    /// another's question.
+    #[test]
+    fn reads_the_legacy_name_when_it_is_the_only_one_set() {
+        let legacy = ScopedEnv::set("TERMSNIP_TEST_ALIAS_ONLY_LEGACY", "legacy-value");
+        assert_eq!(
+            env_var_with_legacy_alias(
+                "TERM_WORKSPACE_TEST_ALIAS_ONLY_CURRENT",
+                "TERMSNIP_TEST_ALIAS_ONLY_LEGACY"
+            ),
+            Some(OsString::from("legacy-value"))
+        );
+        drop(legacy);
+    }
+
+    #[test]
+    fn reads_the_current_name_when_it_is_the_only_one_set() {
+        let current = ScopedEnv::set("TERM_WORKSPACE_TEST_ALIAS_ONLY_CURRENT", "current-value");
+        assert_eq!(
+            env_var_with_legacy_alias(
+                "TERM_WORKSPACE_TEST_ALIAS_ONLY_CURRENT",
+                "TERMSNIP_TEST_ALIAS_ONLY_CURRENT_LEGACY"
+            ),
+            Some(OsString::from("current-value"))
+        );
+        drop(current);
+    }
+
+    #[test]
+    fn prefers_the_current_name_when_both_are_set() {
+        let current = ScopedEnv::set("TERM_WORKSPACE_TEST_ALIAS_BOTH_CURRENT", "current-value");
+        let legacy = ScopedEnv::set("TERMSNIP_TEST_ALIAS_BOTH_CURRENT", "legacy-value");
+        assert_eq!(
+            env_var_with_legacy_alias(
+                "TERM_WORKSPACE_TEST_ALIAS_BOTH_CURRENT",
+                "TERMSNIP_TEST_ALIAS_BOTH_CURRENT"
+            ),
+            Some(OsString::from("current-value"))
+        );
+        drop((current, legacy));
+    }
+
+    #[test]
+    fn reports_nothing_when_neither_is_set() {
+        assert_eq!(
+            env_var_with_legacy_alias(
+                "TERM_WORKSPACE_TEST_ALIAS_ABSENT_CURRENT",
+                "TERMSNIP_TEST_ALIAS_ABSENT_LEGACY"
+            ),
+            None
+        );
+    }
+
+    /// Sets an environment variable for the life of the guard and restores
+    /// whatever was there before, so the tests do not leak into each other.
+    struct ScopedEnv {
+        key: &'static str,
+        original: Option<OsString>,
+    }
+
+    impl ScopedEnv {
+        fn set(key: &'static str, value: &str) -> Self {
+            let original = std::env::var_os(key);
+            std::env::set_var(key, value);
+            Self { key, original }
+        }
+    }
+
+    impl Drop for ScopedEnv {
+        fn drop(&mut self) {
+            match self.original.take() {
+                Some(value) => std::env::set_var(self.key, value),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -6890,7 +7029,7 @@ mod tests {
 
     #[test]
     fn copy_key_to_host_path_rejection_is_typed_and_keeps_home_private() {
-        let private_key_path = "~/../termsnip-validator-probe/caller";
+        let private_key_path = "~/../terminal-workspace-validator-probe/caller";
         let request = CopyKeyToHostRequest {
             private_key_path: private_key_path.to_string(),
             host: minimal_ssh_host(),
@@ -6905,7 +7044,7 @@ mod tests {
             })
         );
         let serialized = serde_json::to_string(&response).expect("response must serialize");
-        assert!(serialized.contains("~/../termsnip-validator-probe/caller.pub"));
+        assert!(serialized.contains("~/../terminal-workspace-validator-probe/caller.pub"));
         if let Some(home) = env::var_os("HOME") {
             assert!(
                 !serialized.contains(&home.to_string_lossy().into_owned()),
@@ -7297,13 +7436,13 @@ mod tests {
             sftp_root: None,
             username: "ops".to_string(),
         };
-        let known_hosts_path = PathBuf::from("/tmp/termsnip-known-hosts");
+        let known_hosts_path = PathBuf::from("/tmp/terminal-workspace-known-hosts");
         let ssh_command = build_mosh_ssh_command(&host, Some(&known_hosts_path))
             .expect("an allowlisted key path should build the ssh command");
 
         assert!(ssh_command.contains("/usr/bin/ssh"));
         assert!(ssh_command.contains("-p 60022"));
-        assert!(ssh_command.contains("UserKnownHostsFile=/tmp/termsnip-known-hosts"));
+        assert!(ssh_command.contains("UserKnownHostsFile=/tmp/terminal-workspace-known-hosts"));
         assert!(ssh_command.contains("StrictHostKeyChecking=yes"));
         assert!(ssh_command.contains("IdentitiesOnly=yes"));
     }
@@ -7334,7 +7473,7 @@ mod tests {
             password: "".to_string(),
             passphrase: "".to_string(),
             port: 22,
-            private_key_path: "~/../termsnip-validator-probe/id_ops".to_string(),
+            private_key_path: "~/../terminal-workspace-validator-probe/id_ops".to_string(),
             protocol: "mosh".to_string(),
             sftp_root: None,
             username: "ops".to_string(),
@@ -7349,7 +7488,7 @@ mod tests {
     fn ssh2_refuses_unowned_identity_path_before_authentication() {
         let host = BackendHostConnection {
             auth_method: "privateKey".to_string(),
-            private_key_path: "~/../termsnip-validator-probe/id_ops".to_string(),
+            private_key_path: "~/../terminal-workspace-validator-probe/id_ops".to_string(),
             passphrase: "passphrase".to_string(),
             ..minimal_ssh_host()
         };
@@ -7476,11 +7615,11 @@ lrwxr-xr-x    1 ops ops  11 Mar 31 12:00 current -> releases
             // reason keychain_support's child creates it.
             std::fs::create_dir_all(isolated_home.join("Library/Preferences"))
                 .expect("isolated preferences directory should be created");
-            let keychain_path = keychain_dir.join("termsnip-round-trip.keychain-db");
+            let keychain_path = keychain_dir.join("terminal-workspace-round-trip.keychain-db");
             let keychain_arg = keychain_path
                 .to_str()
                 .expect("temporary keychain path should be UTF-8");
-            let keychain_password = "termsnip-isolated-keychain-password";
+            let keychain_password = "terminal-workspace-isolated-keychain-password";
 
             assert_security_success(&["create-keychain", "-p", keychain_password, keychain_arg]);
             assert_security_success(&["list-keychains", "-d", "user", "-s", keychain_arg]);
@@ -7522,7 +7661,7 @@ lrwxr-xr-x    1 ops ops  11 Mar 31 12:00 current -> releases
             .as_nanos();
         let seq = KEYCHAIN_HOME_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let isolated_home = std::env::temp_dir().join(format!(
-            "termsnip-keychain-round-trip-{}-{unique}-{seq}",
+            "terminal-workspace-keychain-round-trip-{}-{unique}-{seq}",
             process::id()
         ));
         std::fs::create_dir_all(&isolated_home)
@@ -7577,7 +7716,10 @@ lrwxr-xr-x    1 ops ops  11 Mar 31 12:00 current -> releases
             // clock is coarse, so the counter is what keeps concurrent tests from
             // sharing a keychain account.
             let seq = KEYCHAIN_ACCOUNT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let account = format!("termsnip-test-{}-{unique_suffix}-{seq}", process::id());
+            let account = format!(
+                "terminal-workspace-test-{}-{unique_suffix}-{seq}",
+                process::id()
+            );
             let service = format!("{KEYCHAIN_PASSWORD_SERVICE}.tests");
 
             store_keychain_secret(&service, &account, "test-secret")
@@ -7641,7 +7783,7 @@ lrwxr-xr-x    1 ops ops  11 Mar 31 12:00 current -> releases
                 .as_nanos();
             let seq = KEYCHAIN_ACCOUNT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let identity_id = format!(
-                "termsnip-identity-test-{}-{unique_suffix}-{seq}",
+                "terminal-workspace-identity-test-{}-{unique_suffix}-{seq}",
                 process::id()
             );
             let service = format!("{KEYCHAIN_IDENTITY_PASSPHRASE_SERVICE}.tests");

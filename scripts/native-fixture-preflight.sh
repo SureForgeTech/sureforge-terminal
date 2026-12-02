@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/load-env.sh"
 
 MODE="${1:-transport}"
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/termsnip-fixture-preflight.XXXXXX")"
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/terminal-workspace-fixture-preflight.XXXXXX")"
 LOG_PATH="$TMP_ROOT/sshd.log"
 PORT=""
 SSHD_PID=""

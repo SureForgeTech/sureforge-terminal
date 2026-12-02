@@ -56,6 +56,7 @@ import { chmod, mkdir, open, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SSH_FAILURE_CODES } from "./backend-failure-codes.mjs";
+import { envWithLegacyAlias } from "./env-aliases.mjs";
 
 /** The bundle identifier, so the browser backend and the native app agree. */
 const APP_IDENTIFIER = "com.abdenterprises.terminalworkspace";
@@ -198,11 +199,13 @@ export function hostKeyAlgorithmName(keyBlob) {
  * itself: the two modes then share one trust store rather than drifting into
  * two.
  *
- * `TERMSNIP_STATE_DIR` overrides it, which is what the tests use so they
+ * `TERM_WORKSPACE_STATE_DIR` overrides it, which is what the tests use so they
  * never touch the developer's real store.
  */
 export function resolveAppDataDirectory(env = process.env) {
-  const override = String(env.TERMSNIP_STATE_DIR ?? "").trim();
+  const override = String(
+    envWithLegacyAlias(env, "TERM_WORKSPACE_STATE_DIR", "TERMSNIP_STATE_DIR") ?? ""
+  ).trim();
   if (override) {
     return override;
   }

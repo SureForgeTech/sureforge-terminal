@@ -26,7 +26,7 @@ import {
  * crash reporting in the app) is meant to attach to, not a working diagnostic
  * on its own.
  */
-export const HTTP_ERROR_DIAGNOSTIC_CHANNEL = "termsnip.backend.http-error";
+export const HTTP_ERROR_DIAGNOSTIC_CHANNEL = "terminal-workspace.backend.http-error";
 const httpErrorDiagnostics = channel(HTTP_ERROR_DIAGNOSTIC_CHANNEL);
 
 export function sendJson(response, statusCode, body) {
