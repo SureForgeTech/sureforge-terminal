@@ -141,6 +141,12 @@ echo "[backend-fixture] sshd listening on 127.0.0.1:$SSH_PORT (pid $SSHD_PID)"
 export TERM_WORKSPACE_BACKEND_TOKEN="fixture-token-0123456789abcdef0123456789abcdef"
 export TERM_WORKSPACE_ALLOWED_ORIGINS="http://backend-fixture.terminalworkspace.invalid"
 export TERM_WORKSPACE_BACKEND_PORT="$BACKEND_PORT"
+# The client asserts that agent forwarding is refused, so the flag is pinned
+# off here: a developer who has it set in their shell must not change what
+# this fixture proves. The legacy spelling is cleared too, because the
+# backend reads the current name first and the legacy one second.
+export TERM_WORKSPACE_ALLOW_AGENT_FORWARDING=""
+unset TERMSNIP_ALLOW_AGENT_FORWARDING
 
 # The backend's durable SSH host-key store. It lives inside the fixture root
 # so the fixture never writes to the developer's real store, and so the client

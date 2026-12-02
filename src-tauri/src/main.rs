@@ -76,10 +76,17 @@ const UPDATE_DOWNLOAD_PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(1
 //
 // So: new Keychain services get a `com.terminalworkspace.*` name, and these
 // four stay exactly as they are. The same rule covers the legacy database
-// URL further down, the `TERMSNIP_*` environment variables, and the
+// URL further down, the runtime `TERMSNIP_*` environment variables, and the
 // `x-termsnip-token` header: they are compatibility identities too, so the
 // current spelling is added alongside them rather than replacing them, and
 // the legacy spelling keeps working.
+//
+// "Runtime" means the variables a user sets for the app to read — the backend
+// port, the auth token, the allowed origins, the state directory, the
+// agent-forwarding switch and the command-path overrides. It does not mean
+// the validation opt-ins (`TERMSNIP_RUN_*`), the loader's own
+// `TERMSNIP_ENV_LOADED` flag, or the test-only `TERMSNIP_FIXTURE*` and
+// `TERMSNIP_KEYCHAIN_*` names, which are not read by a user's app.
 //
 // Before changing any of these, read the issue that tracks them.
 const KEYCHAIN_PASSWORD_SERVICE: &str = "com.termsnip.runtime.password";
