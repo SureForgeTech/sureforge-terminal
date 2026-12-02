@@ -125,6 +125,41 @@ describe("vault sync contract", () => {
     expect(envelope.digest.value).toHaveLength(64);
   });
 
+  // #479: the envelope is a versioned wire format, so an envelope written by
+  // one build has to keep parsing in the next one. Renaming the field this
+  // module uses in memory must not rename it on the wire: the keys, and the
+  // "SHA-256" algorithm value, are asserted here so a later change cannot
+  // quietly break the format for every envelope already written.
+  it("keeps the envelope's wire keys unchanged", async () => {
+    const envelope = await buildVaultSyncEnvelope(baseBundle, {
+      algorithm: "AES-256-GCM",
+      keyId: "wrap-key-1",
+      nonce: "nonce-value",
+      ciphertext: "ciphertext-value",
+      authTag: "auth-tag-value",
+    });
+
+    expect(Object.keys(envelope).sort()).toEqual(["cipher", "digest", "header"]);
+    expect(Object.keys(envelope.digest).sort()).toEqual(["algorithm", "value"]);
+    expect(Object.keys(envelope.cipher).sort()).toEqual([
+      "algorithm",
+      "authTag",
+      "ciphertext",
+      "keyId",
+      "nonce",
+    ]);
+    expect(envelope.digest.algorithm).toBe("SHA-256");
+
+    // An envelope written by a previous build must still parse and must still
+    // compute the same check for the same content.
+    const serialised = JSON.parse(JSON.stringify(envelope)) as typeof envelope;
+    const analysis = await inspectVaultSyncEnvelope(serialised, {
+      vaultId: "vault-current",
+      lastAppliedSnapshotId: "snapshot-next",
+    });
+    expect(analysis.corruptionCheckPassed).toBe(true);
+  });
+
   it("inspects a valid fast-forward envelope and verifies its digest", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
@@ -140,7 +175,7 @@ describe("vault sync contract", () => {
     });
 
     expect(analysis.strategy).toBe("fast_forward");
-    expect(analysis.digestMatches).toBe(true);
+    expect(analysis.corruptionCheckPassed).toBe(true);
     expect(analysis.header.deletionCounts.hosts).toBe(1);
   });
 
@@ -168,7 +203,7 @@ describe("vault sync contract", () => {
     );
 
     expect(analysis.strategy).toBe("adopt_vault");
-    expect(analysis.digestMatches).toBe(false);
+    expect(analysis.corruptionCheckPassed).toBe(false);
   });
 
   it("classifies same-snapshot and divergent envelopes without parsing", () => {

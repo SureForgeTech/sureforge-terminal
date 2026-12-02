@@ -33,6 +33,19 @@ interface VaultSyncCipherPayload {
 interface VaultSyncEnvelope {
   header: VaultSyncEnvelopeHeader;
   cipher: VaultSyncCipherPayload;
+  /**
+   * An unkeyed SHA-256 over the header and the cipher.
+   *
+   * #479: this is a CORRUPTION CHECK, not a tamper check. It has no key, so
+   * anyone who can rewrite the envelope can recompute the digest and make it
+   * match again. What it detects is damage in transit or on disk — a truncated
+   * ciphertext, a mangled field — not an adversary.
+   *
+   * The field names on the wire are fixed: an envelope written by one build
+   * has to keep parsing in the next one, so `digest`, `algorithm` and the
+   * `"SHA-256"` value stay exactly as they are. Only the names this module
+   * uses in memory say what the check really is.
+   */
   digest: {
     algorithm: "SHA-256";
     value: string;
@@ -46,7 +59,14 @@ interface VaultSyncLocalContext {
 
 export interface VaultSyncEnvelopeAnalysis {
   strategy: LocalConfigImportStrategy;
-  digestMatches: boolean;
+  /**
+   * Whether the envelope's corruption check agrees with its own contents.
+   *
+   * #479: named for what it proves. A `true` here says the envelope was not
+   * damaged; it says nothing about whether anyone rewrote it, because the
+   * digest is unkeyed and can be recomputed by whoever rewrote it.
+   */
+  corruptionCheckPassed: boolean;
   header: VaultSyncEnvelopeHeader;
 }
 
@@ -163,7 +183,14 @@ function countBundleDeletions(bundle: LocalConfigBundle): VaultSyncCountSummary 
   };
 }
 
-function createDigestMaterial(header: VaultSyncEnvelopeHeader, cipher: VaultSyncCipherPayload) {
+/**
+ * The material the envelope's corruption check hashes.
+ *
+ * #479: the material is the header and the cipher joined with a separator.
+ * It is unkeyed, so it is a fingerprint of what the envelope says rather
+ * than a proof of who said it.
+ */
+function createCorruptionCheckMaterial(header: VaultSyncEnvelopeHeader, cipher: VaultSyncCipherPayload) {
   return [
     header.schema,
     String(header.version),
@@ -197,6 +224,21 @@ async function sha256Hex(value: string) {
   const bytes = new TextEncoder().encode(value);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Compute the envelope's corruption check.
+ *
+ * #479: an unkeyed SHA-256. It proves the envelope was not damaged; it does
+ * not prove who wrote it, and it can be recomputed by anyone who rewrites the
+ * envelope. Labelling it for what it is keeps a later change from mistaking
+ * it for a signature.
+ */
+async function computeCorruptionCheck(
+  header: VaultSyncEnvelopeHeader,
+  cipher: VaultSyncCipherPayload
+): Promise<string> {
+  return sha256Hex(createCorruptionCheckMaterial(header, cipher));
 }
 
 export function classifyVaultSyncStrategy(
@@ -237,14 +279,12 @@ export async function buildVaultSyncEnvelope(
     recordCounts: countBundleRecords(bundle),
     deletionCounts: countBundleDeletions(bundle),
   };
-  const digest = await sha256Hex(createDigestMaterial(header, cipher));
-
   return {
     header,
     cipher,
     digest: {
       algorithm: "SHA-256",
-      value: digest,
+      value: await computeCorruptionCheck(header, cipher),
     },
   };
 }
@@ -255,11 +295,11 @@ export async function inspectVaultSyncEnvelope(
 ): Promise<VaultSyncEnvelopeAnalysis> {
   const envelope = parseVaultSyncEnvelope(value);
 
-  const expectedDigest = await sha256Hex(createDigestMaterial(envelope.header, envelope.cipher));
+  const expectedCheck = await computeCorruptionCheck(envelope.header, envelope.cipher);
 
   return {
     strategy: classifyVaultSyncStrategy(envelope.header, localContext),
-    digestMatches: expectedDigest === envelope.digest.value,
+    corruptionCheckPassed: expectedCheck === envelope.digest.value,
     header: envelope.header,
   };
 }
@@ -274,7 +314,7 @@ export function parseVaultSyncEnvelope(value: unknown): VaultSyncEnvelope {
     value.digest.algorithm !== "SHA-256" ||
     typeof value.digest.value !== "string"
   ) {
-    throw new Error("Vault sync envelope digest is invalid.");
+    throw new Error("Vault sync envelope corruption check is invalid.");
   }
 
   return value as unknown as VaultSyncEnvelope;
