@@ -41,15 +41,20 @@ and Sessions search can match against that saved output context.
   instead of a speculative data model.
 - Risk: persisted output previews improve search and replay evidence, but they can still retain
   sensitive command results until explicit redaction and sensitivity controls exist.
-  **Both halves closed, rechecked 2026-12-02.** Redaction runs before a preview is stored —
-  `apps/desktop/src/store/sessions-store.ts` feeds each command's output through `OutputRedactor`
-  before it reaches the store, so a secret that straddles two pieces is still caught — and it is
-  on by default (`redactCommandOutput`, `apps/desktop/src/store/app-store.ts`). The explicit
-  control exists too: Settings › Preferences toggles it
-  (`apps/desktop/src/routes/SettingsPreferencesSection.tsx`). One part stays open: previews
-  written before `04d39a2` are already on disk unredacted and nothing rewrites them, so they keep
-  whatever they held until the history is cleared. Clearing the history
-  (Sessions › Clear history) clears them.
+  **Mostly closed, rechecked 2026-12-02 — but previews already written are never re-redacted.**
+  Redaction runs before a preview is stored: `apps/desktop/src/store/sessions-store.ts` feeds each
+  command's output through `OutputRedactor`, so a secret that straddles two pieces is still caught.
+  It is on by default (`redactCommandOutput`, `apps/desktop/src/store/app-store.ts`), and both
+  explicit controls exist — Settings › Preferences toggles it
+  (`apps/desktop/src/routes/SettingsPreferencesSection.tsx`), and each pane's **Save previews**
+  checkbox decides whether its output is stored at all
+  (`apps/desktop/src/components/terminal/TerminalPane.tsx`). What remains are the previews already
+  on disk unredacted: those written before `04d39a2`, **and** those written while redaction was
+  off — `partialize` persists the setting itself, so an off state survives a restart, and a test
+  asserts an output run in that state keeps its secret
+  (`apps/desktop/src/store/sessions-store.redaction.test.ts`). Nothing rewrites either, so they
+  keep what they held until the history is cleared, from the **Clear** button on the Sessions page
+  (`aria-label="Clear saved command history"`).
 - Opportunity: the hosted release workflow now has a branch-safe preview path, explicit secret
   preflight, branch-SHA release targeting, and shared Node-based secret validation, so once secret
   material is supplied it can be rerun without additional workflow design work.
