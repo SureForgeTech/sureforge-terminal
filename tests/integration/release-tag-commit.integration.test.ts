@@ -346,6 +346,10 @@ describe("the dry run reports the gates a publish would apply", () => {
     // valid signature, and the report must not claim one.
     expect(result.stdout).toContain("presence only");
     expect(result.stdout).not.toContain("signed .app.tar.gz");
+    // The condition is `== "1"`, so the report must name that, not merely say
+    // the variable is set — otherwise it claims a check that does not run for
+    // any other value.
+    expect(result.stdout).toContain("REQUIRE_UPDATER_ARTIFACTS is set to 1");
     expect(result.stderr).not.toContain("updater artifacts: missing");
     expect(result.log).not.toContain("UPLOAD");
     rmSync(dir, { force: true, recursive: true });
