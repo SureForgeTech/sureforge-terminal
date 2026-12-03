@@ -93,6 +93,8 @@ function fixture(manifest: Record<string, unknown> = {}) {
     "verify-release-tag-commit.mjs",
     "verify-updater-key-match.mjs",
     "verify-release-provenance.mjs",
+    "verify-updater-artifacts.sh",
+    "verify-updater-signature.mjs",
   ]) {
     copyFileSync(join(ROOT, "scripts", file), join(dir, "scripts", file));
   }
@@ -295,6 +297,110 @@ describe("the dry run reports the gates a publish would apply", () => {
     const result = dryRun(dir, { GITHUB_REPOSITORY: "" });
     expect(result.status).toBe(0);
     expect(result.stderr).toContain("not checked (GITHUB_REPOSITORY is not set)");
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  // #224: the updater triplet is one of the gates a publish applies, and the
+  // dry run is the only form that is safe to run — so if it omits the gate, a
+  // release with no update feed looks unremarkable from exactly the command a
+  // person would use to check one. The fixture's promotion carries a .zip and
+  // nothing else, which is the shape v0.1.0 actually shipped in.
+  it("reports a missing updater triplet, and that a publish would not refuse it", () => {
+    const dir = fixture();
+    const result = dryRun(dir, {
+      GITHUB_REPOSITORY: "owner/repository",
+      FAKE_COMPARE_STATUS: "identical",
+      FAKE_TAG_STATE: "present",
+      FAKE_TAG_COMMIT: BUILT,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("updater artifacts: missing");
+    expect(result.stderr).toContain("a publish would NOT refuse them");
+    expect(result.stderr).toContain("REQUIRE_UPDATER_ARTIFACTS is not set to 1");
+    expect(result.stderr).toContain("latest.json");
+    expect(result.stderr).toContain("<app>.app.tar.gz");
+    // The verdict says a publish would not refuse; the verifier's own message
+    // says "Refusing to publish". Quoting it under that verdict puts both on
+    // one screen, so only the missing list is carried over.
+    expect(result.stderr).not.toContain("Refusing to publish");
+    expect(result.log).not.toContain("UPLOAD");
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  it("reports an updater triplet that is present", () => {
+    const dir = fixture();
+    writeFileSync(join(dir, "promotion", "latest.json"), "{}\n");
+    writeFileSync(join(dir, "promotion", "Terminal-Workspace.app.tar.gz"), "tarball\n");
+    writeFileSync(join(dir, "promotion", "Terminal-Workspace.app.tar.gz.sig"), "signature\n");
+    const result = dryRun(dir, {
+      GITHUB_REPOSITORY: "owner/repository",
+      FAKE_COMPARE_STATUS: "identical",
+      FAKE_TAG_STATE: "present",
+      FAKE_TAG_COMMIT: BUILT,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "updater artifacts: present (latest.json + .app.tar.gz + .sig)",
+    );
+    // Presence is all the check proves: a file named *.sig existing is not a
+    // valid signature, and the report must not claim one.
+    expect(result.stdout).toContain("presence only");
+    expect(result.stdout).not.toContain("signed .app.tar.gz");
+    // The condition is `== "1"`, so the report must name that, not merely say
+    // the variable is set — otherwise it claims a check that does not run for
+    // any other value.
+    expect(result.stdout).toContain("REQUIRE_UPDATER_ARTIFACTS is set to 1");
+    expect(result.stderr).not.toContain("updater artifacts: missing");
+    expect(result.log).not.toContain("UPLOAD");
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  // The verdict "a publish would NOT refuse them" is true only because the
+  // gate-on block runs before this reporting block. Nothing else enforces
+  // that order, and no other test sets the flag — so this pins the invariant
+  // that would silently turn the report into a lie if the two blocks were
+  // reordered.
+  it("never reaches the report when the gate is on and the triplet is missing", () => {
+    const dir = fixture();
+    const result = dryRun(dir, {
+      GITHUB_REPOSITORY: "owner/repository",
+      REQUIRE_UPDATER_ARTIFACTS: "1",
+      FAKE_COMPARE_STATUS: "identical",
+      FAKE_TAG_STATE: "present",
+      FAKE_TAG_COMMIT: BUILT,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("release is missing updater artifacts");
+    expect(result.stdout).not.toContain("gates a real publish applies:");
+    expect(result.stdout).not.toContain("updater artifacts:");
+    expect(result.stderr).not.toContain("would NOT refuse");
+    expect(result.log).not.toContain("UPLOAD");
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  // The missing list is taken from the verifier's message, so it must not
+  // depend on that message's wording: rewording the refusal must not turn the
+  // rest of the prose — or the asset paths — into the report's detail line.
+  it("lists only the missing items however the verifier words its refusal", () => {
+    const dir = fixture();
+    const verifier = join(dir, "scripts", "verify-updater-artifacts.sh");
+    writeFileSync(
+      verifier,
+      readFileSync(verifier, "utf8").replaceAll("Refusing to publish", "Not publishing"),
+    );
+    const result = dryRun(dir, {
+      GITHUB_REPOSITORY: "owner/repository",
+      FAKE_COMPARE_STATUS: "identical",
+      FAKE_TAG_STATE: "present",
+      FAKE_TAG_COMMIT: BUILT,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain(
+      "missing: latest.json, <app>.app.tar.gz, <app>.app.tar.gz.sig",
+    );
+    expect(result.stderr).not.toContain("Not publishing");
+    expect(result.stderr).not.toContain("Assets resolved for upload");
+    expect(result.stderr).not.toContain(".zip");
     rmSync(dir, { force: true, recursive: true });
   });
 });

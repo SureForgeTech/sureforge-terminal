@@ -19,10 +19,16 @@
   `native:promote`; it skips cleanly when no notary keychain profile is configured.
 - `npm run native:publish:dry-run` validates the promoted GitHub release asset set without
   publishing it, and reports the gates a real publish would apply: whether the release target is
-  the commit the assets were built from, whether that commit is contained in `main`, and whether
-  the release tag names it. A gate that would refuse the release is reported without failing the
-  dry run, and a gate that could not be checked — no `GITHUB_REPOSITORY`, or an unreachable
-  GitHub — is reported as not checked rather than as passed.
+  the commit the assets were built from, whether that commit is contained in `main`, whether the
+  release tag names it, and whether the updater triplet (`latest.json`, `.app.tar.gz`, `.sig`) is
+  present — together with whether a publish would actually refuse it, since
+  `REQUIRE_UPDATER_ARTIFACTS` defaults to off and only the CI release path sets it. That last gate
+  reports presence only; signature validity is checked separately, when the gate is set to 1. With the
+  gate on, a missing triplet fails the dry run outright — the refusal comes before the report
+  starts, so none of these gates are listed. A gate that would refuse the release is otherwise
+  reported without failing the dry run, and a gate that could not be checked — no
+  `GITHUB_REPOSITORY`, or an unreachable GitHub — is reported as not checked rather than as
+  passed.
 - `.github/workflows/release-macos.yml` is the CI-backed release path for signing, notarization,
   promotion, and GitHub release publishing.
 - The current bundle identifier is `com.abdenterprises.terminalworkspace`.
