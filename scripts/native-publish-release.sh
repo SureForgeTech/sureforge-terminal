@@ -213,16 +213,20 @@ if [[ "$DRY_RUN" == "1" ]]; then
     echo "    updater artifacts: present (latest.json + .app.tar.gz + .sig)"
     echo "      — presence only; signature validity is checked when REQUIRE_UPDATER_ARTIFACTS is set"
   else
-    # The verifier's own message ends with its refusal wording, which would
-    # contradict the verdict above it on one screen; take only its list of what
-    # is missing and leave the explanation to the comment.
+    # The verifier's message ends with its refusal wording, which would
+    # contradict the verdict above it on one screen, so only its list of what
+    # is missing is carried over. The list is recognised by its indentation —
+    # the verifier prints the items at nine spaces and every explanatory line
+    # at seven — rather than by the wording of the line that ends it, so
+    # rewording the refusal does not turn the rest of the message into the
+    # detail line.
     MISSING_LIST="$(printf '%s\n' "$UPDATER_REPORT" | awk '
       /missing updater artifacts:/ { take = 1; next }
-      /^ *Refusing to publish/ { take = 0 }
-      take && NF { gsub(/^ +| +$/, ""); if (out) out = out ", "; out = out $0 }
+      take && /^ {9}/ { gsub(/^ +| +$/, ""); if (out) out = out ", "; out = out $0; next }
+      take { take = 0 }
       END { print out }')"
     echo "    updater artifacts: missing — a publish would NOT refuse them," >&2
-    echo "      because REQUIRE_UPDATER_ARTIFACTS is not set" >&2
+    echo "      because REQUIRE_UPDATER_ARTIFACTS is not set to 1" >&2
     echo "      missing: ${MISSING_LIST:-see verify-updater-artifacts.sh}" >&2
   fi
 
