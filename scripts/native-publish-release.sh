@@ -194,21 +194,36 @@ if [[ "$DRY_RUN" == "1" ]]; then
   # running it has to see the gate, not have to know the variable that switches
   # it on. It was the one gate this report omitted, which is how a release with
   # no latest.json looks unremarkable from the only form that is safe to run.
-  # The presence test stays in verify-updater-artifacts.sh, so this cannot drift
-  # from what a publish actually enforces; only the wording of the verdict is
-  # decided here.
+  #
+  # The presence test stays in verify-updater-artifacts.sh and this reads only
+  # its exit status, so the report cannot drift from what a publish enforces;
+  # only the wording of the verdict is decided here. With
+  # REQUIRE_UPDATER_ARTIFACTS set, line 101 refuses before this block is
+  # reached, so arriving at the missing branch means the gate is off — that is
+  # why the verdict can say a publish would not refuse, without checking the
+  # flag again.
+  #
+  # Presence is all this proves. A file named *.app.tar.gz.sig existing says
+  # nothing about whether it is a valid signature; that half of the gate is
+  # checked by verify-updater-signature.mjs, which publish runs only when the
+  # gate is on, so the report says so rather than claiming a signed tarball.
   UPDATER_STATUS=0
   UPDATER_REPORT="$(bash "$SCRIPT_DIR/verify-updater-artifacts.sh" "${ASSET_PATHS[@]}" 2>&1)" || UPDATER_STATUS=$?
   if [[ "$UPDATER_STATUS" == "0" ]]; then
-    echo "    updater artifacts: present (latest.json + signed .app.tar.gz + .sig)"
+    echo "    updater artifacts: present (latest.json + .app.tar.gz + .sig)"
+    echo "      — presence only; signature validity is checked when REQUIRE_UPDATER_ARTIFACTS is set"
   else
-    if [[ "${REQUIRE_UPDATER_ARTIFACTS:-0}" == "1" ]]; then
-      echo "    updater artifacts: missing — a publish would refuse them" >&2
-    else
-      echo "    updater artifacts: missing — a publish would NOT refuse them," >&2
-      echo "      because REQUIRE_UPDATER_ARTIFACTS is not set (the #224 gap)" >&2
-    fi
-    printf '%s\n' "$UPDATER_REPORT" | sed 's/^/      /' >&2
+    # The verifier's own message ends with its refusal wording, which would
+    # contradict the verdict above it on one screen; take only its list of what
+    # is missing and leave the explanation to the comment.
+    MISSING_LIST="$(printf '%s\n' "$UPDATER_REPORT" | awk '
+      /missing updater artifacts:/ { take = 1; next }
+      /^ *Refusing to publish/ { take = 0 }
+      take && NF { gsub(/^ +| +$/, ""); if (out) out = out ", "; out = out $0 }
+      END { print out }')"
+    echo "    updater artifacts: missing — a publish would NOT refuse them," >&2
+    echo "      because REQUIRE_UPDATER_ARTIFACTS is not set" >&2
+    echo "      missing: ${MISSING_LIST:-see verify-updater-artifacts.sh}" >&2
   fi
 
   exit 0

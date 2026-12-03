@@ -94,6 +94,7 @@ function fixture(manifest: Record<string, unknown> = {}) {
     "verify-updater-key-match.mjs",
     "verify-release-provenance.mjs",
     "verify-updater-artifacts.sh",
+    "verify-updater-signature.mjs",
   ]) {
     copyFileSync(join(ROOT, "scripts", file), join(dir, "scripts", file));
   }
@@ -318,6 +319,10 @@ describe("the dry run reports the gates a publish would apply", () => {
     expect(result.stderr).toContain("REQUIRE_UPDATER_ARTIFACTS is not set");
     expect(result.stderr).toContain("latest.json");
     expect(result.stderr).toContain("<app>.app.tar.gz");
+    // The verdict says a publish would not refuse; the verifier's own message
+    // says "Refusing to publish". Quoting it under that verdict puts both on
+    // one screen, so only the missing list is carried over.
+    expect(result.stderr).not.toContain("Refusing to publish");
     expect(result.log).not.toContain("UPLOAD");
     rmSync(dir, { force: true, recursive: true });
   });
@@ -335,8 +340,12 @@ describe("the dry run reports the gates a publish would apply", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "updater artifacts: present (latest.json + signed .app.tar.gz + .sig)",
+      "updater artifacts: present (latest.json + .app.tar.gz + .sig)",
     );
+    // Presence is all the check proves: a file named *.sig existing is not a
+    // valid signature, and the report must not claim one.
+    expect(result.stdout).toContain("presence only");
+    expect(result.stdout).not.toContain("signed .app.tar.gz");
     expect(result.stderr).not.toContain("updater artifacts: missing");
     expect(result.log).not.toContain("UPLOAD");
     rmSync(dir, { force: true, recursive: true });
