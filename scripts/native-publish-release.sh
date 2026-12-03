@@ -189,6 +189,28 @@ if [[ "$DRY_RUN" == "1" ]]; then
     esac
   fi
 
+  # #224: the updater triplet is a gate a real publish applies, and the dry run
+  # is the safe form the repository's own instructions point at — so a person
+  # running it has to see the gate, not have to know the variable that switches
+  # it on. It was the one gate this report omitted, which is how a release with
+  # no latest.json looks unremarkable from the only form that is safe to run.
+  # The presence test stays in verify-updater-artifacts.sh, so this cannot drift
+  # from what a publish actually enforces; only the wording of the verdict is
+  # decided here.
+  UPDATER_STATUS=0
+  UPDATER_REPORT="$(bash "$SCRIPT_DIR/verify-updater-artifacts.sh" "${ASSET_PATHS[@]}" 2>&1)" || UPDATER_STATUS=$?
+  if [[ "$UPDATER_STATUS" == "0" ]]; then
+    echo "    updater artifacts: present (latest.json + signed .app.tar.gz + .sig)"
+  else
+    if [[ "${REQUIRE_UPDATER_ARTIFACTS:-0}" == "1" ]]; then
+      echo "    updater artifacts: missing — a publish would refuse them" >&2
+    else
+      echo "    updater artifacts: missing — a publish would NOT refuse them," >&2
+      echo "      because REQUIRE_UPDATER_ARTIFACTS is not set (the #224 gap)" >&2
+    fi
+    printf '%s\n' "$UPDATER_REPORT" | sed 's/^/      /' >&2
+  fi
+
   exit 0
 fi
 

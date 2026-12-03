@@ -93,6 +93,7 @@ function fixture(manifest: Record<string, unknown> = {}) {
     "verify-release-tag-commit.mjs",
     "verify-updater-key-match.mjs",
     "verify-release-provenance.mjs",
+    "verify-updater-artifacts.sh",
   ]) {
     copyFileSync(join(ROOT, "scripts", file), join(dir, "scripts", file));
   }
@@ -295,6 +296,49 @@ describe("the dry run reports the gates a publish would apply", () => {
     const result = dryRun(dir, { GITHUB_REPOSITORY: "" });
     expect(result.status).toBe(0);
     expect(result.stderr).toContain("not checked (GITHUB_REPOSITORY is not set)");
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  // #224: the updater triplet is one of the gates a publish applies, and the
+  // dry run is the only form that is safe to run — so if it omits the gate, a
+  // release with no update feed looks unremarkable from exactly the command a
+  // person would use to check one. The fixture's promotion carries a .zip and
+  // nothing else, which is the shape v0.1.0 actually shipped in.
+  it("reports a missing updater triplet, and that a publish would not refuse it", () => {
+    const dir = fixture();
+    const result = dryRun(dir, {
+      GITHUB_REPOSITORY: "owner/repository",
+      FAKE_COMPARE_STATUS: "identical",
+      FAKE_TAG_STATE: "present",
+      FAKE_TAG_COMMIT: BUILT,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("updater artifacts: missing");
+    expect(result.stderr).toContain("a publish would NOT refuse them");
+    expect(result.stderr).toContain("REQUIRE_UPDATER_ARTIFACTS is not set");
+    expect(result.stderr).toContain("latest.json");
+    expect(result.stderr).toContain("<app>.app.tar.gz");
+    expect(result.log).not.toContain("UPLOAD");
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  it("reports an updater triplet that is present", () => {
+    const dir = fixture();
+    writeFileSync(join(dir, "promotion", "latest.json"), "{}\n");
+    writeFileSync(join(dir, "promotion", "Terminal-Workspace.app.tar.gz"), "tarball\n");
+    writeFileSync(join(dir, "promotion", "Terminal-Workspace.app.tar.gz.sig"), "signature\n");
+    const result = dryRun(dir, {
+      GITHUB_REPOSITORY: "owner/repository",
+      FAKE_COMPARE_STATUS: "identical",
+      FAKE_TAG_STATE: "present",
+      FAKE_TAG_COMMIT: BUILT,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "updater artifacts: present (latest.json + signed .app.tar.gz + .sig)",
+    );
+    expect(result.stderr).not.toContain("updater artifacts: missing");
+    expect(result.log).not.toContain("UPLOAD");
     rmSync(dir, { force: true, recursive: true });
   });
 });

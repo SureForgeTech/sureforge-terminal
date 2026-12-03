@@ -1,0 +1,1 @@
+- [FIX] Report the updater triplet as a gate in the release dry run, so a missing update feed is visible from the safe form (#644)
