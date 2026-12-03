@@ -51,8 +51,8 @@ and Sessions search can match against that saved output context.
   is written to disk — the output still appears in the live history for the session
   (`apps/desktop/src/routes/SessionsPage.tsx`). What remains are the previews already
   on disk unredacted: those written before `04d39a2`, **and** those written while redaction was
-  off — `partialize` persists the setting itself, so an off state survives a restart, and a test
-  asserts an output run in that state keeps its secret
+  off — `partialize` (`apps/desktop/src/store/app-store.ts`) persists the setting itself, so an
+  off state survives a restart, and a test asserts an output run in that state keeps its secret
   (`apps/desktop/src/store/sessions-store.redaction.test.ts`). Nothing rewrites either, so they
   keep what they held until the history is cleared, from the **Clear** button on the Sessions page
   (`aria-label="Clear saved command history"`) — or, for a pane still open, until **Save previews**
