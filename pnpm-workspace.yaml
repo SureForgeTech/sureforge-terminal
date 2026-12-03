@@ -35,5 +35,11 @@ minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - vite@8.3.5
   - happy-dom@21.0.4
-  - minimatch@11.0.3
   - "@isaacs/nonrecursive-glob-match@1.0.3"
+  # Security patches (2026-12-02): GHSA-ghv9-86vm-4v8m (cross-spawn 7.1.2),
+  # GHSA-cf2h-pxjq-68xw / GHSA-c859-jr93-m5j4 / GHSA-hqmv-qgp3-jx75 (minimatch 11.0.10),
+  # GHSA-2rq8-3rm6-2w8f / GHSA-qhgm-jj2j-75wj / GHSA-mjj8-rxh9-q8f5 (react-router 7.18.5).
+  - cross-spawn@7.1.2
+  - minimatch@11.0.10
+  - react-router@7.18.5
+  - ws@8.23.1
