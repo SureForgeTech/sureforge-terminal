@@ -55,10 +55,11 @@ and Sessions search can match against that saved output context.
   asserts an output run in that state keeps its secret
   (`apps/desktop/src/store/sessions-store.redaction.test.ts`). Nothing rewrites either, so they
   keep what they held until the history is cleared, from the **Clear** button on the Sessions page
-  (`aria-label="Clear saved command history"`). That rewrites the current store only: the
-  forward-migration from the pre-rename `termsnip-*` namespace deliberately leaves its key in
-  place for rollback (`apps/desktop/src/lib/persistence.ts`), so an install upgraded from before
-  the rename keeps its older copy until site data is cleared.
+  (`aria-label="Clear saved command history"`) — or, for a pane still open, until **Save previews**
+  is unticked on it, which drops that pane's persisted previews from disk at once. Clear reaches
+  the current store only: the forward-migration from the pre-rename `termsnip-*` namespace
+  deliberately leaves its key in place for rollback (`apps/desktop/src/lib/persistence.ts`), so an
+  install upgraded from before the rename keeps its older copy until site data is cleared.
 - Opportunity: the hosted release workflow now has a branch-safe preview path, explicit secret
   preflight, branch-SHA release targeting, and shared Node-based secret validation, so once secret
   material is supplied it can be rerun without additional workflow design work.
