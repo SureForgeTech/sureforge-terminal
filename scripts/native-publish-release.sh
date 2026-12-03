@@ -198,20 +198,21 @@ if [[ "$DRY_RUN" == "1" ]]; then
   # The presence test stays in verify-updater-artifacts.sh and this reads only
   # its exit status, so the report cannot drift from what a publish enforces;
   # only the wording of the verdict is decided here. With
-  # REQUIRE_UPDATER_ARTIFACTS set, line 101 refuses before this block is
-  # reached, so arriving at the missing branch means the gate is off — that is
-  # why the verdict can say a publish would not refuse, without checking the
-  # flag again.
+  # REQUIRE_UPDATER_ARTIFACTS set to 1, the gate-on block refuses before this
+  # block is reached, so arriving at the missing branch means the gate is off —
+  # that is why the verdict can say a publish would not refuse, without
+  # checking the flag again.
   #
   # Presence is all this proves. A file named *.app.tar.gz.sig existing says
   # nothing about whether it is a valid signature; that half of the gate is
   # checked by verify-updater-signature.mjs, which publish runs only when the
-  # gate is on, so the report says so rather than claiming a signed tarball.
+  # gate is set to 1, so the report says so rather than claiming a signed
+  # tarball.
   UPDATER_STATUS=0
   UPDATER_REPORT="$(bash "$SCRIPT_DIR/verify-updater-artifacts.sh" "${ASSET_PATHS[@]}" 2>&1)" || UPDATER_STATUS=$?
   if [[ "$UPDATER_STATUS" == "0" ]]; then
     echo "    updater artifacts: present (latest.json + .app.tar.gz + .sig)"
-    echo "      — presence only; signature validity is checked when REQUIRE_UPDATER_ARTIFACTS is set"
+    echo "      — presence only; signature validity is checked when REQUIRE_UPDATER_ARTIFACTS is set to 1"
   else
     # The verifier's message ends with its refusal wording, which would
     # contradict the verdict above it on one screen, so only its list of what

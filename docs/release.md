@@ -23,7 +23,7 @@
   release tag names it, and whether the updater triplet (`latest.json`, `.app.tar.gz`, `.sig`) is
   present — together with whether a publish would actually refuse it, since
   `REQUIRE_UPDATER_ARTIFACTS` defaults to off and only the CI release path sets it. That last gate
-  reports presence only; signature validity is checked separately, when the gate is on. With the
+  reports presence only; signature validity is checked separately, when the gate is set to 1. With the
   gate on, a missing triplet fails the dry run outright — the refusal comes before the report
   starts, so none of these gates are listed. A gate that would refuse the release is otherwise
   reported without failing the dry run, and a gate that could not be checked — no
