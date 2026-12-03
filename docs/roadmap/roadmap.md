@@ -47,16 +47,18 @@ and Sessions search can match against that saved output context.
   It is on by default (`redactCommandOutput`, `apps/desktop/src/store/app-store.ts`), and both
   explicit controls exist — Settings › Preferences toggles it
   (`apps/desktop/src/routes/SettingsPreferencesSection.tsx`), and each pane's **Save previews**
-  checkbox decides whether its preview is written to disk — the output still appears in the live
-  history for the session
-  (`apps/desktop/src/components/terminal/TerminalPane.tsx`). What remains are the previews already
+  checkbox (`apps/desktop/src/components/terminal/TerminalPane.tsx`) decides whether its preview
+  is written to disk — the output still appears in the live history for the session
+  (`apps/desktop/src/routes/SessionsPage.tsx`). What remains are the previews already
   on disk unredacted: those written before `04d39a2`, **and** those written while redaction was
   off — `partialize` persists the setting itself, so an off state survives a restart, and a test
   asserts an output run in that state keeps its secret
   (`apps/desktop/src/store/sessions-store.redaction.test.ts`). Nothing rewrites either, so they
   keep what they held until the history is cleared, from the **Clear** button on the Sessions page
   (`aria-label="Clear saved command history"`) — or, for a pane still open, until **Save previews**
-  is unticked on it, which drops that pane's persisted previews from disk at once. Clear reaches
+  is unticked on it, which drops that pane's persisted previews from disk at once. Older entries
+  also age out on their own: the history is capped at 200
+  (`SESSION_HISTORY_LIMIT`, `apps/desktop/src/store/sessions-store.ts`). Clear reaches
   the current store only: the forward-migration from the pre-rename `termsnip-*` namespace
   deliberately leaves its key in place for rollback (`apps/desktop/src/lib/persistence.ts`), so an
   install upgraded from before the rename keeps its older copy until site data is cleared.
