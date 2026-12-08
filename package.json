@@ -13,6 +13,9 @@
     "url": "https://github.com/ABD-Enterprises/terminal-workspace/issues"
   },
   "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "setup": "node ./scripts/pnpmw.mjs install --frozen-lockfile",
     "dev": "node ./scripts/pnpmw.mjs --filter desktop dev:full",

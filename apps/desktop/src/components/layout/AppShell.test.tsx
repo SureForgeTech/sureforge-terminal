@@ -12,12 +12,14 @@
 // in it. Everything with a side effect (the sidebar, the command palette, the
 // auto-update check, the dock badge, session restore) is mocked; the banner,
 // its store, and the shell's own render path are real.
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAppStore } from "../../store/app-store";
 import { useConnectErrorStore } from "../../store/connect-error-store";
+import type { BackendStatusResponse } from "../../lib/backend-contract";
+import * as backendRuntime from "../../lib/backend-runtime";
 
 vi.mock("./Sidebar", () => ({ Sidebar: () => null }));
 vi.mock("./CommandPaletteDialog", () => ({ CommandPaletteDialog: () => null }));
@@ -58,12 +60,23 @@ describe("AppShell", () => {
   });
 
   beforeEach(() => {
+    // The shell renders the preview banner, which probes the backend. Left
+    // real, that probe opened a socket to happy-dom's default document URL
+    // (http://localhost:3000) on every render: the suite printed eight
+    // "connect ECONNREFUSED" errors that the app then swallowed, so a genuine
+    // failure on the same path would have been just as silent. The shell's
+    // own behaviour does not depend on the probe, so it is answered here —
+    // the same way PreviewBanner.test.tsx does it.
+    vi.spyOn(backendRuntime, "probeBackendStatus").mockResolvedValue({
+      ok: true,
+    } satisfies BackendStatusResponse);
     useConnectErrorStore.getState().clearConnectError();
     setDemoMode(false);
   });
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     useConnectErrorStore.getState().clearConnectError();
     setDemoMode(false);
   });
@@ -87,6 +100,27 @@ describe("AppShell", () => {
     await renderAppShell();
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the shell usable when the backend probe fails", async () => {
+    // The probe failure used to reach the console as a swallowed connection
+    // error. Now it is answered: the preview banner reports the unreachable
+    // backend and the shell around it still renders.
+    vi.spyOn(backendRuntime, "probeBackendStatus").mockRejectedValue(
+      new backendRuntime.BackendProbeError("unreachable", "Failed to fetch"),
+    );
+
+    await renderAppShell();
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((alert) =>
+            alert.textContent?.includes("Backend server unreachable"),
+          ),
+      ).toBe(true);
+    });
   });
 
   it("shows the demo-mode banner in the shell when demo mode is on", async () => {

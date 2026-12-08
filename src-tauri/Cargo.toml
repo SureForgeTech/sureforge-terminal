@@ -39,8 +39,10 @@ tokio = { version = "1", features = ["macros", "sync"] }
 sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
 rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
 
-# Temporary manifest-only backports until both SQLx driver releases accept the
-# fixed SQLite. Keep the two driver versions required by the app and plugin.
+# Temporary manifest-only backport until the SQLx 0.8 driver release accepts the
+# fixed SQLite. Keep the driver version required by the tauri-plugin-sql.
+# The 0.9 driver needs no backport: upstream widened it to accept
+# libsqlite3-sys 0.39, so cargo recorded that patch as unused and the vendored
+# copy was removed.
 [patch.crates-io]
 sqlx-sqlite-08 = { package = "sqlx-sqlite", path = "vendor/sqlx-sqlite-0.8.6" }
-sqlx-sqlite-09 = { package = "sqlx-sqlite", path = "vendor/sqlx-sqlite-0.9.0" }
