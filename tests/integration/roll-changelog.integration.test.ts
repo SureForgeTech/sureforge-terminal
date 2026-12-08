@@ -332,6 +332,14 @@ describe("roll-changelog CLI", () => {
 
   it("keeps a whole release section sitting between two duplicate headings", () => {
     const dir = fixture("- [FIX] merge-marker gap entry (#914)\n");
+    // The ledger's own newest release heading, which is the section the
+    // intervening one has to be followed by. It is read from the fixture
+    // rather than hard-coded: the ledger gains a release section every time
+    // it is rolled, so a fixed version would break at the next roll.
+    const ledgerRelease = readFileSync(join(dir, "CHANGELOG.md"), "utf8").match(
+      /^## \d+\.\d+\.\d+ — .*$/m,
+    )?.[0];
+    if (!ledgerRelease) throw new Error("fixture ledger has no release section");
     // Same construction as above, but a different release lands between the
     // two copies of 9.9.9. That release is not part of the duplicate: the
     // heal must fold the second copy into the first and carry the whole
@@ -359,7 +367,7 @@ describe("roll-changelog CLI", () => {
     // leave a hole, and the re-splice does not double the separator. The
     // healed section's last line is the duplicate's folded-in entry.
     expect(after).toMatch(/\(#3\)\n\n## 5\.5\.5 — /);
-    expect(after).toMatch(/\(#5\)\n\n## 0\.2\.1 — /);
+    expect(after).toContain(`(#5)\n\n${ledgerRelease}`);
     expect(after).not.toMatch(/\n\n\n## /);
   });
 

@@ -1,1 +1,0 @@
-- [SECURITY] Label the vault-sync envelope's unkeyed SHA-256 as the corruption check it is, and keep the envelope's wire format unchanged (#642)

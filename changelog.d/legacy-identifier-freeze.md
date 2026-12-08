@@ -1,1 +1,0 @@
-- [INTERNAL] Freeze the Keychain, database and environment identifiers that existing installs depend on behind a "do not rename — compatibility identity" block, and add the current `TERM_WORKSPACE_*` environment names alongside the legacy `TERMSNIP_*` ones so both keep working (#641)

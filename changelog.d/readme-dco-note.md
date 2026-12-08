@@ -1,1 +1,0 @@
-- [INTERNAL] README Contributing section mentions the DCO sign-off for pull requests.
