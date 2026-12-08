@@ -76,7 +76,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          # Keyed on the manifest, not the lockfile. The browser download is
+          # ~284 MB, and re-keying it on every dependency change filled the
+          # repository's 10 GB Actions cache with eight copies of the same
+          # browsers (2.27 GB of 4.23 GB used) that only the eviction policy
+          # removes. The Playwright version moves with the manifest, and the
+          # install step below still downloads a browser that is missing, so a
+          # restored older cache cannot make the run use the wrong browser.
+          key: playwright-${{ runner.os }}-${{ hashFiles('package.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-
 
@@ -184,13 +191,26 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/bin/cargo-audit
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
             ~/.cargo/git/db
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      # cargo-audit is compiled from source, so a cache miss costs minutes on
+      # every pull request. The binary is cached under its own key, pinned to
+      # the tool version, instead of riding on the registry cache: that cache
+      # is keyed on Cargo.lock, so every dependency change invalidated it and
+      # the tool was rebuilt from scratch. A version key also survives a
+      # failed job, because the entry stays in the cache from the last
+      # successful run.
+      - name: Cache the cargo-audit binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-audit-${{ runner.os }}-0.23.0
 
       - name: Bootstrap repo
         run: npm run setup
@@ -203,11 +223,11 @@ jobs:
       # reported in seconds instead of after the build below.
       # #226: Rust advisory scan, required on every PR. cargo-audit is not part
       # of the toolchain, so it is installed here; --locked keeps that install
-      # reproducible. ssh2 is built with vendored-openssl, so an OpenSSL
-      # advisory needs a rebuild rather than an OS patch — noticing is the
-      # whole point.
+      # reproducible and the version is pinned so the cache key above can name
+      # it. ssh2 is built with vendored-openssl, so an OpenSSL advisory needs
+      # a rebuild rather than an OS patch — noticing is the whole point.
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        run: cargo install cargo-audit --version 0.23.0 --locked
 
       - name: Rust advisory audit
         run: npm run native:audit
