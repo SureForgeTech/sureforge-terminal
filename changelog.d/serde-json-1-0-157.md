@@ -1,0 +1,1 @@
+- [SECURITY] Take serde_json 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a RawValue deserialized from a Map skips JSON validation), RUSTSEC-2026-0650 (a crafted "$serde_json::private::RawValue" payload exceeds the stack past the 128-level nesting limit) and RUSTSEC-2026-0659 (a boolean map key that starts with a non-ASCII byte produces a non-UTF-8 error message)
