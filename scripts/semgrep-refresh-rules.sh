@@ -9,6 +9,7 @@
 # Usage: bash scripts/semgrep-refresh-rules.sh [<semgrep-rules commit>]
 #   default commit: current upstream default branch head (develop)
 set -euo pipefail
+export LC_ALL=C
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RULES_DIR="$ROOT/.semgrep/rules"
 MANIFEST="$ROOT/.semgrep/rules.tsv"
@@ -16,6 +17,10 @@ README="$ROOT/.semgrep/README.md"
 WANT="${1:-}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/semgrep-refresh.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
+if ! command -v ruby >/dev/null 2>&1; then
+  echo "Refreshing the Semgrep registry manifest requires Ruby for YAML parsing." >&2
+  exit 1
+fi
 
 # 1. move the submodule to the requested commit
 git -C "$ROOT" submodule update --init --depth 1 -- .semgrep/rules >/dev/null
@@ -31,7 +36,18 @@ COMMIT_DATE="$(git -C "$RULES_DIR" log -1 --format=%cs)"
 
 # 2. fetch the registry's current c/auto rule ids (ids only; the response is not kept)
 curl -fsSL "https://semgrep.dev/c/auto" -o "$TMP/auto.yml"
-grep -E '^- id:' "$TMP/auto.yml" | sed 's/^- id: //' | sort | uniq >"$TMP/new_ids.txt"
+ruby -ryaml - "$TMP/auto.yml" >"$TMP/new_ids.txt" <<'RUBY'
+rules = YAML.safe_load(File.read(ARGV.fetch(0))).fetch("rules")
+abort "Expected a nonempty registry rules list" unless rules.is_a?(Array) && !rules.empty?
+
+ids = rules.map { |rule| rule.fetch("id") }
+unless ids.all? { |id| id.is_a?(String) && id.match?(/\A[A-Za-z0-9_.-]+\z/) }
+  abort "Registry contains an invalid rule ID"
+end
+abort "Registry contains duplicate rule IDs" unless ids.uniq.length == ids.length
+
+puts ids.sort
+RUBY
 grep -v '^#' "$MANIFEST" | cut -f1 | sort | uniq >"$TMP/old_ids.txt" || true
 
 # 3. resolve every id to its rule file. A registry id is the rule file's path
