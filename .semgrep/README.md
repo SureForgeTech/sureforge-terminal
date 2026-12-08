@@ -19,14 +19,14 @@ Two pieces, and neither is a copy of the rules:
 | Field | Value |
 |---|---|
 | Source of rule ids | `https://semgrep.dev/c/auto` |
-| Snapshot date | 2026-10-25 |
-| Pinned commit | `16b9e6d45f10649f6a531ec4838ed9924372c3bc` (2026-10-21) |
-| Rules in manifest | 1055 (registry ids with no upstream file: 18) |
+| Snapshot date | 2026-12-08 |
+| Pinned commit | `8eb1ac1eaf0926a8b0434a68552f74edcda40db4` (2026-12-05) |
+| Rules in manifest | 1056 (registry ids with no upstream file: 18) |
 | Image the pin was verified with | `semgrep/semgrep:1.172.0@sha256:65dcd4408adda7c183a6b4550cb1e9b19f7f627a6fbb7e0559bd466bedc44d7b` |
 | Owner | release (whoever bumps the semgrep image bumps this too) |
 | Cadence | with every image bump, and at least every 90 days; `scripts/validate.sh` warns past 90 days and **fails** past 120 |
 
-## Parity at the snapshot (whole-repo scan, same image)
+## Initial parity on 2026-10-25 (whole-repo scan, same image)
 
 | Config | Rules run | Findings |
 |---|---|---|
@@ -53,6 +53,9 @@ component is collapsed). `--config=auto` reported bare registry ids. `# nosemgre
 comments in this repo list both forms so they work under either.
 
 ## Refresh procedure
+
+The refresh needs Ruby (standard-library YAML) and Python 3. The parity scan
+uses the pinned Docker image.
 
 ```bash
 bash scripts/semgrep-refresh-rules.sh              # upstream default-branch head
