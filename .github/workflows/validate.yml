@@ -2,16 +2,19 @@ name: Validate
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/validate.yml']
 
 concurrency:
   group: validate-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # #227 (CodeQL actions/missing-workflow-permissions, alerts 16 + 19): without an
-# explicit block both jobs inherit the repository default token scope, which is
+# explicit block the jobs inherit the repository default token scope, which is
 # far wider than either needs. Every step here only reads the repo — checkout,
-# pnpm/Node setup, toolchain install, local build/test commands. The Playwright
-# cache and actions/upload-artifact use the Actions runtime services, not
+# pnpm/Node setup, toolchain install, local build/test commands. The dependency
+# caches and actions/upload-artifact use the Actions runtime services, not
 # GITHUB_TOKEN, so they need no scope here either. Nothing in this
 # workflow comments, writes to an issue or PR, publishes, requests OIDC, or
 # pushes. Scope any future step that does need more at the job level rather than
@@ -21,11 +24,13 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  CARGO_AUDIT_VERSION: "0.23.0"
 
 jobs:
   # Public PRs execute untrusted code: always use disposable hosted runners.
   # Repository variables must not redirect these jobs onto a persistent host.
   validate:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -72,24 +77,11 @@ jobs:
           path: ${{ env.PNPM_STORE_PATH }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          # Keyed on the manifest, not the lockfile. The browser download is
-          # ~284 MB, and re-keying it on every dependency change filled the
-          # repository's 10 GB Actions cache with eight copies of the same
-          # browsers (2.27 GB of 4.23 GB used) that only the eviction policy
-          # removes. The Playwright version moves with the manifest, and the
-          # install step below still downloads a browser that is missing, so a
-          # restored older cache cannot make the run use the wrong browser.
-          key: playwright-${{ runner.os }}-${{ hashFiles('package.json') }}
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
       - name: Bootstrap repo
         run: npm run setup
 
+      # Each pull request gets a separate cache. Download the pinned
+      # browser directly instead of storing a duplicate for each PR.
       - name: Install Playwright browser
         run: node ./scripts/pnpmw.mjs exec playwright install --with-deps chromium
 
@@ -131,12 +123,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node
+        if: github.event_name == 'pull_request'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           package-manager-cache: false
 
       - name: Enable corepack pnpm
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           corepack enable
@@ -145,6 +139,7 @@ jobs:
           pnpm --version
 
       - name: Cache pnpm store
+        if: github.event_name == 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PNPM_STORE_PATH }}
@@ -188,6 +183,7 @@ jobs:
       # binary, which are bounded by the lockfile and tool version instead of by
       # every historical build artifact.
       - name: Cache cargo registry
+        if: github.event_name == 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -196,23 +192,19 @@ jobs:
             ~/.cargo/registry/index
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
 
-      # cargo-audit is compiled from source, so a cache miss costs minutes on
-      # every pull request. The binary is cached under its own key, pinned to
-      # the tool version, instead of riding on the registry cache: that cache
-      # is keyed on Cargo.lock, so every dependency change invalidated it and
-      # the tool was rebuilt from scratch. A version key also survives a
-      # failed job, because the entry stays in the cache from the last
-      # successful run.
-      - name: Cache the cargo-audit binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Cache this binary on main so other pull requests can restore it.
+      - name: Restore the cargo-audit binary
+        id: cargo-audit-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/cargo-audit
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
-          key: cargo-audit-${{ runner.os }}-0.23.0
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
 
       - name: Bootstrap repo
+        if: github.event_name == 'pull_request'
         run: npm run setup
 
       # native:check generates icons + builds the frontend (tauri.conf's
@@ -227,9 +219,21 @@ jobs:
       # it. ssh2 is built with vendored-openssl, so an OpenSSL advisory needs
       # a rebuild rather than an OS patch — noticing is the whole point.
       - name: Install cargo-audit
-        run: cargo install cargo-audit --version 0.23.0 --locked
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
+
+      - name: Save the default-branch cargo-audit cache
+        if: github.event_name == 'push' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: ${{ steps.cargo-audit-cache.outputs.cache-primary-key }}
 
       - name: Rust advisory audit
+        if: github.event_name == 'pull_request'
         run: npm run native:audit
 
       # #185: the only CI step that runs the real backend.mjs against a live
@@ -244,10 +248,11 @@ jobs:
       # TW_SSHD_EXEC_FIXTURES=true to run this step on a self-hosted Mac whose
       # runner account has a real shell.
       - name: Real backend transport fixture
-        if: runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true'
+        if: github.event_name == 'pull_request' && (runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true')
         run: npm run backend:fixtures
 
       - name: Check Rust formatting
+        if: github.event_name == 'pull_request'
         run: npm run native:fmt:check
 
       # A self-hosted macOS runner would be a system LaunchDaemon without a user
@@ -265,11 +270,12 @@ jobs:
       # test binary, so the skip also applies to the ACL drift gate's re-run.
       # TW_KEYCHAIN_TESTS=true re-enables the tests once a GUI-session runner exists.
       - name: Select Rust test filter
-        if: runner.environment != 'github-hosted' && vars.TW_KEYCHAIN_TESTS != 'true'
+        if: github.event_name == 'pull_request' && runner.environment != 'github-hosted' && vars.TW_KEYCHAIN_TESTS != 'true'
         shell: bash
         run: echo "TW_CARGO_TEST_ARGS=--skip keychain_secret_round_trip --skip keychain_key_passphrase_round_trip --skip keychain_identity_passphrase_round_trip" >> "$GITHUB_ENV"
 
       - name: Compile + test the Rust crate
+        if: github.event_name == 'pull_request'
         run: npm run validate:rust
 
       # #157: clippy is deliberately NOT inside validate:rust. The ACL drift
@@ -277,6 +283,7 @@ jobs:
       # into it pays twice. It must also run after validate:rust, because
       # native-check.sh builds the frontendDist that generate_context! needs.
       - name: Lint the Rust crate
+        if: github.event_name == 'pull_request'
         run: npm run native:clippy
 
       # #237: #170 started tracking src-tauri/gen/schemas/capabilities.json and
@@ -301,6 +308,7 @@ jobs:
       # macOS-schema.json are gitignored IDE aids — byte-identical, 122K each,
       # regenerated on every bump, no security value.
       - name: ACL drift gate
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           touch src-tauri/build.rs
@@ -336,7 +344,7 @@ jobs:
       # the login shell, which the self-hosted macOS runner account intentionally
       # lacks. The Linux native-ssh-fixtures job keeps the sshd coverage.
       - name: Native SSH session lifecycle and reaper (sshd fixtures)
-        if: runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true'
+        if: github.event_name == 'pull_request' && (runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true')
         run: cargo test --manifest-path src-tauri/Cargo.toml localhost_ssh_transport_fixture -- --include-ignored --test-threads=1
 
       # #272: this is a version-bounded experiment, not product behavior. The
@@ -350,10 +358,11 @@ jobs:
       # native-ssh-fixtures job; only the macOS/OpenSSH version recording is
       # lost here. TW_SSHD_EXEC_FIXTURES=true re-enables it.
       - name: Native trust tooling (OpenSSH append experiment)
-        if: runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true'
+        if: github.event_name == 'pull_request' && (runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true')
         run: bash scripts/native-trust-tooling-test.sh
 
   native-ssh-fixtures:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
