@@ -17,13 +17,21 @@ export function readVersions(root) {
   const cargoLock = readFileSync(join(root, "src-tauri/Cargo.lock"), "utf8");
   const tomlVersion = cargoToml.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m)?.[1];
   const lockVersion = cargoLock.match(/name = "terminal-workspace"\nversion = "([^"]+)"/)?.[1];
+  // A missing VERSION file is reported like any other unreadable source
+  // rather than as a raw ENOENT trace.
+  let plainVersion;
+  try {
+    plainVersion = readFileSync(join(root, "VERSION"), "utf8").trim();
+  } catch {
+    plainVersion = undefined;
+  }
   return {
     "package.json": json("package.json"),
     "apps/desktop/package.json": json("apps/desktop/package.json"),
     "src-tauri/tauri.conf.json": json("src-tauri/tauri.conf.json"),
     "src-tauri/Cargo.toml": tomlVersion,
     "src-tauri/Cargo.lock (terminal-workspace)": lockVersion,
-    VERSION: readFileSync(join(root, "VERSION"), "utf8").trim(),
+    VERSION: plainVersion,
   };
 }
 

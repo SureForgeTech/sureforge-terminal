@@ -404,13 +404,21 @@ describe("backend SSH host-key trust", () => {
     });
 
     it.skipIf(process.platform === "win32")(
-      "refuses a record it could only write part of, instead of leaving a torn pin",
+      "refuses a record it could only write part of, instead of pinning it",
       async () => {
         // A short write — a full disk, a file-size limit — would leave a
         // truncated key in the store. The pin would look real while holding
         // the wrong bytes, so the host would be refused from then on. The
         // native store refuses a short write for the same reason, and the two
         // stores have to agree.
+        //
+        // What this proves is the refusal: the store does not report the
+        // host as pinned, and it says the record was only partially written.
+        // The partial bytes stay in the file, so a later read of that store
+        // sees a truncated entry and refuses the host — fail-closed, not a
+        // pin. Removing the partial record as well is a change to the
+        // store's write path (both the backend store and the native one),
+        // not something this test asserts.
         //
         // The write is forced from a child process with a file-size limit,
         // because the failure cannot be provoked in-process.
@@ -441,7 +449,10 @@ describe("backend SSH host-key trust", () => {
         // exit 0 exactly made this test flaky — the signal re-raised at exit
         // races the child's own exit, so the same commit failed or passed
         // depending on machine load.
-        expect(result.status === 0 || result.signal === "SIGXFSZ").toBe(true);
+        expect(
+          result.status === 0 || result.signal === "SIGXFSZ",
+          `the child reported status ${result.status} and signal ${result.signal}`,
+        ).toBe(true);
       },
     );
   });
