@@ -434,7 +434,14 @@ describe("backend SSH host-key trust", () => {
         expect(result.stdout).toContain("only partially written");
         // The pin is refused, so the store never reports the host as pinned.
         expect(result.stdout).not.toContain("VERDICT pinned");
-        expect(result.status).toBe(0);
+        // The child either finishes the refusal normally (exit 0) or dies from
+        // the file-size-limit signal it raises (spawnSync then reports
+        // status null and signal "SIGXFSZ"). Both mean the same thing here:
+        // the refusal was reported and the child did not succeed. Asserting
+        // exit 0 exactly made this test flaky — the signal re-raised at exit
+        // races the child's own exit, so the same commit failed or passed
+        // depending on machine load.
+        expect(result.status === 0 || result.signal === "SIGXFSZ").toBe(true);
       },
     );
   });

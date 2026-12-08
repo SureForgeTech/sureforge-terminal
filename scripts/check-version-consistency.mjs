@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // #379: the version that ends up in the bundle, Info.plist, artifact names
 // and latest.json comes from src-tauri/tauri.conf.json; npm and Cargo carry
-// their own copies and nothing kept them in step. Assert all five agree.
+// their own copies and nothing kept them in step. Assert they all agree.
+//
+// The repository root's VERSION file is a sixth copy. It was 0.1.0 while the
+// app was 0.2.1 and nothing read it, so it drifted silently; it is checked
+// here so it cannot drift again.
 // Usage: check-version-consistency.mjs [--root DIR] [--expect <version>]
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +23,7 @@ export function readVersions(root) {
     "src-tauri/tauri.conf.json": json("src-tauri/tauri.conf.json"),
     "src-tauri/Cargo.toml": tomlVersion,
     "src-tauri/Cargo.lock (terminal-workspace)": lockVersion,
+    VERSION: readFileSync(join(root, "VERSION"), "utf8").trim(),
   };
 }
 
@@ -41,5 +46,5 @@ if (invokedDirectly) {
     for (const [file, v] of mismatch.bad) console.error(`  ${file}: ${v ?? "(unreadable)"}`);
     process.exit(1);
   }
-  console.log(`[check-version-consistency] ok: ${mismatch === null ? versions["src-tauri/tauri.conf.json"] : ""} in all five version sources`);
+  console.log(`[check-version-consistency] ok: ${mismatch === null ? versions["src-tauri/tauri.conf.json"] : ""} in all version sources`);
 }

@@ -7,7 +7,7 @@ cd "$ROOT"
 echo "[validate] effort guard"
 bash ./scripts/effort-guard.sh
 
-# #379: the five version sources must agree; the bundle and latest.json follow
+# #379: the version sources must agree; the bundle and latest.json follow
 # tauri.conf.json and a stale npm/Cargo copy would ship mislabelled metadata.
 echo "[validate] version consistency"
 node ./scripts/check-version-consistency.mjs
