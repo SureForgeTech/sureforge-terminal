@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/validate.yml']
+  schedule:
+    # Recover the shared tool cache if storage pressure evicts it.
+    - cron: '19 7 * * 2'
 
 concurrency:
   group: validate-${{ github.event.pull_request.number || github.ref }}
@@ -223,7 +226,7 @@ jobs:
         run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
 
       - name: Save the default-branch cargo-audit cache
-        if: github.event_name == 'push' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
