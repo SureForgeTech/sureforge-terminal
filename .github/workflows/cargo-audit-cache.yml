@@ -33,7 +33,10 @@ jobs:
         shell: bash
         run: |
           version="$(<.github/cargo-audit-version)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Invalid cargo-audit version' >&2
+            exit 1
+          fi
           printf 'CARGO_AUDIT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
 
       - name: Restore the cargo-audit binary
