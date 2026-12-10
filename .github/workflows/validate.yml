@@ -2,12 +2,6 @@ name: Validate
 
 on:
   pull_request:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/validate.yml']
-  schedule:
-    # Recover the shared tool cache if storage pressure evicts it.
-    - cron: '19 7 * * 2'
 
 concurrency:
   group: validate-${{ github.event.pull_request.number || github.ref }}
@@ -27,13 +21,11 @@ permissions:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  CARGO_AUDIT_VERSION: "0.23.0"
 
 jobs:
   # Public PRs execute untrusted code: always use disposable hosted runners.
   # Repository variables must not redirect these jobs onto a persistent host.
   validate:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -126,14 +118,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node
-        if: github.event_name == 'pull_request'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
 
       - name: Enable corepack pnpm
-        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           corepack enable
@@ -142,7 +132,6 @@ jobs:
           pnpm --version
 
       - name: Cache pnpm store
-        if: github.event_name == 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PNPM_STORE_PATH }}
@@ -186,7 +175,6 @@ jobs:
       # binary, which are bounded by the lockfile and tool version instead of by
       # every historical build artifact.
       - name: Cache cargo registry
-        if: github.event_name == 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -195,7 +183,14 @@ jobs:
             ~/.cargo/registry/index
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
 
-      # Cache this binary on main so other pull requests can restore it.
+      - name: Read the cargo-audit version
+        shell: bash
+        run: |
+          version="$(<.github/cargo-audit-version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'CARGO_AUDIT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
+      # Restore the binary populated by the separate cache workflow on main.
       - name: Restore the cargo-audit binary
         id: cargo-audit-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -207,7 +202,6 @@ jobs:
           key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
 
       - name: Bootstrap repo
-        if: github.event_name == 'pull_request'
         run: npm run setup
 
       # native:check generates icons + builds the frontend (tauri.conf's
@@ -225,18 +219,7 @@ jobs:
         if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
 
-      - name: Save the default-branch cargo-audit cache
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/cargo-audit
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
-          key: ${{ steps.cargo-audit-cache.outputs.cache-primary-key }}
-
       - name: Rust advisory audit
-        if: github.event_name == 'pull_request'
         run: npm run native:audit
 
       # #185: the only CI step that runs the real backend.mjs against a live
@@ -251,11 +234,10 @@ jobs:
       # TW_SSHD_EXEC_FIXTURES=true to run this step on a self-hosted Mac whose
       # runner account has a real shell.
       - name: Real backend transport fixture
-        if: github.event_name == 'pull_request' && (runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true')
+        if: runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true'
         run: npm run backend:fixtures
 
       - name: Check Rust formatting
-        if: github.event_name == 'pull_request'
         run: npm run native:fmt:check
 
       # A self-hosted macOS runner would be a system LaunchDaemon without a user
@@ -273,12 +255,11 @@ jobs:
       # test binary, so the skip also applies to the ACL drift gate's re-run.
       # TW_KEYCHAIN_TESTS=true re-enables the tests once a GUI-session runner exists.
       - name: Select Rust test filter
-        if: github.event_name == 'pull_request' && runner.environment != 'github-hosted' && vars.TW_KEYCHAIN_TESTS != 'true'
+        if: runner.environment != 'github-hosted' && vars.TW_KEYCHAIN_TESTS != 'true'
         shell: bash
         run: echo "TW_CARGO_TEST_ARGS=--skip keychain_secret_round_trip --skip keychain_key_passphrase_round_trip --skip keychain_identity_passphrase_round_trip" >> "$GITHUB_ENV"
 
       - name: Compile + test the Rust crate
-        if: github.event_name == 'pull_request'
         run: npm run validate:rust
 
       # #157: clippy is deliberately NOT inside validate:rust. The ACL drift
@@ -286,7 +267,6 @@ jobs:
       # into it pays twice. It must also run after validate:rust, because
       # native-check.sh builds the frontendDist that generate_context! needs.
       - name: Lint the Rust crate
-        if: github.event_name == 'pull_request'
         run: npm run native:clippy
 
       # #237: #170 started tracking src-tauri/gen/schemas/capabilities.json and
@@ -311,7 +291,6 @@ jobs:
       # macOS-schema.json are gitignored IDE aids — byte-identical, 122K each,
       # regenerated on every bump, no security value.
       - name: ACL drift gate
-        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           touch src-tauri/build.rs
@@ -347,7 +326,7 @@ jobs:
       # the login shell, which the self-hosted macOS runner account intentionally
       # lacks. The Linux native-ssh-fixtures job keeps the sshd coverage.
       - name: Native SSH session lifecycle and reaper (sshd fixtures)
-        if: github.event_name == 'pull_request' && (runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true')
+        if: runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true'
         run: cargo test --manifest-path src-tauri/Cargo.toml localhost_ssh_transport_fixture -- --include-ignored --test-threads=1
 
       # #272: this is a version-bounded experiment, not product behavior. The
@@ -361,11 +340,10 @@ jobs:
       # native-ssh-fixtures job; only the macOS/OpenSSH version recording is
       # lost here. TW_SSHD_EXEC_FIXTURES=true re-enables it.
       - name: Native trust tooling (OpenSSH append experiment)
-        if: github.event_name == 'pull_request' && (runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true')
+        if: runner.environment == 'github-hosted' || vars.TW_SSHD_EXEC_FIXTURES == 'true'
         run: bash scripts/native-trust-tooling-test.sh
 
   native-ssh-fixtures:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
