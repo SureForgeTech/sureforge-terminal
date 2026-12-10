@@ -43,8 +43,10 @@ If you touched the Rust crate, also run:
 - `npm run native:check` — `cargo check` for `src-tauri`.
 - `cargo test --manifest-path src-tauri/Cargo.toml` — Rust unit + fixture tests.
 
-CI runs the same checks (`validate`, `rust-validate`, CodeQL). A pull request
-should be green before review.
+CI runs the same checks, and the required checks on `main` are `validate`,
+`rust-validate`, `CodeQL`, `native-ssh-fixtures` and `sign-off` (read the live
+set with `gh api repos/SureForgeTech/sureforge-terminal/rulesets`). A pull
+request should be green before review.
 
 ## Pull request guidelines
 

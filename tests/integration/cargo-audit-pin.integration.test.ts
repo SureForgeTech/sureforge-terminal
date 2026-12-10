@@ -44,9 +44,15 @@ it("tells a developer to install the pinned cargo-audit, not the latest", () => 
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("cargo-audit is not installed");
-    expect(result.stderr).toContain(PIN);
-    // The command it prints has to carry the pin, not just mention the file.
-    expect(result.stderr).toContain("--version");
+    // The command has to read the pin, from the repository root. A hard-coded
+    // version goes stale the moment the pin is bumped, and a path relative to
+    // src-tauri does not resolve where the reader is: this script runs from
+    // src-tauri, but both documented entry points leave the developer at the
+    // repository root. Asserting the whole command keeps both mistakes out.
+    expect(result.stderr).toContain("from the repository root");
+    expect(result.stderr).toContain(
+      'cargo install cargo-audit --version "$(cat .github/cargo-audit-version)" --locked',
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

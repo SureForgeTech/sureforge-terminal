@@ -19,10 +19,12 @@ if ! command -v cargo-audit >/dev/null 2>&1 && ! cargo audit --version >/dev/nul
   echo "[native-audit] cargo-audit is not installed." >&2
   # CI pins the tool version in .github/cargo-audit-version and caches the
   # binary under a key built from it, so a local audit has to install the same
-  # version or it can report a different result than the gate. The path is
-  # named from the repository root: this script runs from src-tauri.
-  echo "[native-audit] Install the version CI pins (see .github/cargo-audit-version in the repository root):" >&2
-  echo "[native-audit]   cargo install cargo-audit --version \"\$(cat ../.github/cargo-audit-version)\" --locked" >&2
+  # version or it can report a different result than the gate. The command is
+  # printed for the repository root: this script runs from src-tauri, while both
+  # documented ways to reach it (npm run native:audit, and TERMSNIP_RUN_RUST_AUDIT=1
+  # bash scripts/validate.sh) leave the reader there.
+  echo "[native-audit] Install the version CI pins, from the repository root:" >&2
+  echo "[native-audit]   cargo install cargo-audit --version \"\$(cat .github/cargo-audit-version)\" --locked" >&2
   exit 1
 fi
 
