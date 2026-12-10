@@ -8,10 +8,10 @@ concurrency:
   cancel-in-progress: true
 
 # #227 (CodeQL actions/missing-workflow-permissions, alerts 16 + 19): without an
-# explicit block both jobs inherit the repository default token scope, which is
+# explicit block the jobs inherit the repository default token scope, which is
 # far wider than either needs. Every step here only reads the repo — checkout,
-# pnpm/Node setup, toolchain install, local build/test commands. The Playwright
-# cache and actions/upload-artifact use the Actions runtime services, not
+# pnpm/Node setup, toolchain install, local build/test commands. The dependency
+# caches and actions/upload-artifact use the Actions runtime services, not
 # GITHUB_TOKEN, so they need no scope here either. Nothing in this
 # workflow comments, writes to an issue or PR, publishes, requests OIDC, or
 # pushes. Scope any future step that does need more at the job level rather than
@@ -53,7 +53,7 @@ jobs:
         run: git fetch origin "$BASE_REF" --depth=1
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
@@ -72,17 +72,11 @@ jobs:
           path: ${{ env.PNPM_STORE_PATH }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
       - name: Bootstrap repo
         run: npm run setup
 
+      # Each pull request gets a separate cache. Download the pinned
+      # browser directly instead of storing a duplicate for each PR.
       - name: Install Playwright browser
         run: node ./scripts/pnpmw.mjs exec playwright install --with-deps chromium
 
@@ -124,7 +118,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
@@ -184,13 +178,33 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/bin/cargo-audit
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
             ~/.cargo/git/db
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Read the cargo-audit version
+        shell: bash
+        run: |
+          version_file=.github/cargo-audit-version
+          if ! IFS= read -r version < "$version_file" ||
+             ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+             ! printf '%s\n' "$version" | cmp -s - "$version_file"; then
+            echo 'Invalid cargo-audit version' >&2
+            exit 1
+          fi
+          printf 'CARGO_AUDIT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
+      # Restore the binary populated by the separate cache workflow on main.
+      - name: Restore the cargo-audit binary
+        id: cargo-audit-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
 
       - name: Bootstrap repo
         run: npm run setup
@@ -203,11 +217,12 @@ jobs:
       # reported in seconds instead of after the build below.
       # #226: Rust advisory scan, required on every PR. cargo-audit is not part
       # of the toolchain, so it is installed here; --locked keeps that install
-      # reproducible. ssh2 is built with vendored-openssl, so an OpenSSL
-      # advisory needs a rebuild rather than an OS patch — noticing is the
-      # whole point.
+      # reproducible and the version is pinned so the cache key above can name
+      # it. ssh2 is built with vendored-openssl, so an OpenSSL advisory needs
+      # a rebuild rather than an OS patch — noticing is the whole point.
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
 
       - name: Rust advisory audit
         run: npm run native:audit
