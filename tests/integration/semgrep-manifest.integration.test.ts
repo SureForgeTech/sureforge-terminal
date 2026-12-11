@@ -24,7 +24,7 @@
 // `scripts/validate.sh` check it mirrors, so a change there should be mirrored
 // here.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -57,8 +57,16 @@ const header = lines.filter((line) => line.startsWith("#"));
 const rows = lines
   .filter((line) => line.trim() !== "" && !line.startsWith("#"))
   .map((line) => {
+    // Mirror `while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file`
+    // (scripts/validate.sh:305): bash gives the last variable the rest of the
+    // line and drops trailing delimiters. So `id<TAB>file<TAB>` is two fields
+    // and passes the gate, while `id<TAB>file<TAB>extra` puts
+    // "file<TAB>extra" in the file column, where the shape check rejects it.
     const fields = line.split("\t");
-    return { id: fields[0], file: fields[1], fields: fields.length };
+    while (fields.length > 1 && fields[fields.length - 1] === "") {
+      fields.pop();
+    }
+    return { id: fields[0], file: fields.slice(1).join("\t"), fields: fields.length };
   });
 
 describe("the pinned Semgrep manifest", () => {
@@ -99,14 +107,15 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("holds exactly two tab-separated fields per row, and a well-formed file column", () => {
-    // scripts/validate.sh:307 — the gate reads `id file`, so a third column
-    // lands in `file` and fails that column's shape. Both are checked here so a
+    // scripts/validate.sh:305-307 — the gate reads `id file`, so a third
+    // non-empty column lands in `file` and fails that column's shape, while a
+    // trailing delimiter is folded away and passes. Both are checked here so a
     // malformed row fails a named assertion instead of an incidental one.
     const wrongFieldCount = rows.filter((row) => row.fields !== 2).map((row) => row.id);
     expect(wrongFieldCount, "every row must be exactly '<id>\\t<file>'").toEqual([]);
     const malformedFiles = rows
-      .filter((row) => row.file === undefined || !FILE_SHAPE.test(row.file))
-      .map((row) => `${row.id} -> ${row.file ?? "(missing)"}`);
+      .filter((row) => !FILE_SHAPE.test(row.file))
+      .map((row) => `${row.id} -> ${row.file || "(empty)"}`);
     expect(malformedFiles, "the file column must be a relative .yaml/.yml rule path").toEqual([]);
   });
 
@@ -116,16 +125,20 @@ describe("the pinned Semgrep manifest", () => {
     const mismatched = rows
       .filter((row) => {
         const expected = row.id.replace(/\.[^.]*$/, "").replace(/\./g, "/");
-        const actual = (row.file ?? "").replace(/\.[^.]*$/, "").toLowerCase();
+        const actual = row.file.replace(/\.[^.]*$/, "").toLowerCase();
         return actual !== expected;
       })
-      .map((row) => `${row.id} -> ${row.file ?? "(missing)"}`);
+      .map((row) => `${row.id} -> ${row.file || "(empty)"}`);
     expect(mismatched, "a registry id must resolve to the file that id denotes").toEqual([]);
   });
 
   it("clears the floors that keep the gate from being hollowed out", () => {
     // scripts/validate.sh:340-349
-    const distinctFiles = new Set(rows.map((row) => row.file));
+    // Only well-formed file columns count, as in the gate, which adds a file to
+    // its config list only after the row's shape and resolution checks pass.
+    const distinctFiles = new Set(
+      rows.filter((row) => FILE_SHAPE.test(row.file)).map((row) => row.file),
+    );
     expect(rows.length).toBeGreaterThanOrEqual(MIN_RULES);
     expect(distinctFiles.size).toBeGreaterThanOrEqual(MIN_FILES);
   });
@@ -151,7 +164,7 @@ describe("the pinned Semgrep manifest", () => {
         .split("\n")
         .filter((line) => line !== ""),
     );
-    const missing = rows.filter((row) => !indexed.has(row.file ?? "")).map((row) => row.file);
+    const missing = rows.filter((row) => !indexed.has(row.file)).map((row) => row.file);
     expect(missing, "every manifest row must name a file in the pinned submodule").toEqual([]);
   });
 
@@ -161,8 +174,10 @@ describe("the pinned Semgrep manifest", () => {
     // too, so a missing file fails an assertion rather than throwing.
     const undeclared = rows
       .filter((row) => {
-        const path = join(RULES_DIR, row.file ?? "");
-        if (row.file === undefined || !existsSync(path)) {
+        const path = join(RULES_DIR, row.file);
+        // An empty file column resolves to the rules directory itself, so it
+        // must be reported here rather than read.
+        if (!existsSync(path) || !statSync(path).isFile()) {
           return true;
         }
         const leaf = row.id.slice(row.id.lastIndexOf(".") + 1);
@@ -173,7 +188,7 @@ describe("the pinned Semgrep manifest", () => {
             return declared !== null && (declared[2] === leaf || declared[2] === row.id);
           });
       })
-      .map((row) => `${row.id} -> ${row.file ?? "(missing)"}`);
+      .map((row) => `${row.id} -> ${row.file || "(empty)"}`);
     expect(undeclared, "every manifest row must name a file that declares that rule").toEqual([]);
   });
 });
