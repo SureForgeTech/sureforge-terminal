@@ -92,9 +92,12 @@ const rows = lines
 
 describe("the pinned Semgrep manifest", () => {
   it("names a snapshot date that is neither in the future nor past the hard limit", () => {
-    // scripts/validate.sh:255-277
+    // scripts/validate.sh:255-277 — the gate's `sed -n 's/^# .*snapshot: …'`
+    // has a greedy `.*` before the field, so a line that carries the field
+    // twice yields the *last* one; a leftmost match here would accept a
+    // manifest the gate rejects.
     const declared = header
-      .map((line) => /snapshot: (\d{4}-\d{2}-\d{2})/.exec(line)?.[1])
+      .map((line) => /^# .*snapshot: (\d{4}-\d{2}-\d{2})/.exec(line)?.[1])
       .find((value): value is string => value !== undefined);
     expect(declared, "the manifest header needs a 'snapshot: YYYY-MM-DD' field").toBeDefined();
     const snapshot = new Date(`${declared}T00:00:00Z`);
@@ -107,9 +110,9 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("names the submodule commit the tree actually pins", () => {
-    // scripts/validate.sh:261-267
+    // scripts/validate.sh:261-267 — same greedy read as the snapshot field.
     const declared = header
-      .map((line) => /submodule: ([0-9a-f]+)/.exec(line)?.[1])
+      .map((line) => /^# .*submodule: ([0-9a-f]+)/.exec(line)?.[1])
       .find((value): value is string => value !== undefined);
     expect(declared, "the manifest header needs a 'submodule: <commit>' field").toBeDefined();
     const gitlink = execFileSync("git", ["rev-parse", "HEAD:.semgrep/rules"], {
