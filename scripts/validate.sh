@@ -289,7 +289,19 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     SEMGREP_MANIFEST_MIN_FILES=850
     SEMGREP_CONFIGS=()
     semgrep_manifest_rules=0
-    if [[ -n "$(grep -v '^#' "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | cut -f1 | sort | uniq -d)" ]]; then
+    # The read loop below skips a row whose id is empty or starts with '#', and
+    # it reads the id the way bash's `read` does: leading delimiters are dropped
+    # and the run after the id collapses. Computing duplicates from the raw
+    # first field let a leading tab hide a repeated id — two rows that both
+    # start with a tab share an empty first field, which `$( … )` strips — so
+    # the duplicates are computed from the ids the loop actually uses.
+    semgrep_duplicate_ids="$(
+      while IFS=$'\t' read -r semgrep_rule_id _; do
+        [[ -z "$semgrep_rule_id" || "$semgrep_rule_id" == \#* ]] && continue
+        printf '%s\n' "$semgrep_rule_id"
+      done < "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | LC_ALL=C sort | uniq -d
+    )"
+    if [[ -n "$semgrep_duplicate_ids" ]]; then
       printf 'FAIL: .semgrep/rules.tsv has duplicate rule ids\n' >"$SEMGREP_STATUS_FILE"
       echo "[validate] .semgrep/rules.tsv contains duplicate rule ids; re-run scripts/semgrep-refresh-rules.sh." >&2
       exit 1

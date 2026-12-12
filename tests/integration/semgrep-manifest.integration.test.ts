@@ -17,13 +17,18 @@
 // after the first run lands in the file column verbatim. A row is skipped only
 // when its id is empty or starts with `#`, as the gate skips it.
 //
-// Two deliberate differences from the gate remain, both in the safe direction:
+// Three deliberate differences from the gate remain, all in the safe
+// direction:
 //
 //   - the id and file columns are compared exactly where the gate's `grep -E`
 //     treats a dot as a wildcard;
 //   - a snapshot date must be `YYYY-MM-DD` and must not be in the future, where
 //     the gate's `[0-9-]*` accepts `2026-12-8` and its integer division turns a
-//     negative age into 0.
+//     negative age into 0;
+//   - a manifest whose last line has no trailing newline: bash's `while read`
+//     does not run its body for that line, so the gate ignores that row while
+//     this test counts it. `scripts/semgrep-refresh-rules.sh` terminates every
+//     line, so this only arises from a hand-edited manifest.
 //
 // The invariants are the gate's, not this test's: each assertion names the
 // `scripts/validate.sh` check it mirrors, so a change there should be mirrored
@@ -119,26 +124,16 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("holds well-formed, unique registry ids", () => {
-    // scripts/validate.sh:292-296 — the gate finds duplicates in the *raw*
-    // first field of every non-comment line, before parsing:
-    // `grep -v '^#' … | cut -f1 | sort | uniq -d`. A leading tab therefore
-    // makes two rows share an empty first field, which the gate reports;
-    // comparing the parsed ids instead would reject a manifest the gate
-    // accepts. The final empty element of split("\n") is the file's trailing
-    // newline, which grep does not see as a line.
+    // scripts/validate.sh:292-303 — the gate computes duplicates from the ids
+    // its own read loop uses: leading delimiters dropped, the run after the id
+    // collapsed, and a row skipped when the id is empty or starts with '#'.
+    // `rows` is built the same way, so comparing them here mirrors the gate
+    // exactly — including a repeated id hidden behind a leading tab, which the
+    // gate's earlier raw-first-field check could not see.
     const malformed = rows.filter((row) => !ID_SHAPE.test(row.id)).map((row) => row.id);
     expect(malformed, "registry ids must be dotted segments of [A-Za-z0-9_-]").toEqual([]);
-    const rawLines = lines[lines.length - 1] === "" ? lines.slice(0, -1) : lines;
-    const rawFirstFields = rawLines
-      .filter((line) => !line.startsWith("#"))
-      .map((line) => line.split("\t")[0]);
     const seen = new Set<string>();
-    const duplicated = rawFirstFields.filter((field) => seen.size === seen.add(field).size);
-    // The gate runs that list through `$( … )`, which strips the trailing
-    // newline: a duplicate that is an empty first field (two rows that both
-    // start with a tab) yields no output and does not fail it. Only a
-    // non-empty duplicate does.
-    const duplicates = duplicated.filter((field) => field !== "");
+    const duplicates = rows.map((row) => row.id).filter((id) => seen.size === seen.add(id).size);
     expect(duplicates, "the manifest must not list an id twice").toEqual([]);
   });
 
