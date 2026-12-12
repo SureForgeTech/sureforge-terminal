@@ -58,7 +58,11 @@ const ID_LINE = /^\s*(-\s*)?id:\s*(\S+)\s*$/;
 
 const manifest = readFileSync(MANIFEST, "utf8");
 const lines = manifest.split("\n");
-const header = lines.filter((line) => line.startsWith("#"));
+// scripts/validate.sh:255 and :261 read the header fields with
+// `sed -n 's/^# .*snapshot: …'`, so a line must start with "# " — hash and
+// space — for the field to be found. A `#registry:` line is not a header line
+// to the gate and must not be one here either.
+const header = lines.filter((line) => line.startsWith("# "));
 // Mirror `while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file`
 // (scripts/validate.sh:305-306). Tab is IFS whitespace, so bash drops leading
 // delimiters, collapses the run that follows the first field, and drops
@@ -115,11 +119,26 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("holds well-formed, unique registry ids", () => {
-    // scripts/validate.sh:292-296 (duplicates) and :307 (shape)
+    // scripts/validate.sh:292-296 — the gate finds duplicates in the *raw*
+    // first field of every non-comment line, before parsing:
+    // `grep -v '^#' … | cut -f1 | sort | uniq -d`. A leading tab therefore
+    // makes two rows share an empty first field, which the gate reports;
+    // comparing the parsed ids instead would reject a manifest the gate
+    // accepts. The final empty element of split("\n") is the file's trailing
+    // newline, which grep does not see as a line.
     const malformed = rows.filter((row) => !ID_SHAPE.test(row.id)).map((row) => row.id);
     expect(malformed, "registry ids must be dotted segments of [A-Za-z0-9_-]").toEqual([]);
+    const rawLines = lines[lines.length - 1] === "" ? lines.slice(0, -1) : lines;
+    const rawFirstFields = rawLines
+      .filter((line) => !line.startsWith("#"))
+      .map((line) => line.split("\t")[0]);
     const seen = new Set<string>();
-    const duplicates = rows.map((row) => row.id).filter((id) => seen.size === seen.add(id).size);
+    const duplicated = rawFirstFields.filter((field) => seen.size === seen.add(field).size);
+    // The gate runs that list through `$( … )`, which strips the trailing
+    // newline: a duplicate that is an empty first field (two rows that both
+    // start with a tab) yields no output and does not fail it. Only a
+    // non-empty duplicate does.
+    const duplicates = duplicated.filter((field) => field !== "");
     expect(duplicates, "the manifest must not list an id twice").toEqual([]);
   });
 
