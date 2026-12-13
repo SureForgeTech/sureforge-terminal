@@ -12,7 +12,7 @@
 //
 // Rows are parsed exactly as the gate parses them
 // (`while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file`,
-// scripts/validate.sh:317): tab is IFS whitespace, so leading delimiters and
+// scripts/validate.sh:322): tab is IFS whitespace, so leading delimiters and
 // delimiter runs collapse, trailing delimiters are dropped, and everything
 // after the first run lands in the file column verbatim. A row is skipped only
 // when its id is empty or starts with `#`, as the gate skips it.
@@ -52,11 +52,11 @@ const MIN_RULES = 900;
 const MIN_FILES = 850;
 // scripts/validate.sh:274-277 — warn past 90 days, fail past 120.
 const MAX_SNAPSHOT_AGE_DAYS = 120;
-// scripts/validate.sh:319-320 — a registry id is its rule file's path with dots for
+// scripts/validate.sh:324-325 — a registry id is its rule file's path with dots for
 // slashes, plus the rule's own id; the file column is a relative rule path.
 const ID_SHAPE = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
 const FILE_SHAPE = /^[A-Za-z0-9_/-]+\.ya?ml$/;
-// scripts/validate.sh:340-345 — a line that declares a rule, with the id as the
+// scripts/validate.sh:345-350 — a line that declares a rule, with the id as the
 // next token. A literal pattern, matched once per line: building a regular
 // expression out of the manifest row would trip the pinned ruleset's
 // detect-non-literal-regexp rule, which is exactly what this test's first
@@ -71,7 +71,7 @@ const lines = manifest.split("\n");
 // to the gate and must not be one here either.
 const header = lines.filter((line) => line.startsWith("# "));
 // Mirror `while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file`
-// (scripts/validate.sh:317-318). Tab is IFS whitespace, so bash drops leading
+// (scripts/validate.sh:322-323). Tab is IFS whitespace, so bash drops leading
 // delimiters, collapses the run that follows the first field, and drops
 // trailing delimiters; everything after that run goes to the last variable
 // with inner runs intact. The gate then skips a row only when the id is empty
@@ -134,7 +134,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("holds well-formed, unique registry ids", () => {
-    // scripts/validate.sh:292-303 — the gate computes duplicates from the ids
+    // scripts/validate.sh:292-306 — the gate computes duplicates from the ids
     // its own read loop uses: leading delimiters dropped, the run after the id
     // collapsed, and a row skipped when the id is empty or starts with '#'.
     // `rows` is built the same way, so comparing them here mirrors the gate
@@ -148,7 +148,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("holds one id and one well-formed file column per row", () => {
-    // scripts/validate.sh:319-320 — a third non-empty column lands in the file
+    // scripts/validate.sh:324-325 — a third non-empty column lands in the file
     // column with its delimiter, so it fails that column's shape; a trailing
     // delimiter is folded away by the parser and passes. Both are named here so
     // a malformed row fails a named assertion instead of an incidental one.
@@ -161,7 +161,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("maps every id to the path that id denotes", () => {
-    // scripts/validate.sh:327-334 — the file's stem, lower-cased, must equal the
+    // scripts/validate.sh:332-339 — the file's stem, lower-cased, must equal the
     // id minus its last component with dots turned into slashes.
     const mismatched = rows
       .filter((row) => {
@@ -174,7 +174,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("clears the floors that keep the gate from being hollowed out", () => {
-    // scripts/validate.sh:352-361
+    // scripts/validate.sh:357-366
     // Only well-formed file columns count, as in the gate, which adds a file to
     // its config list only after the row's shape and resolution checks pass.
     const distinctFiles = new Set(
@@ -197,7 +197,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it.skipIf(!SUBMODULE_READY)("resolves every id to a file the pinned submodule holds", () => {
-    // scripts/validate.sh:335-339 — existence is checked against the submodule's
+    // scripts/validate.sh:340-344 — existence is checked against the submodule's
     // index, not the filesystem, so a wrongly-cased path cannot pass here and
     // fail on the Linux runner.
     const indexed = new Set(
@@ -210,7 +210,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it.skipIf(!SUBMODULE_READY)("resolves every id to a file that declares it", () => {
-    // scripts/validate.sh:340-345 — the file must declare either the id's last
+    // scripts/validate.sh:345-350 — the file must declare either the id's last
     // component or the whole id. A row whose file is absent is reported here
     // too, so a missing file fails an assertion rather than throwing.
     const undeclared = rows
