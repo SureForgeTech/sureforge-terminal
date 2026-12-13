@@ -17,22 +17,20 @@
 // after the first run lands in the file column verbatim. A row is skipped only
 // when its id is empty or starts with `#`, as the gate skips it.
 //
-// Three deliberate differences from the gate remain. Two are in the safe
-// direction; the third is not, and is described with its consequence:
+// Two deliberate differences from the gate remain, both in the safe
+// direction:
 //
 //   - the id and file columns are compared exactly where the gate's `grep -E`
 //     treats a dot as a wildcard;
 //   - a snapshot date must be `YYYY-MM-DD` and must not be in the future, where
 //     the gate's `[0-9-]*` accepts `2026-12-8` and its integer division turns a
-//     negative age into 0;
-//   - a manifest whose last line has no trailing newline: bash's `while read`
-//     does not run its body for that line, so the gate ignores that row while
-//     this test counts it. `scripts/semgrep-refresh-rules.sh` terminates every
-//     line, so this only arises from a hand-edited manifest. It is safe for the
-//     row checks — the test rejects a row the gate ignores — but not for the
-//     floors: a manifest whose last line is unterminated can clear this test's
-//     floor and fail the gate's, because the test counts that row and the gate
-//     does not.
+//     negative age into 0.
+//
+// A manifest whose last line has no trailing newline used to be a third
+// difference: bash's `while read` does not run its body for that line, so the
+// gate dropped the row while this test counted it. Both read loops in
+// `scripts/validate.sh` now carry `|| [[ -n … ]]`, so the gate reads that row
+// too and the two agree.
 //
 // The invariants are the gate's, not this test's: each assertion names the
 // `scripts/validate.sh` check it mirrors, so a change there should be mirrored
