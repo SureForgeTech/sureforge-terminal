@@ -510,10 +510,19 @@ describe("vault sync contract", () => {
     // corruption check's own and not a failure of the header or the cipher.
     expect(() => parseVaultSyncEnvelope(envelope)).not.toThrow();
 
+    // A digest that is absent from the JSON, not merely undefined.
+    const withoutCheck: Record<string, unknown> = { ...envelope };
+    delete withoutCheck.digest;
+
     const invalid: unknown[] = [
+      withoutCheck,
       { ...envelope, digest: undefined },
+      { ...envelope, digest: null },
+      { ...envelope, digest: [] },
       { ...envelope, digest: "not-a-record" },
       { ...envelope, digest: { ...envelope.digest, algorithm: "SHA-1" } },
+      { ...envelope, digest: { algorithm: "SHA-256" } },
+      { ...envelope, digest: { value: envelope.digest.value } },
       { ...envelope, digest: { ...envelope.digest, value: 42 } },
     ];
     for (const value of invalid) {
