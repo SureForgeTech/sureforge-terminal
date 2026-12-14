@@ -62,6 +62,16 @@ const FIXTURES: string[] = [
   // A token inside a run that is cut: the token must not be cut with it.
   `${"y".repeat(70)}-ghp_abcdefghijklmnopqrstuvwxyz012345\n`,
   "-----BEGIN not a key\nordinary output\n",
+  // An assignment in front of a key marker: the text before the marker is
+  // ordinary text, and its assignment is redacted before the marker is
+  // handled — the marker must not release it with the token shapes alone.
+  `password=synthetic-value\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`,
+  `token=abc\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`,
+  "password=synthetic-value\n-----BEGIN not a key\nordinary output\n",
+  // The same, with the marker still incomplete when the output ends.
+  "password=secret\n-----BEGIN PRIV",
+  // A quoted value that closes exactly where the marker begins.
+  `password="secret"-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`,
   "key=release\n",
   'secret=""\n',
   "a=b c=d\n",

@@ -364,6 +364,29 @@ function nameBefore(text: string, separator: number): number {
 }
 
 /**
+ * Where a value that starts at the beginning of this text ends, or -1 while
+ * the value is still open.
+ *
+ * The rules `lexValue` uses: a quoted value ends at its closing quote, and a
+ * quote that is never closed — or one with a newline in front of it — falls
+ * back to the bare value, which ends at the first whitespace or delimiter.
+ */
+function valueEnd(text: string): number {
+  const quote = text[0] === '"' || text[0] === "'" ? text[0] : "";
+  if (quote) {
+    const closing = text.indexOf(quote, 1);
+    if (closing >= 0 && !text.slice(0, closing).includes("\n")) {
+      return closing + 1;
+    }
+    if (closing < 0 && !text.includes("\n")) {
+      return -1;
+    }
+  }
+  const bare = /[\s,;}]/.exec(text);
+  return bare ? bare.index : -1;
+}
+
+/**
  * The next assignment in the text.
  *
  * An assignment is a name, a separator and a value, and it is found the
@@ -701,6 +724,96 @@ export class OutputRedactor {
     }
   }
 
+  /**
+   * The first assignment in the text in front of a key marker, when taking
+   * it cannot break a key block.
+   *
+   * When the marker can open a key block, an assignment whose value runs into
+   * the marker is left alone: its value would swallow the marker, and the key
+   * block the marker opens has to be dropped whole. When the marker cannot be
+   * a key block there is nothing to protect, and the assignment is taken
+   * whatever its value does — which is what the whole-text redaction does.
+   */
+  private assignmentBefore(
+    marker: number,
+    keyBlockPossible: boolean
+  ): { nameStart: number; separator: number } | undefined {
+    const assignment = findAssignment(this.pending.slice(0, marker));
+    if (!assignment) {
+      return undefined;
+    }
+    if (!keyBlockPossible) {
+      return this.swallowsKeyMarker(assignment) ? undefined : assignment;
+    }
+    // A bare value ends at the first whitespace or delimiter and a quoted
+    // value at its closing quote: either in front of the marker is what makes
+    // the value end before it. The whitespace that belongs to the separator
+    // itself does not end a value.
+    const value = this.pending.slice(assignment.separator + 1, marker).replace(/^\s*/, "");
+    if (/[\s,;}]/.test(value)) {
+      return assignment;
+    }
+    const opening = value[0];
+    return (opening === '"' || opening === "'") && value.indexOf(opening, 1) > 0
+      ? assignment
+      : undefined;
+  }
+
+  /**
+   * Whether taking this assignment would drop a key marker that can open a
+   * key block.
+   *
+   * A secret assignment's value is masked and dropped, so a marker inside it
+   * is never read and the key block it opens would reach the preview. An
+   * ordinary value is scanned as text, so its marker is still found.
+   */
+  private swallowsKeyMarker(assignment: { nameStart: number; separator: number }): boolean {
+    const name = this.pending.slice(assignment.nameStart, assignment.separator);
+    if (!this.redactEnabled || !isSecretName(name)) {
+      return false;
+    }
+    // The value starts after the separator's own whitespace.
+    const after = this.pending.slice(assignment.separator + 1);
+    const start = assignment.separator + 1 + (/^\s*/.exec(after)?.[0].length ?? 0);
+    const end = valueEnd(this.pending.slice(start));
+    if (end < 0) {
+      // The value is still open: it may still grow over a marker.
+      return true;
+    }
+    for (let from = start; from < start + end; from += 1) {
+      const marker = this.pending.indexOf("-----BEGIN", from);
+      if (marker < 0 || marker >= start + end) {
+        return false;
+      }
+      if (privateKeyHeaderState(this.pending.slice(marker)) !== "none") {
+        return true;
+      }
+      from = marker;
+    }
+    return false;
+  }
+
+  /** An assignment was found: the text up to its separator is released. */
+  private takeAssignment(assignment: { nameStart: number; separator: number }): boolean {
+    const name = this.pending.slice(assignment.nameStart, assignment.separator);
+    // With the redaction off, nothing is masked and nothing is dropped.
+    const secret = this.redactEnabled && isSecretName(name);
+
+    // The text before the assignment, the name and the separator, released
+    // as one thing: the name can begin inside a run of name characters, and
+    // a token that runs into it has to be masked as a whole.
+    this.releaseTokens(this.pending.slice(0, assignment.separator + 1));
+    this.pending = this.pending.slice(assignment.separator + 1);
+    // A secret assignment's value is masked and dropped. An ordinary
+    // value is ordinary text: it is read the way the whole-text redaction
+    // reads the text after an assignment, so a credential inside it is
+    // masked too — and the cost of a piece of output stays the same.
+    if (secret) {
+      this.mode = "awaiting-value";
+    }
+    return true;
+  }
+
   /** The text between the constructs: it is released, masked as tokens. */
   private lexNormal(): boolean {
     // A private key block comes first: its marker is not a name, and its
@@ -709,6 +822,14 @@ export class OutputRedactor {
     const keyStart = this.redactEnabled ? this.pending.indexOf("-----BEGIN") : -1;
     if (keyStart >= 0) {
       const header = privateKeyHeaderState(this.pending.slice(keyStart));
+      // The text in front of the marker is ordinary text, and an assignment
+      // in it is redacted before the marker is handled — otherwise the
+      // marker would release it with the token shapes alone and its value
+      // would reach the preview.
+      const before = this.assignmentBefore(keyStart, header !== "none");
+      if (before) {
+        return this.takeAssignment(before);
+      }
       if (header === "partial") {
         // The header is not complete yet: it may still be one.
         return false;
@@ -730,23 +851,7 @@ export class OutputRedactor {
     const assignment = findAssignment(this.pending);
 
     if (assignment) {
-      const name = this.pending.slice(assignment.nameStart, assignment.separator);
-      // With the redaction off, nothing is masked and nothing is dropped.
-      const secret = this.redactEnabled && isSecretName(name);
-
-      // The text before the assignment, the name and the separator, released
-      // as one thing: the name can begin inside a run of name characters, and
-      // a token that runs into it has to be masked as a whole.
-      this.releaseTokens(this.pending.slice(0, assignment.separator + 1));
-      this.pending = this.pending.slice(assignment.separator + 1);
-      // A secret assignment's value is masked and dropped. An ordinary
-      // value is ordinary text: it is read the way the whole-text redaction
-      // reads the text after an assignment, so a credential inside it is
-      // masked too — and the cost of a piece of output stays the same.
-      if (secret) {
-        this.mode = "awaiting-value";
-      }
-      return true;
+      return this.takeAssignment(assignment);
     }
 
     // No assignment: the text is a token, or it is ordinary text.
