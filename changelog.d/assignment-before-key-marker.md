@@ -1,0 +1,1 @@
+- [SECURITY] mask a credential that stands in front of a private-key marker in a streamed output preview (#666)
