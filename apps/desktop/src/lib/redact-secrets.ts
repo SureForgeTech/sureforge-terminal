@@ -701,6 +701,53 @@ export class OutputRedactor {
     }
   }
 
+  /**
+   * The first assignment in the text in front of a key marker whose value
+   * ends before the marker.
+   *
+   * An assignment whose value runs into the marker is left alone: its value
+   * would swallow the marker, and the key block the marker opens has to be
+   * dropped whole.
+   */
+  private assignmentBefore(marker: number): { nameStart: number; separator: number } | undefined {
+    const assignment = findAssignment(this.pending.slice(0, marker));
+    if (!assignment) {
+      return undefined;
+    }
+    // A bare value ends at the first whitespace or delimiter and a quoted
+    // value at its closing quote: either in front of the marker is what makes
+    // the value end before it.
+    const value = this.pending.slice(assignment.separator + 1, marker);
+    if (/[\s,;}]/.test(value)) {
+      return assignment;
+    }
+    const opening = value[0];
+    return (opening === '"' || opening === "'") && value.indexOf(opening, 1) > 0
+      ? assignment
+      : undefined;
+  }
+
+  /** An assignment was found: the text up to its separator is released. */
+  private takeAssignment(assignment: { nameStart: number; separator: number }): boolean {
+    const name = this.pending.slice(assignment.nameStart, assignment.separator);
+    // With the redaction off, nothing is masked and nothing is dropped.
+    const secret = this.redactEnabled && isSecretName(name);
+
+    // The text before the assignment, the name and the separator, released
+    // as one thing: the name can begin inside a run of name characters, and
+    // a token that runs into it has to be masked as a whole.
+    this.releaseTokens(this.pending.slice(0, assignment.separator + 1));
+    this.pending = this.pending.slice(assignment.separator + 1);
+    // A secret assignment's value is masked and dropped. An ordinary
+    // value is ordinary text: it is read the way the whole-text redaction
+    // reads the text after an assignment, so a credential inside it is
+    // masked too — and the cost of a piece of output stays the same.
+    if (secret) {
+      this.mode = "awaiting-value";
+    }
+    return true;
+  }
+
   /** The text between the constructs: it is released, masked as tokens. */
   private lexNormal(): boolean {
     // A private key block comes first: its marker is not a name, and its
@@ -708,6 +755,14 @@ export class OutputRedactor {
     // text.
     const keyStart = this.redactEnabled ? this.pending.indexOf("-----BEGIN") : -1;
     if (keyStart >= 0) {
+      // The text in front of the marker is ordinary text, and an assignment
+      // in it is redacted before the marker is handled — otherwise the
+      // marker would release it with the token shapes alone and its value
+      // would reach the preview.
+      const before = this.assignmentBefore(keyStart);
+      if (before) {
+        return this.takeAssignment(before);
+      }
       const header = privateKeyHeaderState(this.pending.slice(keyStart));
       if (header === "partial") {
         // The header is not complete yet: it may still be one.
@@ -730,23 +785,7 @@ export class OutputRedactor {
     const assignment = findAssignment(this.pending);
 
     if (assignment) {
-      const name = this.pending.slice(assignment.nameStart, assignment.separator);
-      // With the redaction off, nothing is masked and nothing is dropped.
-      const secret = this.redactEnabled && isSecretName(name);
-
-      // The text before the assignment, the name and the separator, released
-      // as one thing: the name can begin inside a run of name characters, and
-      // a token that runs into it has to be masked as a whole.
-      this.releaseTokens(this.pending.slice(0, assignment.separator + 1));
-      this.pending = this.pending.slice(assignment.separator + 1);
-      // A secret assignment's value is masked and dropped. An ordinary
-      // value is ordinary text: it is read the way the whole-text redaction
-      // reads the text after an assignment, so a credential inside it is
-      // masked too — and the cost of a piece of output stays the same.
-      if (secret) {
-        this.mode = "awaiting-value";
-      }
-      return true;
+      return this.takeAssignment(assignment);
     }
 
     // No assignment: the text is a token, or it is ordinary text.
