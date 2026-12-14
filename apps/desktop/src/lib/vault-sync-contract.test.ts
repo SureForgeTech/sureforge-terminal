@@ -497,6 +497,32 @@ describe("vault sync contract", () => {
     ).not.toThrow();
   });
 
+  it("refuses an envelope whose corruption check is missing or malformed", async () => {
+    const envelope = await buildVaultSyncEnvelope(baseBundle, {
+      algorithm: "AES-256-GCM",
+      keyId: "wrap-key-1",
+      nonce: "nonce-value",
+      ciphertext: "ciphertext-value",
+      authTag: "auth-tag-value",
+    });
+
+    // The envelope as written parses, so the refusals below are the
+    // corruption check's own and not a failure of the header or the cipher.
+    expect(() => parseVaultSyncEnvelope(envelope)).not.toThrow();
+
+    const invalid: unknown[] = [
+      { ...envelope, digest: undefined },
+      { ...envelope, digest: "not-a-record" },
+      { ...envelope, digest: { ...envelope.digest, algorithm: "SHA-1" } },
+      { ...envelope, digest: { ...envelope.digest, value: 42 } },
+    ];
+    for (const value of invalid) {
+      expect(() => parseVaultSyncEnvelope(value)).toThrow(
+        "Vault sync envelope corruption check is invalid."
+      );
+    }
+  });
+
   it("#451: parses a trust policy written with the current schema", () => {
     expect(
       parseVaultSyncTrustPolicy({
