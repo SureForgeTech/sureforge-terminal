@@ -41,9 +41,16 @@ and Sessions search can match against that saved output context.
   instead of a speculative data model.
 - Risk: persisted output previews improve search and replay evidence, but they can still retain
   sensitive command results until explicit redaction and sensitivity controls exist.
-  **Mostly closed, rechecked 2026-12-02 — but previews already written are never re-redacted.**
+  **Mostly closed, rechecked 2026-12-13 — but previews already written are never re-redacted, and
+  the redactor only masks what its name and token shapes match.**
   Redaction runs before a preview is stored: `apps/desktop/src/store/sessions-store.ts` feeds each
-  command's output through `OutputRedactor`, so a secret that straddles two pieces is still caught.
+  command's output through `OutputRedactor`, so a secret that straddles two pieces is still caught:
+  `apps/desktop/src/lib/redact-secrets.streaming.test.ts` holds the streaming path to the whole-text
+  redaction's result at every split it tries — every position for the short fixtures, forty places
+  for the long key-block one — including a credential whose name run is longer than the 64-character
+  bound the name pattern allows (#664). The two paths still differ in a handful of shapes. One
+  that matters here is a name followed by whitespace before its separator (`password =x`): the
+  whole-text pattern masks it and the streaming path, which is the path a preview takes, does not.
   It is on by default (`redactCommandOutput`, `apps/desktop/src/store/app-store.ts`), and both
   explicit controls exist — Settings › Preferences toggles it
   (`apps/desktop/src/routes/SettingsPreferencesSection.tsx`), and each pane's **Save previews**
@@ -62,6 +69,12 @@ and Sessions search can match against that saved output context.
   the current store only: the forward-migration from the pre-rename `termsnip-*` namespace
   deliberately leaves its key in place for rollback (`apps/desktop/src/lib/persistence.ts`), so an
   install upgraded from before the rename keeps its older copy until site data is cleared.
+  Two things beyond those previews are not covered at all. The redactor is a name-and-shape
+  heuristic, so a preview written today with redaction on can still hold a secret it does not
+  recognise — a bare `hunter2`, a `pwd=hunter2`, an `Authorization: Bearer …` header whose token
+  is not one of the recognised token shapes — and the persisted `command` field is never redacted
+  and is not covered by **Save previews**: **Clear** removes it, and so does the 200-entry cap
+  ageing the entry out.
 - Opportunity: the hosted release workflow now has a branch-safe preview path, explicit secret
   preflight, branch-SHA release targeting, and shared Node-based secret validation, so once secret
   material is supplied it can be rerun without additional workflow design work.
