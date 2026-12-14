@@ -48,11 +48,9 @@ and Sessions search can match against that saved output context.
   `apps/desktop/src/lib/redact-secrets.streaming.test.ts` holds the streaming path to the whole-text
   redaction's result at every split it tries — every position for the short fixtures, forty places
   for the long key-block one — including a credential whose name run is longer than the 64-character
-  bound the name pattern allows (#664). The two paths still differ in a handful of shapes. The one
+  bound the name pattern allows (#664). The two paths still differ in a handful of shapes. One
   that matters here is a name followed by whitespace before its separator (`password =x`): the
   whole-text pattern masks it and the streaming path, which is the path a preview takes, does not.
-  In the others the streaming path is the stronger of the two — `x=password=hunter2` is masked by
-  the streaming path and left by the whole-text one, whose first match swallows it.
   It is on by default (`redactCommandOutput`, `apps/desktop/src/store/app-store.ts`), and both
   explicit controls exist — Settings › Preferences toggles it
   (`apps/desktop/src/routes/SettingsPreferencesSection.tsx`), and each pane's **Save previews**
@@ -73,9 +71,10 @@ and Sessions search can match against that saved output context.
   install upgraded from before the rename keeps its older copy until site data is cleared.
   Two things beyond those previews are not covered at all. The redactor is a name-and-shape
   heuristic, so a preview written today with redaction on can still hold a secret it does not
-  recognise — a bare `hunter2`, a `pwd=hunter2`, an `Authorization: Bearer …` header — and the
-  persisted `command` field is never redacted and is not covered by **Save previews**: **Clear**
-  removes it, and so does the 200-entry cap ageing the entry out.
+  recognise — a bare `hunter2`, a `pwd=hunter2`, an `Authorization: Bearer …` header whose token
+  is not one of the recognised token shapes — and the persisted `command` field is never redacted
+  and is not covered by **Save previews**: **Clear** removes it, and so does the 200-entry cap
+  ageing the entry out.
 - Opportunity: the hosted release workflow now has a branch-safe preview path, explicit secret
   preflight, branch-SHA release targeting, and shared Node-based secret validation, so once secret
   material is supplied it can be rerun without additional workflow design work.
