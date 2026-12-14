@@ -249,8 +249,10 @@ export const REDACTED_PREVIEW_LIMIT = 600;
 // "-----BEGIN" that is not a key block is not treated as one.
 const PRIVATE_KEY_END = "-----END [A-Z ]*PRIVATE KEY-----";
 
-// The longest a credential name can be. A name longer than this is not a
-// credential name, so it is never held back waiting for one.
+// The longest a credential name can be. A run of name characters longer
+// than this is not a name — but the whole-text pattern matches the last this
+// many characters of such a run, so the redactor holds that much of a longer
+// run back.
 const MAX_CREDENTIAL_NAME_LENGTH = 64;
 
 // How much text the redactor holds back before it gives up on precision
@@ -261,6 +263,13 @@ const MAX_HELD_TEXT = 64 * 1024;
 
 // The characters a name, a token or a key marker is made of.
 const NAME_CHARACTER = /[A-Za-z0-9_.-]/;
+
+// The characters a name can start with, and the word characters a token
+// shape needs a boundary in front of.
+const NAME_START_CHARACTER = /[A-Za-z0-9_]/;
+
+// The quotes that can open and close a name.
+const QUOTE_CHARACTER = /["']/;
 
 // The prefixes a run can start with and still be a token, and the least a
 // token can be after its prefix: the shortest run the whole-text
@@ -309,14 +318,22 @@ export function stripTerminalCodes(text: string): string {
  * The name in front of a separator, and where it starts.
  *
  * A name is a run of name characters that starts with a letter, a digit or
- * an underscore, and it is at most 64 characters long — a longer run is not
- * a credential name.
+ * an underscore, and it is at most 64 characters long.
+ *
+ * ASSIGNMENT_PATTERN is not anchored, so on a run that is longer than the
+ * bound it matches the LAST 64 characters of it: the name starts at the
+ * first name-start character at or after the start of that window, and a
+ * window without one is not a name at all. A quoted name is different — the
+ * pattern needs a quote in front of the name and the same quote behind it,
+ * so the name is the whole run between the two quotes and a longer run is
+ * not a name.
  */
 function nameBefore(text: string, separator: number): number {
   // A quoted name: the quote closes it, so the name is the run before it.
   let end = separator;
   const closing = text[end - 1];
-  if (closing === '"' || closing === "'") {
+  const quoted = closing === '"' || closing === "'";
+  if (quoted) {
     end -= 1;
   }
 
@@ -324,13 +341,26 @@ function nameBefore(text: string, separator: number): number {
   while (start > 0 && NAME_CHARACTER.test(text[start - 1])) {
     start -= 1;
   }
-  if (start === end || end - start > MAX_CREDENTIAL_NAME_LENGTH) {
+  if (start === end) {
     return -1;
   }
-  if (!/[A-Za-z0-9_]/.test(text[start])) {
-    return -1;
+
+  if (quoted) {
+    // The name is the run between the quotes: it has to be whole, within
+    // the bound, and opened by the quote that closes it.
+    if (end - start > MAX_CREDENTIAL_NAME_LENGTH || text[start - 1] !== closing) {
+      return -1;
+    }
+    return NAME_START_CHARACTER.test(text[start]) ? start : -1;
   }
-  return start;
+
+  // The window the pattern can match, and the first name-start character
+  // in it.
+  start = Math.max(start, end - MAX_CREDENTIAL_NAME_LENGTH);
+  while (start < end && !NAME_START_CHARACTER.test(text[start])) {
+    start += 1;
+  }
+  return start === end ? -1 : start;
 }
 
 /**
@@ -391,14 +421,20 @@ function privateKeyHeaderState(text: string): "complete" | "partial" | "none" {
 }
 
 /**
- * Whether a run of name characters could be a token.
+ * Whether a token could start at this place in a run of name characters.
  *
- * A token is a run that starts with a recognisable prefix. It is not held
- * to the length of a credential name: a token is longer than a name, and a
- * token that is released too early leaves its tail in the preview.
+ * A token starts at a word boundary — the character in front of it is not a
+ * word character — and begins with one of the recognisable prefixes. It is
+ * not held to the length of a credential name: a token is longer than a
+ * name, and a token that is released too early leaves its tail in the
+ * preview. The start of the run counts as a boundary, because the text in
+ * front of a run that is held has already been released.
  */
-function isTokenRun(run: string): boolean {
-  return TOKEN_PREFIXES.some((prefix) => run.startsWith(prefix));
+function couldStartToken(run: string, index: number): boolean {
+  if (index > 0 && NAME_START_CHARACTER.test(run[index - 1])) {
+    return false;
+  }
+  return TOKEN_PREFIXES.some((prefix) => run.startsWith(prefix, index));
 }
 
 /**
@@ -694,17 +730,14 @@ export class OutputRedactor {
     const assignment = findAssignment(this.pending);
 
     if (assignment) {
-      const quoted =
-        this.pending[assignment.nameStart - 1] === '"' ||
-        this.pending[assignment.nameStart - 1] === "'";
       const name = this.pending.slice(assignment.nameStart, assignment.separator);
       // With the redaction off, nothing is masked and nothing is dropped.
       const secret = this.redactEnabled && isSecretName(name);
-      const start = assignment.nameStart - (quoted ? 1 : 0);
 
-      // The text before the assignment, then the name and the separator.
-      this.releaseTokens(this.pending.slice(0, start));
-      this.releaseTokens(this.pending.slice(start, assignment.separator + 1));
+      // The text before the assignment, the name and the separator, released
+      // as one thing: the name can begin inside a run of name characters, and
+      // a token that runs into it has to be masked as a whole.
+      this.releaseTokens(this.pending.slice(0, assignment.separator + 1));
       this.pending = this.pending.slice(assignment.separator + 1);
       // A secret assignment's value is masked and dropped. An ordinary
       // value is ordinary text: it is read the way the whole-text redaction
@@ -720,20 +753,29 @@ export class OutputRedactor {
     const runStart = this.runStart();
     if (runStart >= 0) {
       const run = this.pending.slice(runStart);
-      if (isTokenRun(run)) {
-        // The token may still grow: it is held until it ends.
-        this.releaseTokens(this.pending.slice(0, runStart));
-        this.pending = this.pending.slice(runStart);
-        this.runStartCache = 0;
-        return false;
+      // The run may still become the name of a credential, and the name the
+      // whole-text pattern matches on a longer run is its last
+      // MAX_CREDENTIAL_NAME_LENGTH name characters, so that much of it is
+      // held.
+      const nameStart = NAME_CHARACTER.test(run[0]) ? 0 : 1;
+      const nameEnd = QUOTE_CHARACTER.test(run[run.length - 1]) ? run.length - 1 : run.length;
+      let hold =
+        nameEnd - nameStart > MAX_CREDENTIAL_NAME_LENGTH
+          ? nameEnd - MAX_CREDENTIAL_NAME_LENGTH
+          : 0;
+      // A token must not be cut in two: when the part that would be released
+      // could still start one, the whole run is held, as a run that starts
+      // with a token prefix is.
+      for (let index = 0; index < hold; index += 1) {
+        if (couldStartToken(run, index)) {
+          hold = 0;
+          break;
+        }
       }
-      if (run.length <= MAX_CREDENTIAL_NAME_LENGTH) {
-        // The run may still become the name of a credential.
-        this.releaseTokens(this.pending.slice(0, runStart));
-        this.pending = this.pending.slice(runStart);
-        this.runStartCache = 0;
-        return false;
-      }
+      this.releaseTokens(this.pending.slice(0, runStart + hold));
+      this.pending = this.pending.slice(runStart + hold);
+      this.runStartCache = 0;
+      return false;
     }
 
     // Nothing can change any more: the text is released.
@@ -982,11 +1024,17 @@ export class OutputRedactor {
       this.runStartCache = start;
     }
     if (start === index) {
-      return -1;
+      // A quote with no name in front of it yet: the name may still arrive,
+      // so the quote is held.
+      return quote ? index : -1;
     }
     // The quote is held with the run: the quote can close a name, and the
-    // quote that opens one is part of it.
-    return quote ? Math.max(0, start - 1) : start;
+    // quote that opens one is part of it. A quote in front of the run is
+    // held with it as well, because it may open a name that a quote later
+    // closes — the name is only a name between the two quotes.
+    const opening =
+      start > 0 && QUOTE_CHARACTER.test(this.pending[start - 1]) ? start - 1 : start;
+    return quote ? Math.max(0, start - 1) : opening;
   }
 
   /**
