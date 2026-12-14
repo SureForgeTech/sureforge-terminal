@@ -38,6 +38,29 @@ const FIXTURES: string[] = [
   '{"url": "http://example.com/x"}\n',
   "no secrets here\n",
   "clientSecret=opaque-value\n",
+  // A credential whose name run is longer than the 64-character bound the
+  // engine uses. The whole-text pattern matches the last 64 characters of
+  // the run, so the streaming path has to see the same name or the two
+  // disagree and the value is released unredacted.
+  `${"y".repeat(60)}-password=synthetic-value\n`,
+  // The same, with the window opening on a character a name cannot start
+  // with, so the name begins at the first name-start character inside it.
+  `abcdefgh-${"x".repeat(55)}password=synthetic-value\n`,
+  // A run of exactly the bound, and one character more.
+  `${"y".repeat(56)}password=synthetic-value\n`,
+  `${"y".repeat(57)}password=synthetic-value\n`,
+  // A run whose first character is one a name cannot start with: the name
+  // begins after it.
+  "--password=synthetic-value\n",
+  // A quoted name of exactly the bound, and a longer one — which is not a
+  // name at all, because the pattern needs both quotes around the whole of
+  // it.
+  `"${"y".repeat(56)}password"=synthetic-value\n`,
+  `"${"y".repeat(57)}-password"=synthetic-value\n`,
+  // Quotes that do not match are not a name to either path.
+  `'password"=synthetic-value\n`,
+  // A token inside a run that is cut: the token must not be cut with it.
+  `${"y".repeat(70)}-ghp_abcdefghijklmnopqrstuvwxyz012345\n`,
   "-----BEGIN not a key\nordinary output\n",
   "key=release\n",
   'secret=""\n',
