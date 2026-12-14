@@ -702,22 +702,31 @@ export class OutputRedactor {
   }
 
   /**
-   * The first assignment in the text in front of a key marker whose value
-   * ends before the marker.
+   * The first assignment in the text in front of a key marker, when taking
+   * it cannot break a key block.
    *
-   * An assignment whose value runs into the marker is left alone: its value
-   * would swallow the marker, and the key block the marker opens has to be
-   * dropped whole.
+   * When the marker can open a key block, an assignment whose value runs into
+   * the marker is left alone: its value would swallow the marker, and the key
+   * block the marker opens has to be dropped whole. When the marker cannot be
+   * a key block there is nothing to protect, and the assignment is taken
+   * whatever its value does — which is what the whole-text redaction does.
    */
-  private assignmentBefore(marker: number): { nameStart: number; separator: number } | undefined {
+  private assignmentBefore(
+    marker: number,
+    keyBlockPossible: boolean
+  ): { nameStart: number; separator: number } | undefined {
     const assignment = findAssignment(this.pending.slice(0, marker));
     if (!assignment) {
       return undefined;
     }
+    if (!keyBlockPossible) {
+      return assignment;
+    }
     // A bare value ends at the first whitespace or delimiter and a quoted
     // value at its closing quote: either in front of the marker is what makes
-    // the value end before it.
-    const value = this.pending.slice(assignment.separator + 1, marker);
+    // the value end before it. The whitespace that belongs to the separator
+    // itself does not end a value.
+    const value = this.pending.slice(assignment.separator + 1, marker).replace(/^\s*/, "");
     if (/[\s,;}]/.test(value)) {
       return assignment;
     }
@@ -755,15 +764,15 @@ export class OutputRedactor {
     // text.
     const keyStart = this.redactEnabled ? this.pending.indexOf("-----BEGIN") : -1;
     if (keyStart >= 0) {
+      const header = privateKeyHeaderState(this.pending.slice(keyStart));
       // The text in front of the marker is ordinary text, and an assignment
       // in it is redacted before the marker is handled — otherwise the
       // marker would release it with the token shapes alone and its value
       // would reach the preview.
-      const before = this.assignmentBefore(keyStart);
+      const before = this.assignmentBefore(keyStart, header !== "none");
       if (before) {
         return this.takeAssignment(before);
       }
-      const header = privateKeyHeaderState(this.pending.slice(keyStart));
       if (header === "partial") {
         // The header is not complete yet: it may still be one.
         return false;
