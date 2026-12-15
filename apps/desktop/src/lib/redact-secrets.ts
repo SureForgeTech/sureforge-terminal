@@ -793,6 +793,33 @@ export class OutputRedactor {
     return false;
   }
 
+  /**
+   * The start of the first secret assignment inside a value, or undefined.
+   *
+   * A secret bare value can consume a later secret assignment's name and
+   * separator, which hides the inner credential. The value is cut before the
+   * nested assignment so normal mode can redact it.
+   */
+  private firstSecretAssignment(text: string): number | undefined {
+    for (let index = 1; index < text.length; index += 1) {
+      const character = text[index];
+      if (character !== "=" && character !== ":") {
+        continue;
+      }
+      const nameStart = nameBefore(text, index);
+      if (nameStart <= 0) {
+        continue;
+      }
+      const name = text.slice(nameStart, index);
+      if (this.redactEnabled && isSecretName(name)) {
+        const cut = (nameStart > 0 && (text[nameStart - 1] === '"' || text[nameStart - 1] === "'")) ? nameStart - 1 : nameStart;
+        if (cut <= 0) continue;
+        return cut;
+      }
+    }
+    return undefined;
+  }
+
   /** An assignment was found: the text up to its separator is released. */
   private takeAssignment(assignment: { nameStart: number; separator: number }): boolean {
     const name = this.pending.slice(assignment.nameStart, assignment.separator);
@@ -962,6 +989,20 @@ export class OutputRedactor {
         return false;
       }
       end = bare.index;
+    }
+
+    // A secret bare value can swallow a later secret assignment name, so the
+    // inner credential is never seen. Cut before the nested assignment and let
+    // normal mode redact it (matching the whole-text path).
+    if (secret && !quoted) {
+      const nested = this.firstSecretAssignment(text.slice(0, end));
+      if (nested !== undefined && nested > 0) {
+        this.releaseTokens(text.slice(0, nested));
+        this.pending = text.slice(nested);
+        this.mode = "normal";
+        this.valueMasked = false;
+        return true;
+      }
     }
 
     // The value ends here: it is released as one thing, so that a token

@@ -506,4 +506,24 @@ describe("redacting a stream of output", () => {
     expect(leakSplits).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     expect(streamedPreview(doubled, [])).not.toContain("MIIEow");
   });
+
+  it("does not let a secret bare value swallow a nested secret assignment", () => {
+    // A secret bare value can consume the next secret assignment's name and
+    // separator, hiding the inner credential. The value must be cut before
+    // the nested assignment so normal mode can redact it.
+    const cases = [
+      'foo: -apiKey= {"password": "hunter2"}',
+      'foo: bar-apiKey= {"password": "hunter2"}',
+      'foo: x-apiKey= {"password": "hunter2"}',
+      'foo: apiKey= {"password": "hunter2"}',
+    ];
+    for (const text of cases) {
+      const expected = wholeTextPreview(text);
+      expect(expected).not.toContain("hunter2");
+      expect(streamedPreview(text, [])).toBe(expected);
+      for (let split = 1; split < text.length; split += 1) {
+        expect(streamedPreview(text, [split]), text).toBe(expected);
+      }
+    }
+  });
 });
