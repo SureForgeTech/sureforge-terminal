@@ -147,6 +147,34 @@ export function isSecretName(name: string): boolean {
 }
 
 /**
+ * The start of the first secret assignment inside a secret bare value, or -1.
+ *
+ * Mirrors the streaming redactor: a secret bare value can swallow a later
+ * secret assignment name and separator, hiding the inner credential.
+ */
+function firstSecretAssignmentInValue(text: string): number {
+  for (let index = 1; index < text.length; index += 1) {
+    const character = text[index];
+    if (character !== "=" && character !== ":") {
+      continue;
+    }
+    const nameStart = nameBefore(text, index);
+    if (nameStart <= 0) {
+      continue;
+    }
+    const name = text.slice(nameStart, index);
+    if (!isSecretName(name)) {
+      continue;
+    }
+    const cut = (nameStart > 0 && (text[nameStart - 1] === '"' || text[nameStart - 1] === "'")) ? nameStart - 1 : nameStart;
+    if (cut <= 0) continue;
+    if (NAME_CHARACTER.test(text[cut - 1] ?? "")) continue;
+    return cut;
+  }
+  return -1;
+}
+
+/**
  * Mask the secrets in a piece of text.
  *
  * A masked value is replaced with a fixed placeholder, so the shape of the
@@ -158,37 +186,54 @@ export function redactSecrets(text: string): string {
     return text;
   }
 
-  let redacted = text.replace(
-    ASSIGNMENT_PATTERN,
-    (
-      match: string,
-      quote: string,
-      name: string,
-      separator: string,
-      value: string
-    ) => {
-      if (!isSecretName(name)) {
-        return match;
-      }
-
-      const inner = value.startsWith('"')
-        ? value.slice(1, -1)
-        : value.startsWith("'")
-          ? value.slice(1, -1)
-          : value;
-      // An empty value is not a secret, and neither is one that is already
-      // the placeholder.
-      if (!inner || inner === REDACTION_PLACEHOLDER) {
-        return match;
-      }
-
-      const valueQuote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : "";
-      return `${quote}${name}${quote}${separator}${valueQuote}${REDACTION_PLACEHOLDER}${valueQuote}`;
+  const pattern = new RegExp(ASSIGNMENT_PATTERN.source, ASSIGNMENT_PATTERN.flags);
+  let redacted = "";
+  let lastIndex = 0;
+  for (let m = pattern.exec(text); m !== null; m = pattern.exec(text)) {
+    const [match, quote, name, separator, value] = m;
+    if (!isSecretName(name)) {
+      // Do not consume the value: a nested secret assignment may be inside it.
+      const prefix = match.slice(0, match.length - value.length);
+      redacted += text.slice(lastIndex, m.index) + prefix;
+      lastIndex = m.index + prefix.length;
+      pattern.lastIndex = lastIndex;
+      continue;
     }
-  );
 
-  for (const pattern of TOKEN_PATTERNS) {
-    redacted = redacted.replace(pattern, REDACTION_PLACEHOLDER);
+    const inner = value.startsWith('"')
+      ? value.slice(1, -1)
+      : value.startsWith("'")
+        ? value.slice(1, -1)
+        : value;
+    // An empty value is not a secret, and neither is one that is already
+    // the placeholder.
+    if (!inner || inner === REDACTION_PLACEHOLDER) {
+      redacted += text.slice(lastIndex, m.index) + match;
+      lastIndex = m.index + match.length;
+      continue;
+    }
+
+    const valueQuote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : "";
+    const isQuoted = valueQuote !== "";
+    if (!isQuoted) {
+      const nested = firstSecretAssignmentInValue(value);
+      if (nested > 0) {
+        const prefix = match.slice(0, match.length - value.length) + maskedValue(value.slice(0, nested));
+        redacted += text.slice(lastIndex, m.index) + prefix;
+        lastIndex = m.index + match.length - value.length + nested;
+        pattern.lastIndex = lastIndex;
+        continue;
+      }
+    }
+
+    const replacement = `${quote}${name}${quote}${separator}${valueQuote}${REDACTION_PLACEHOLDER}${valueQuote}`;
+    redacted += text.slice(lastIndex, m.index) + replacement;
+    lastIndex = m.index + match.length;
+  }
+  redacted += text.slice(lastIndex);
+
+  for (const tokenPattern of TOKEN_PATTERNS) {
+    redacted = redacted.replace(tokenPattern, REDACTION_PLACEHOLDER);
   }
 
   return redacted;

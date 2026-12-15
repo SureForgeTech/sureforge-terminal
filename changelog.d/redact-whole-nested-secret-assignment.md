@@ -1,0 +1,1 @@
+- [SECURITY] do not let a secret assignment swallow a nested secret assignment in whole-text redaction (#671)
