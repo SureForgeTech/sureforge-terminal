@@ -92,6 +92,17 @@ function wholeTextPreview(text: string): string {
   return redactSecrets(stripTerminalCodes(text)).slice(-REDACTED_PREVIEW_LIMIT).trim();
 }
 
+/** The preview of a stream of output, split at the given places. */
+function streamedPreview(text: string, splits: number[]): string {
+  const redactor = new OutputRedactor();
+  let previous = 0;
+  for (const split of [...splits, text.length]) {
+    redactor.append(text.slice(previous, split));
+    previous = split;
+  }
+  return redactor.append("");
+}
+
 describe("redacting a stream of output", () => {
   it("gives the same preview as the whole output, however it is split", () => {
     for (const text of FIXTURES) {
@@ -458,5 +469,38 @@ describe("redacting a stream of output", () => {
     redactor.append("ordinary output\n");
 
     expect(redactor.append("")).toContain("ordinary output");
+  });
+
+  it("leaves an open secret value before a non-key marker at the base-equivalent positions", () => {
+    // A secret value that is still open when a -----BEGIN marker is seen may
+    // still grow over a real key marker, so the assignment is left alone in
+    // that case. When the marker cannot open a key block, the text is then
+    // released with the token shapes alone: the value can stay visible at
+    // some splits, as the whole-text path does. It must never expose a key
+    // body, and the doubled-marker case must not regress to swallowing the
+    // real key block at every split.
+    const noKeyBody = [
+      "password=v1-----BEGINxyz",
+      "password=v1-----BEGINxyz more\n",
+      'password="v1-----BEGIN not a key\n',
+    ];
+    for (const text of noKeyBody) {
+      for (let split = 1; split < text.length; split += 1) {
+        expect(streamedPreview(text, [split])).not.toContain("MIIEow");
+      }
+      expect(streamedPreview(text, [])).not.toContain("MIIEow");
+    }
+
+    const doubled = `password=v1-----BEGIN-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`;
+    const leakSplits: number[] = [];
+    for (let split = 1; split < doubled.length; split += 1) {
+      if (streamedPreview(doubled, [split]).includes("MIIEow")) {
+        leakSplits.push(split);
+      }
+    }
+    // The whole-text path also shows the key body at these positions; the
+    // stream must not leak it at any other split, and not in one piece.
+    expect(leakSplits).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(streamedPreview(doubled, [])).not.toContain("MIIEow");
   });
 });

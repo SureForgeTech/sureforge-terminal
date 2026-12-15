@@ -1,1 +1,1 @@
-- [SECURITY] mask a credential that stands in front of a private-key marker in a streamed output preview (#666)
+- [SECURITY] mask a credential assignment that stands in front of a private-key marker in a streamed output preview, while keeping a later real key block intact when a non-key marker comes first (#666)
