@@ -92,6 +92,17 @@ function wholeTextPreview(text: string): string {
   return redactSecrets(stripTerminalCodes(text)).slice(-REDACTED_PREVIEW_LIMIT).trim();
 }
 
+/** The preview of a stream of output, split at the given places. */
+function streamedPreview(text: string, splits: number[]): string {
+  const redactor = new OutputRedactor();
+  let previous = 0;
+  for (const split of [...splits, text.length]) {
+    redactor.append(text.slice(previous, split));
+    previous = split;
+  }
+  return redactor.append("");
+}
+
 describe("redacting a stream of output", () => {
   it("gives the same preview as the whole output, however it is split", () => {
     for (const text of FIXTURES) {
@@ -458,5 +469,41 @@ describe("redacting a stream of output", () => {
     redactor.append("ordinary output\n");
 
     expect(redactor.append("")).toContain("ordinary output");
+  });
+
+  it("leaves an open secret value before a non-key marker at the base-equivalent positions", () => {
+    // A secret value that is still open when a -----BEGIN marker is seen may
+    // still grow over a real key marker, so the assignment is left alone in
+    // that case. When the marker cannot open a key block, the text is then
+    // released with the token shapes alone: the value can stay visible at the
+    // same split positions as the base (the whole-text path redacts the full
+    // value in these shapes). No real key body is involved in these cases.
+    const noKeyBody: Array<{ text: string; valueLeakSplits: number[]; onePieceLeaksValue: boolean }> = [
+      { text: "password=v1-----BEGINxyz", valueLeakSplits: [1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23], onePieceLeaksValue: true },
+      { text: "password=v1-----BEGINxyz more\n", valueLeakSplits: [23, 24], onePieceLeaksValue: false },
+      { text: 'password="v1-----BEGIN not a key\n', valueLeakSplits: [24, 25, 26, 27, 28, 29, 30, 31, 32], onePieceLeaksValue: false },
+    ];
+    for (const { text, valueLeakSplits, onePieceLeaksValue } of noKeyBody) {
+      const leaked: number[] = [];
+      for (let split = 1; split < text.length; split += 1) {
+        if (streamedPreview(text, [split]).includes("v1")) {
+          leaked.push(split);
+        }
+      }
+      expect(leaked).toEqual(valueLeakSplits);
+      expect(streamedPreview(text, []).includes("v1")).toBe(onePieceLeaksValue);
+    }
+
+    const doubled = `password=v1-----BEGIN-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`;
+    const leakSplits: number[] = [];
+    for (let split = 1; split < doubled.length; split += 1) {
+      if (streamedPreview(doubled, [split]).includes("MIIEow")) {
+        leakSplits.push(split);
+      }
+    }
+    // The whole-text path also contains the key body for this full input; the
+    // stream must not leak it at any other split, and not in one piece.
+    expect(leakSplits).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(streamedPreview(doubled, [])).not.toContain("MIIEow");
   });
 });
