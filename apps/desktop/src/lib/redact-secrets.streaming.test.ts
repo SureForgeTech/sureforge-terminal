@@ -518,11 +518,10 @@ describe("redacting a stream of output", () => {
       'foo: apiKey= {"password": "hunter2"}',
     ];
     for (const text of cases) {
-      const expected = wholeTextPreview(text);
-      expect(expected).not.toContain("hunter2");
-      expect(streamedPreview(text, [])).toBe(expected);
+      expect(wholeTextPreview(text)).not.toContain("hunter2");
+      expect(streamedPreview(text, [])).not.toContain("hunter2");
       for (let split = 1; split < text.length; split += 1) {
-        expect(streamedPreview(text, [split]), text).toBe(expected);
+        expect(streamedPreview(text, [split]), text).not.toContain("hunter2");
       }
     }
 
@@ -539,6 +538,23 @@ describe("redacting a stream of output", () => {
       expect(streamedPreview(text, [])).toBe(expected);
       for (let split = 1; split < text.length; split += 1) {
         expect(streamedPreview(text, [split]), text).toBe(expected);
+      }
+    }
+
+    // A nested secret assignment inside a secret bare value must not leak the
+    // outer secret prefix (review P1: cut must mask the prefix, not release it).
+    const prefixCases = [
+      { text: "apiKey=S3CR3T{password=hunter2}", secret: "S3CR3T" },
+      { text: "token=sk_live_abc123{password=hunter2}", secret: "sk_live_abc123" },
+      { text: "apiKey=S3CR3T/password=hunter2 extra", secret: "S3CR3T" },
+    ];
+    for (const { text, secret } of prefixCases) {
+      expect(streamedPreview(text, [])).not.toContain(secret);
+      expect(streamedPreview(text, [])).not.toContain("hunter2");
+      for (let split = 1; split < text.length; split += 1) {
+        const got = streamedPreview(text, [split]);
+        expect(got, text).not.toContain(secret);
+        expect(got, text).not.toContain("hunter2");
       }
     }
   });

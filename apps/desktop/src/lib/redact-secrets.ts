@@ -997,11 +997,12 @@ export class OutputRedactor {
 
     // A secret bare value can swallow a later secret assignment name, so the
     // inner credential is never seen. Cut before the nested assignment and let
-    // normal mode redact it (matching the whole-text path).
+    // normal mode redact it. The prefix is masked (not released as tokens)
+    // because it is still part of the outer secret value.
     if (secret && !quoted) {
       const nested = this.firstSecretAssignment(text.slice(0, end));
       if (nested !== undefined && nested > 0) {
-        this.releaseTokens(text.slice(0, nested));
+        this.release(maskedValue(text.slice(0, nested)));
         this.pending = text.slice(nested);
         this.mode = "normal";
         this.valueMasked = false;
