@@ -506,4 +506,56 @@ describe("redacting a stream of output", () => {
     expect(leakSplits).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     expect(streamedPreview(doubled, [])).not.toContain("MIIEow");
   });
+
+  it("does not let a secret bare value swallow a nested secret assignment", () => {
+    // A secret bare value can consume the next secret assignment's name and
+    // separator, hiding the inner credential. The value must be cut before
+    // the nested assignment so normal mode can redact it.
+    const cases = [
+      'foo: -apiKey= {"password": "hunter2"}',
+      'foo: bar-apiKey= {"password": "hunter2"}',
+      'foo: x-apiKey= {"password": "hunter2"}',
+      'foo: apiKey= {"password": "hunter2"}',
+    ];
+    for (const text of cases) {
+      expect(wholeTextPreview(text)).not.toContain("hunter2");
+      expect(streamedPreview(text, [])).not.toContain("hunter2");
+      for (let split = 1; split < text.length; split += 1) {
+        expect(streamedPreview(text, [split]), text).not.toContain("hunter2");
+      }
+    }
+
+    // The outer secret value itself may contain a secret-name-shaped token;
+    // that is the value, not a nested assignment, and must not leak.
+    const valueLike = [
+      "apiKey=.password= def",
+      'apiKey=foo"password"= def',
+      "token=password=x",
+      "apiKey=foo password=bar",
+    ];
+    for (const text of valueLike) {
+      const expected = wholeTextPreview(text);
+      expect(streamedPreview(text, [])).toBe(expected);
+      for (let split = 1; split < text.length; split += 1) {
+        expect(streamedPreview(text, [split]), text).toBe(expected);
+      }
+    }
+
+    // A nested secret assignment inside a secret bare value must not leak the
+    // outer secret prefix (review P1: cut must mask the prefix, not release it).
+    const prefixCases = [
+      { text: "apiKey=S3CR3T{password=hunter2}", secret: "S3CR3T" },
+      { text: "token=sk_live_abc123{password=hunter2}", secret: "sk_live_abc123" },
+      { text: "apiKey=S3CR3T/password=hunter2 extra", secret: "S3CR3T" },
+    ];
+    for (const { text, secret } of prefixCases) {
+      expect(streamedPreview(text, [])).not.toContain(secret);
+      expect(streamedPreview(text, [])).not.toContain("hunter2");
+      for (let split = 1; split < text.length; split += 1) {
+        const got = streamedPreview(text, [split]);
+        expect(got, text).not.toContain(secret);
+        expect(got, text).not.toContain("hunter2");
+      }
+    }
+  });
 });
