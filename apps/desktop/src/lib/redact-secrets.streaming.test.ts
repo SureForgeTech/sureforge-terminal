@@ -516,6 +516,8 @@ describe("redacting a stream of output", () => {
       'foo: bar-apiKey= {"password": "hunter2"}',
       'foo: x-apiKey= {"password": "hunter2"}',
       'foo: apiKey= {"password": "hunter2"}',
+      'foo: apiKey=password=hunter2',
+      'foo: -apiKey=password=hunter2',
     ];
     for (const text of cases) {
       expect(wholeTextPreview(text)).not.toContain("hunter2");
