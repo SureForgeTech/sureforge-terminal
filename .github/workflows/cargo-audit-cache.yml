@@ -10,9 +10,6 @@ on:
   schedule:
     - cron: '19 7 * * 2'
 
-concurrency:
-  group: cargo-audit-cache-${{ github.ref }}
-
 permissions:
   contents: read
 
@@ -20,10 +17,12 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  warm-cargo-audit-cache:
+  check-default-branch:
     if: github.event_name == 'schedule' || (!github.event.deleted && github.ref_name == github.event.repository.default_branch)
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matches: ${{ steps.default-branch.outputs.matches }}
     steps:
       - name: Confirm the exact default branch
         id: default-branch
@@ -37,14 +36,22 @@ jobs:
             echo 'matches=true' >> "$GITHUB_OUTPUT"
           fi
 
+  warm-cargo-audit-cache:
+    needs: check-default-branch
+    if: needs.check-default-branch.outputs.matches == 'true'
+    # Only an exact default-branch match can join this group. GitHub folds
+    # case in group names, so a lookalike ref must be rejected first.
+    concurrency:
+      group: cargo-audit-cache-${{ github.ref }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
       - name: Checkout
-        if: steps.default-branch.outputs.matches == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Read the cargo-audit version
-        if: steps.default-branch.outputs.matches == 'true'
         shell: bash
         run: |
           version_file=.github/cargo-audit-version
@@ -57,7 +64,6 @@ jobs:
           printf 'CARGO_AUDIT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
 
       - name: Restore the cargo-audit binary
-        if: steps.default-branch.outputs.matches == 'true'
         id: cargo-audit-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -68,14 +74,14 @@ jobs:
           key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
 
       - name: Install cargo-audit
-        if: steps.default-branch.outputs.matches == 'true' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           rustup toolchain install stable --profile minimal
           cargo +stable install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
 
       - name: Save the cargo-audit binary
-        if: steps.default-branch.outputs.matches == 'true' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
