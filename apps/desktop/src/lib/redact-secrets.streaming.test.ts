@@ -551,6 +551,8 @@ describe("redacting a stream of output", () => {
       { text: "apiKey=S3CR3T/password=hunter2 extra", secret: "S3CR3T" },
     ];
     for (const { text, secret } of prefixCases) {
+      expect(wholeTextPreview(text)).not.toContain(secret);
+      expect(wholeTextPreview(text)).not.toContain("hunter2");
       expect(streamedPreview(text, [])).not.toContain(secret);
       expect(streamedPreview(text, [])).not.toContain("hunter2");
       for (let split = 1; split < text.length; split += 1) {
