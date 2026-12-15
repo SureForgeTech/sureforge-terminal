@@ -1,1 +1,1 @@
-- [SECURITY] do not let a secret bare value swallow a nested secret assignment in a streamed output preview (#669)
+- [SECURITY] do not let a secret bare value swallow a nested secret assignment in a streamed output preview (#670)
