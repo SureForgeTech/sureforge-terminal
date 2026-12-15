@@ -169,11 +169,8 @@ jobs:
           cargo --version
           rustc --version
 
-      # Swatinem/rust-cache prunes stale artifacts before save; a naive cache of
-      # ~/.cargo plus target/ grows until the repo's 10 GB cache budget evicts
-      # it. Keep only dependency download state and the installed cargo-audit
-      # binary, which are bounded by the lockfile and tool version instead of by
-      # every historical build artifact.
+      # Cache dependency downloads by lockfile. Build artifacts can fill the
+      # repo's cache budget, and the cargo-audit binary has its own versioned cache.
       - name: Cache cargo registry
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -195,7 +192,7 @@ jobs:
           fi
           printf 'CARGO_AUDIT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
 
-      # Restore the binary populated by the separate cache workflow on main.
+      # Restore the binary warmed by the separate workflow on the default branch.
       - name: Restore the cargo-audit binary
         id: cargo-audit-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -284,11 +281,10 @@ jobs:
       # schema conformance, not breadth, so it stays green either way.
       #
       # touch build.rs first, deliberately. tauri_build::build() only re-runs when
-      # cargo decides the build script is stale, and Swatinem/rust-cache above
-      # restores a warm target dir — so `npm run validate:rust` can complete without
-      # regenerating anything, leaving this gate comparing the committed files
-      # against themselves and passing vacuously. Verified locally: deleting gen/
-      # and re-running native-check did NOT recreate it; touching build.rs did.
+      # cargo decides the build script is stale. A preceding build in the same
+      # job can leave up-to-date artifacts, so without the touch this gate could
+      # compare the committed files against themselves. Deleting gen/ and
+      # re-running native-check did not recreate it in a local test; touching build.rs did.
       # The regeneration is byte-deterministic (confirmed across repeated runs;
       # no absolute paths, LF endings), so forcing it cannot cause false positives.
       #
