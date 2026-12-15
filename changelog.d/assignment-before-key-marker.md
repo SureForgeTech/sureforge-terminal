@@ -1,0 +1,1 @@
+- [SECURITY] in a streamed output preview, mask a credential assignment before a private-key marker and avoid swallowing a later real key block after a non-key marker (#666)

@@ -289,7 +289,22 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     SEMGREP_MANIFEST_MIN_FILES=850
     SEMGREP_CONFIGS=()
     semgrep_manifest_rules=0
-    if [[ -n "$(grep -v '^#' "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | cut -f1 | sort | uniq -d)" ]]; then
+    # The read loop below skips a row whose id is empty or starts with '#', and
+    # it reads the id the way bash's `read` does: leading delimiters are dropped
+    # and the run after the id collapses. Computing duplicates from the raw
+    # first field let a leading tab hide a repeated id — two rows that both
+    # start with a tab share an empty first field, which `$( … )` strips — so
+    # the duplicates are computed from the ids the loop actually uses.
+    semgrep_duplicate_ids="$(
+      # `|| [[ -n … ]]` so a last line with no trailing newline is read too:
+      # bash's `read` returns non-zero at end of file even though it has set the
+      # variables, and without the guard that row is never checked at all.
+      while IFS=$'\t' read -r semgrep_rule_id _ || [[ -n "$semgrep_rule_id" ]]; do
+        [[ -z "$semgrep_rule_id" || "$semgrep_rule_id" == \#* ]] && continue
+        printf '%s\n' "$semgrep_rule_id"
+      done < "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | LC_ALL=C sort | uniq -d
+    )"
+    if [[ -n "$semgrep_duplicate_ids" ]]; then
       printf 'FAIL: .semgrep/rules.tsv has duplicate rule ids\n' >"$SEMGREP_STATUS_FILE"
       echo "[validate] .semgrep/rules.tsv contains duplicate rule ids; re-run scripts/semgrep-refresh-rules.sh." >&2
       exit 1
@@ -302,7 +317,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     # fail on the Linux runner.
     semgrep_index_file="${VALIDATION_ARTIFACT_DIR}/semgrep-rules-index.txt"
     git -C "${semgrep_rules_dir}" ls-files >"$semgrep_index_file"
-    while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file; do
+    # Same guard as the duplicate check above: a last line with no trailing
+    # newline must still be validated and scanned, not silently dropped.
+    while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file || [[ -n "$semgrep_rule_id" ]]; do
       [[ -z "$semgrep_rule_id" || "$semgrep_rule_id" == \#* ]] && continue
       if [[ ! "$semgrep_rule_id" =~ ^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$ || ! "$semgrep_rule_file" =~ ^[A-Za-z0-9_/-]+\.ya?ml$ ]]; then
         printf 'FAIL: .semgrep/rules.tsv row is malformed: %s\t%s\n' "$semgrep_rule_id" "$semgrep_rule_file" >"$SEMGREP_STATUS_FILE"

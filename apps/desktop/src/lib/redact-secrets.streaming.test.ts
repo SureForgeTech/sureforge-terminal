@@ -38,7 +38,40 @@ const FIXTURES: string[] = [
   '{"url": "http://example.com/x"}\n',
   "no secrets here\n",
   "clientSecret=opaque-value\n",
+  // A credential whose name run is longer than the 64-character bound the
+  // engine uses. The whole-text pattern matches the last 64 characters of
+  // the run, so the streaming path has to see the same name or the two
+  // disagree and the value is released unredacted.
+  `${"y".repeat(60)}-password=synthetic-value\n`,
+  // The same, with the window opening on a character a name cannot start
+  // with, so the name begins at the first name-start character inside it.
+  `abcdefgh-${"x".repeat(55)}password=synthetic-value\n`,
+  // A run of exactly the bound, and one character more.
+  `${"y".repeat(56)}password=synthetic-value\n`,
+  `${"y".repeat(57)}password=synthetic-value\n`,
+  // A run whose first character is one a name cannot start with: the name
+  // begins after it.
+  "--password=synthetic-value\n",
+  // A quoted name of exactly the bound, and a longer one — which is not a
+  // name at all, because the pattern needs both quotes around the whole of
+  // it.
+  `"${"y".repeat(56)}password"=synthetic-value\n`,
+  `"${"y".repeat(57)}-password"=synthetic-value\n`,
+  // Quotes that do not match are not a name to either path.
+  `'password"=synthetic-value\n`,
+  // A token inside a run that is cut: the token must not be cut with it.
+  `${"y".repeat(70)}-ghp_abcdefghijklmnopqrstuvwxyz012345\n`,
   "-----BEGIN not a key\nordinary output\n",
+  // An assignment in front of a key marker: the text before the marker is
+  // ordinary text, and its assignment is redacted before the marker is
+  // handled — the marker must not release it with the token shapes alone.
+  `password=synthetic-value\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`,
+  `token=abc\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`,
+  "password=synthetic-value\n-----BEGIN not a key\nordinary output\n",
+  // The same, with the marker still incomplete when the output ends.
+  "password=secret\n-----BEGIN PRIV",
+  // A quoted value that closes exactly where the marker begins.
+  `password="secret"-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`,
   "key=release\n",
   'secret=""\n',
   "a=b c=d\n",
@@ -57,6 +90,17 @@ const FIXTURES: string[] = [
 /** The preview of the whole output, the way the whole-text redaction gives it. */
 function wholeTextPreview(text: string): string {
   return redactSecrets(stripTerminalCodes(text)).slice(-REDACTED_PREVIEW_LIMIT).trim();
+}
+
+/** The preview of a stream of output, split at the given places. */
+function streamedPreview(text: string, splits: number[]): string {
+  const redactor = new OutputRedactor();
+  let previous = 0;
+  for (const split of [...splits, text.length]) {
+    redactor.append(text.slice(previous, split));
+    previous = split;
+  }
+  return redactor.append("");
 }
 
 describe("redacting a stream of output", () => {
@@ -425,5 +469,97 @@ describe("redacting a stream of output", () => {
     redactor.append("ordinary output\n");
 
     expect(redactor.append("")).toContain("ordinary output");
+  });
+
+  it("leaves an open secret value before a non-key marker at the base-equivalent positions", () => {
+    // A secret value that is still open when a -----BEGIN marker is seen may
+    // still grow over a real key marker, so the assignment is left alone in
+    // that case. When the marker cannot open a key block, the text is then
+    // released with the token shapes alone: the value can stay visible at the
+    // same split positions as the base (the whole-text path redacts the full
+    // value in these shapes). No real key body is involved in these cases.
+    const noKeyBody: Array<{ text: string; valueLeakSplits: number[]; onePieceLeaksValue: boolean }> = [
+      { text: "password=v1-----BEGINxyz", valueLeakSplits: [1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23], onePieceLeaksValue: true },
+      { text: "password=v1-----BEGINxyz more\n", valueLeakSplits: [23, 24], onePieceLeaksValue: false },
+      { text: 'password="v1-----BEGIN not a key\n', valueLeakSplits: [24, 25, 26, 27, 28, 29, 30, 31, 32], onePieceLeaksValue: false },
+    ];
+    for (const { text, valueLeakSplits, onePieceLeaksValue } of noKeyBody) {
+      const leaked: number[] = [];
+      for (let split = 1; split < text.length; split += 1) {
+        if (streamedPreview(text, [split]).includes("v1")) {
+          leaked.push(split);
+        }
+      }
+      expect(leaked).toEqual(valueLeakSplits);
+      expect(streamedPreview(text, []).includes("v1")).toBe(onePieceLeaksValue);
+    }
+
+    const doubled = `password=v1-----BEGIN-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n`;
+    const leakSplits: number[] = [];
+    for (let split = 1; split < doubled.length; split += 1) {
+      if (streamedPreview(doubled, [split]).includes("MIIEow")) {
+        leakSplits.push(split);
+      }
+    }
+    // The whole-text path also contains the key body for this full input; the
+    // stream must not leak it at any other split, and not in one piece.
+    expect(leakSplits).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(streamedPreview(doubled, [])).not.toContain("MIIEow");
+  });
+
+  it("does not let a secret bare value swallow a nested secret assignment", () => {
+    // A secret bare value can consume the next secret assignment's name and
+    // separator, hiding the inner credential. The value must be cut before
+    // the nested assignment so normal mode can redact it.
+    const cases = [
+      'foo: -apiKey= {"password": "hunter2"}',
+      'foo: bar-apiKey= {"password": "hunter2"}',
+      'foo: x-apiKey= {"password": "hunter2"}',
+      'foo: apiKey= {"password": "hunter2"}',
+      'foo: apiKey=password=hunter2',
+      'foo: -apiKey=password=hunter2',
+    ];
+    for (const text of cases) {
+      expect(wholeTextPreview(text)).not.toContain("hunter2");
+      expect(streamedPreview(text, [])).not.toContain("hunter2");
+      for (let split = 1; split < text.length; split += 1) {
+        expect(streamedPreview(text, [split]), text).not.toContain("hunter2");
+      }
+    }
+
+    // The outer secret value itself may contain a secret-name-shaped token;
+    // that is the value, not a nested assignment, and must not leak.
+    const valueLike = [
+      "apiKey=.password= def",
+      'apiKey=foo"password"= def',
+      "token=password=x",
+      "apiKey=foo password=bar",
+    ];
+    for (const text of valueLike) {
+      const expected = wholeTextPreview(text);
+      expect(streamedPreview(text, [])).toBe(expected);
+      for (let split = 1; split < text.length; split += 1) {
+        expect(streamedPreview(text, [split]), text).toBe(expected);
+      }
+    }
+
+    // A nested secret assignment inside a secret bare value must not leak the
+    // outer secret prefix (review P1: cut must mask the prefix, not release it).
+    const prefixCases = [
+      { text: "apiKey=S3CR3T{password=hunter2}", secret: "S3CR3T" },
+      { text: "token=sk_live_abc123{password=hunter2}", secret: "sk_live_abc123" },
+      { text: "apiKey=S3CR3T/password=hunter2 extra", secret: "S3CR3T" },
+    ];
+    for (const { text, secret } of prefixCases) {
+      expect(wholeTextPreview(text)).not.toContain(secret);
+      expect(wholeTextPreview(text)).not.toContain("hunter2");
+      expect(streamedPreview(text, [])).not.toContain(secret);
+      expect(streamedPreview(text, [])).not.toContain("hunter2");
+      for (let split = 1; split < text.length; split += 1) {
+        const got = streamedPreview(text, [split]);
+        expect(got, text).not.toContain(secret);
+        expect(got, text).not.toContain("hunter2");
+      }
+    }
   });
 });

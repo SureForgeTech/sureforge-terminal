@@ -4,8 +4,11 @@
 # months) with nothing routinely moving dependencies forward between them.
 #
 # Updates are grouped deliberately. Every Dependabot PR still has to clear the
-# required validate, rust-validate and CodeQL checks and get a human review;
-# ungrouped weekly updates would turn that into steady toil, while one grouped PR
+# five required checks — validate, rust-validate, CodeQL, native-ssh-fixtures and
+# sign-off — and get an independent review of its exact head; the ruleset itself
+# requires no approving review, so that review is the repository's own rule (read
+# the live set with `gh api repos/SureForgeTech/sureforge-terminal/rules/branches/main`).
+# Ungrouped weekly updates would turn that into steady toil, while one grouped PR
 # per ecosystem keeps it to a few. (#394: the chore:trivial label these PRs used
 # to carry was only a waiver for the retired ORC run-presence check, so it is no
 # longer applied.)

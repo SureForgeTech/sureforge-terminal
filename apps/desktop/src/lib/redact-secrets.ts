@@ -147,6 +147,34 @@ export function isSecretName(name: string): boolean {
 }
 
 /**
+ * The start of the first secret assignment inside a secret bare value, or -1.
+ *
+ * Mirrors the streaming redactor: a secret bare value can swallow a later
+ * secret assignment name and separator, hiding the inner credential.
+ */
+function firstSecretAssignmentInValue(text: string): number {
+  for (let index = 1; index < text.length; index += 1) {
+    const character = text[index];
+    if (character !== "=" && character !== ":") {
+      continue;
+    }
+    const nameStart = nameBefore(text, index);
+    if (nameStart <= 0) {
+      continue;
+    }
+    const name = text.slice(nameStart, index);
+    if (!isSecretName(name)) {
+      continue;
+    }
+    const cut = (nameStart > 0 && (text[nameStart - 1] === '"' || text[nameStart - 1] === "'")) ? nameStart - 1 : nameStart;
+    if (cut <= 0) continue;
+    if (NAME_CHARACTER.test(text[cut - 1] ?? "")) continue;
+    return cut;
+  }
+  return -1;
+}
+
+/**
  * Mask the secrets in a piece of text.
  *
  * A masked value is replaced with a fixed placeholder, so the shape of the
@@ -158,37 +186,54 @@ export function redactSecrets(text: string): string {
     return text;
   }
 
-  let redacted = text.replace(
-    ASSIGNMENT_PATTERN,
-    (
-      match: string,
-      quote: string,
-      name: string,
-      separator: string,
-      value: string
-    ) => {
-      if (!isSecretName(name)) {
-        return match;
-      }
-
-      const inner = value.startsWith('"')
-        ? value.slice(1, -1)
-        : value.startsWith("'")
-          ? value.slice(1, -1)
-          : value;
-      // An empty value is not a secret, and neither is one that is already
-      // the placeholder.
-      if (!inner || inner === REDACTION_PLACEHOLDER) {
-        return match;
-      }
-
-      const valueQuote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : "";
-      return `${quote}${name}${quote}${separator}${valueQuote}${REDACTION_PLACEHOLDER}${valueQuote}`;
+  const pattern = new RegExp(ASSIGNMENT_PATTERN.source, ASSIGNMENT_PATTERN.flags);
+  let redacted = "";
+  let lastIndex = 0;
+  for (let m = pattern.exec(text); m !== null; m = pattern.exec(text)) {
+    const [match, quote, name, separator, value] = m;
+    if (!isSecretName(name)) {
+      // Do not consume the value: a nested secret assignment may be inside it.
+      const prefix = match.slice(0, match.length - value.length);
+      redacted += text.slice(lastIndex, m.index) + prefix;
+      lastIndex = m.index + prefix.length;
+      pattern.lastIndex = lastIndex;
+      continue;
     }
-  );
 
-  for (const pattern of TOKEN_PATTERNS) {
-    redacted = redacted.replace(pattern, REDACTION_PLACEHOLDER);
+    const inner = value.startsWith('"')
+      ? value.slice(1, -1)
+      : value.startsWith("'")
+        ? value.slice(1, -1)
+        : value;
+    // An empty value is not a secret, and neither is one that is already
+    // the placeholder.
+    if (!inner || inner === REDACTION_PLACEHOLDER) {
+      redacted += text.slice(lastIndex, m.index) + match;
+      lastIndex = m.index + match.length;
+      continue;
+    }
+
+    const valueQuote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : "";
+    const isQuoted = valueQuote !== "";
+    if (!isQuoted) {
+      const nested = firstSecretAssignmentInValue(value);
+      if (nested > 0) {
+        const prefix = match.slice(0, match.length - value.length) + maskedValue(value.slice(0, nested));
+        redacted += text.slice(lastIndex, m.index) + prefix;
+        lastIndex = m.index + match.length - value.length + nested;
+        pattern.lastIndex = lastIndex;
+        continue;
+      }
+    }
+
+    const replacement = `${quote}${name}${quote}${separator}${valueQuote}${REDACTION_PLACEHOLDER}${valueQuote}`;
+    redacted += text.slice(lastIndex, m.index) + replacement;
+    lastIndex = m.index + match.length;
+  }
+  redacted += text.slice(lastIndex);
+
+  for (const tokenPattern of TOKEN_PATTERNS) {
+    redacted = redacted.replace(tokenPattern, REDACTION_PLACEHOLDER);
   }
 
   return redacted;
@@ -249,8 +294,10 @@ export const REDACTED_PREVIEW_LIMIT = 600;
 // "-----BEGIN" that is not a key block is not treated as one.
 const PRIVATE_KEY_END = "-----END [A-Z ]*PRIVATE KEY-----";
 
-// The longest a credential name can be. A name longer than this is not a
-// credential name, so it is never held back waiting for one.
+// The longest a credential name can be. A run of name characters longer
+// than this is not a name — but the whole-text pattern matches the last this
+// many characters of such a run, so the redactor holds that much of a longer
+// run back.
 const MAX_CREDENTIAL_NAME_LENGTH = 64;
 
 // How much text the redactor holds back before it gives up on precision
@@ -261,6 +308,13 @@ const MAX_HELD_TEXT = 64 * 1024;
 
 // The characters a name, a token or a key marker is made of.
 const NAME_CHARACTER = /[A-Za-z0-9_.-]/;
+
+// The characters a name can start with, and the word characters a token
+// shape needs a boundary in front of.
+const NAME_START_CHARACTER = /[A-Za-z0-9_]/;
+
+// The quotes that can open and close a name.
+const QUOTE_CHARACTER = /["']/;
 
 // The prefixes a run can start with and still be a token, and the least a
 // token can be after its prefix: the shortest run the whole-text
@@ -309,14 +363,22 @@ export function stripTerminalCodes(text: string): string {
  * The name in front of a separator, and where it starts.
  *
  * A name is a run of name characters that starts with a letter, a digit or
- * an underscore, and it is at most 64 characters long — a longer run is not
- * a credential name.
+ * an underscore, and it is at most 64 characters long.
+ *
+ * ASSIGNMENT_PATTERN is not anchored, so on a run that is longer than the
+ * bound it matches the LAST 64 characters of it: the name starts at the
+ * first name-start character at or after the start of that window, and a
+ * window without one is not a name at all. A quoted name is different — the
+ * pattern needs a quote in front of the name and the same quote behind it,
+ * so the name is the whole run between the two quotes and a longer run is
+ * not a name.
  */
 function nameBefore(text: string, separator: number): number {
   // A quoted name: the quote closes it, so the name is the run before it.
   let end = separator;
   const closing = text[end - 1];
-  if (closing === '"' || closing === "'") {
+  const quoted = closing === '"' || closing === "'";
+  if (quoted) {
     end -= 1;
   }
 
@@ -324,13 +386,49 @@ function nameBefore(text: string, separator: number): number {
   while (start > 0 && NAME_CHARACTER.test(text[start - 1])) {
     start -= 1;
   }
-  if (start === end || end - start > MAX_CREDENTIAL_NAME_LENGTH) {
+  if (start === end) {
     return -1;
   }
-  if (!/[A-Za-z0-9_]/.test(text[start])) {
-    return -1;
+
+  if (quoted) {
+    // The name is the run between the quotes: it has to be whole, within
+    // the bound, and opened by the quote that closes it.
+    if (end - start > MAX_CREDENTIAL_NAME_LENGTH || text[start - 1] !== closing) {
+      return -1;
+    }
+    return NAME_START_CHARACTER.test(text[start]) ? start : -1;
   }
-  return start;
+
+  // The window the pattern can match, and the first name-start character
+  // in it.
+  start = Math.max(start, end - MAX_CREDENTIAL_NAME_LENGTH);
+  while (start < end && !NAME_START_CHARACTER.test(text[start])) {
+    start += 1;
+  }
+  return start === end ? -1 : start;
+}
+
+/**
+ * Where a value that starts at the beginning of this text ends, or -1 while
+ * the value is still open.
+ *
+ * The rules `lexValue` uses: a quoted value ends at its closing quote, and a
+ * quote that is never closed — or one with a newline in front of it — falls
+ * back to the bare value, which ends at the first whitespace or delimiter.
+ */
+function valueEnd(text: string): number {
+  const quote = text[0] === '"' || text[0] === "'" ? text[0] : "";
+  if (quote) {
+    const closing = text.indexOf(quote, 1);
+    if (closing >= 0 && !text.slice(0, closing).includes("\n")) {
+      return closing + 1;
+    }
+    if (closing < 0 && !text.includes("\n")) {
+      return -1;
+    }
+  }
+  const bare = /[\s,;}]/.exec(text);
+  return bare ? bare.index : -1;
 }
 
 /**
@@ -391,14 +489,20 @@ function privateKeyHeaderState(text: string): "complete" | "partial" | "none" {
 }
 
 /**
- * Whether a run of name characters could be a token.
+ * Whether a token could start at this place in a run of name characters.
  *
- * A token is a run that starts with a recognisable prefix. It is not held
- * to the length of a credential name: a token is longer than a name, and a
- * token that is released too early leaves its tail in the preview.
+ * A token starts at a word boundary — the character in front of it is not a
+ * word character — and begins with one of the recognisable prefixes. It is
+ * not held to the length of a credential name: a token is longer than a
+ * name, and a token that is released too early leaves its tail in the
+ * preview. The start of the run counts as a boundary, because the text in
+ * front of a run that is held has already been released.
  */
-function isTokenRun(run: string): boolean {
-  return TOKEN_PREFIXES.some((prefix) => run.startsWith(prefix));
+function couldStartToken(run: string, index: number): boolean {
+  if (index > 0 && NAME_START_CHARACTER.test(run[index - 1])) {
+    return false;
+  }
+  return TOKEN_PREFIXES.some((prefix) => run.startsWith(prefix, index));
 }
 
 /**
@@ -665,6 +769,127 @@ export class OutputRedactor {
     }
   }
 
+  /**
+   * The first assignment in the text in front of a key marker, when taking
+   * it cannot break a key block.
+   *
+   * When the marker can open a key block, an assignment whose value runs into
+   * the marker is left alone: its value would swallow the marker, and the key
+   * block the marker opens has to be dropped whole. When the marker cannot be
+   * a key block there is nothing to protect, and the assignment is taken
+   * whatever its value does — which is what the whole-text redaction does.
+   */
+  private assignmentBefore(
+    marker: number,
+    keyBlockPossible: boolean
+  ): { nameStart: number; separator: number } | undefined {
+    const assignment = findAssignment(this.pending.slice(0, marker));
+    if (!assignment) {
+      return undefined;
+    }
+    if (!keyBlockPossible) {
+      return this.swallowsKeyMarker(assignment) ? undefined : assignment;
+    }
+    // A bare value ends at the first whitespace or delimiter and a quoted
+    // value at its closing quote: either in front of the marker is what makes
+    // the value end before it. The whitespace that belongs to the separator
+    // itself does not end a value.
+    const value = this.pending.slice(assignment.separator + 1, marker).replace(/^\s*/, "");
+    if (/[\s,;}]/.test(value)) {
+      return assignment;
+    }
+    const opening = value[0];
+    return (opening === '"' || opening === "'") && value.indexOf(opening, 1) > 0
+      ? assignment
+      : undefined;
+  }
+
+  /**
+   * Whether taking this assignment would drop a key marker that can open a
+   * key block.
+   *
+   * A secret assignment's value is masked and dropped, so a marker inside it
+   * is never read and the key block it opens would reach the preview. An
+   * ordinary value is scanned as text, so its marker is still found.
+   */
+  private swallowsKeyMarker(assignment: { nameStart: number; separator: number }): boolean {
+    const name = this.pending.slice(assignment.nameStart, assignment.separator);
+    if (!this.redactEnabled || !isSecretName(name)) {
+      return false;
+    }
+    // The value starts after the separator's own whitespace.
+    const after = this.pending.slice(assignment.separator + 1);
+    const start = assignment.separator + 1 + (/^\s*/.exec(after)?.[0].length ?? 0);
+    const end = valueEnd(this.pending.slice(start));
+    if (end < 0) {
+      // The value is still open: it may still grow over a marker.
+      return true;
+    }
+    for (let from = start; from < start + end; from += 1) {
+      const marker = this.pending.indexOf("-----BEGIN", from);
+      if (marker < 0 || marker >= start + end) {
+        return false;
+      }
+      if (privateKeyHeaderState(this.pending.slice(marker)) !== "none") {
+        return true;
+      }
+      from = marker;
+    }
+    return false;
+  }
+
+  /**
+   * The start of the first secret assignment inside a value, or undefined.
+   *
+   * A secret bare value can consume a later secret assignment's name and
+   * separator, which hides the inner credential. The value is cut before the
+   * nested assignment so normal mode can redact it.
+   */
+  private firstSecretAssignment(text: string): number | undefined {
+    for (let index = 1; index < text.length; index += 1) {
+      const character = text[index];
+      if (character !== "=" && character !== ":") {
+        continue;
+      }
+      const nameStart = nameBefore(text, index);
+      if (nameStart <= 0) {
+        continue;
+      }
+      const name = text.slice(nameStart, index);
+      if (!this.redactEnabled || !isSecretName(name)) {
+        continue;
+      }
+      const cut = (nameStart > 0 && (text[nameStart - 1] === '"' || text[nameStart - 1] === "'")) ? nameStart - 1 : nameStart;
+      if (cut <= 0) continue;
+      // Only cut when the nested assignment is not glued to a name/value
+      // character, otherwise the outer secret's own value may be exposed.
+      if (NAME_CHARACTER.test(text[cut - 1] ?? "")) continue;
+      return cut;
+    }
+    return undefined;
+  }
+
+  /** An assignment was found: the text up to its separator is released. */
+  private takeAssignment(assignment: { nameStart: number; separator: number }): boolean {
+    const name = this.pending.slice(assignment.nameStart, assignment.separator);
+    // With the redaction off, nothing is masked and nothing is dropped.
+    const secret = this.redactEnabled && isSecretName(name);
+
+    // The text before the assignment, the name and the separator, released
+    // as one thing: the name can begin inside a run of name characters, and
+    // a token that runs into it has to be masked as a whole.
+    this.releaseTokens(this.pending.slice(0, assignment.separator + 1));
+    this.pending = this.pending.slice(assignment.separator + 1);
+    // A secret assignment's value is masked and dropped. An ordinary
+    // value is ordinary text: it is read the way the whole-text redaction
+    // reads the text after an assignment, so a credential inside it is
+    // masked too — and the cost of a piece of output stays the same.
+    if (secret) {
+      this.mode = "awaiting-value";
+    }
+    return true;
+  }
+
   /** The text between the constructs: it is released, masked as tokens. */
   private lexNormal(): boolean {
     // A private key block comes first: its marker is not a name, and its
@@ -673,6 +898,14 @@ export class OutputRedactor {
     const keyStart = this.redactEnabled ? this.pending.indexOf("-----BEGIN") : -1;
     if (keyStart >= 0) {
       const header = privateKeyHeaderState(this.pending.slice(keyStart));
+      // The text in front of the marker is ordinary text, and an assignment
+      // in it is redacted before the marker is handled — otherwise the
+      // marker would release it with the token shapes alone and its value
+      // would reach the preview.
+      const before = this.assignmentBefore(keyStart, header !== "none");
+      if (before) {
+        return this.takeAssignment(before);
+      }
       if (header === "partial") {
         // The header is not complete yet: it may still be one.
         return false;
@@ -694,46 +927,36 @@ export class OutputRedactor {
     const assignment = findAssignment(this.pending);
 
     if (assignment) {
-      const quoted =
-        this.pending[assignment.nameStart - 1] === '"' ||
-        this.pending[assignment.nameStart - 1] === "'";
-      const name = this.pending.slice(assignment.nameStart, assignment.separator);
-      // With the redaction off, nothing is masked and nothing is dropped.
-      const secret = this.redactEnabled && isSecretName(name);
-      const start = assignment.nameStart - (quoted ? 1 : 0);
-
-      // The text before the assignment, then the name and the separator.
-      this.releaseTokens(this.pending.slice(0, start));
-      this.releaseTokens(this.pending.slice(start, assignment.separator + 1));
-      this.pending = this.pending.slice(assignment.separator + 1);
-      // A secret assignment's value is masked and dropped. An ordinary
-      // value is ordinary text: it is read the way the whole-text redaction
-      // reads the text after an assignment, so a credential inside it is
-      // masked too — and the cost of a piece of output stays the same.
-      if (secret) {
-        this.mode = "awaiting-value";
-      }
-      return true;
+      return this.takeAssignment(assignment);
     }
 
     // No assignment: the text is a token, or it is ordinary text.
     const runStart = this.runStart();
     if (runStart >= 0) {
       const run = this.pending.slice(runStart);
-      if (isTokenRun(run)) {
-        // The token may still grow: it is held until it ends.
-        this.releaseTokens(this.pending.slice(0, runStart));
-        this.pending = this.pending.slice(runStart);
-        this.runStartCache = 0;
-        return false;
+      // The run may still become the name of a credential, and the name the
+      // whole-text pattern matches on a longer run is its last
+      // MAX_CREDENTIAL_NAME_LENGTH name characters, so that much of it is
+      // held.
+      const nameStart = NAME_CHARACTER.test(run[0]) ? 0 : 1;
+      const nameEnd = QUOTE_CHARACTER.test(run[run.length - 1]) ? run.length - 1 : run.length;
+      let hold =
+        nameEnd - nameStart > MAX_CREDENTIAL_NAME_LENGTH
+          ? nameEnd - MAX_CREDENTIAL_NAME_LENGTH
+          : 0;
+      // A token must not be cut in two: when the part that would be released
+      // could still start one, the whole run is held, as a run that starts
+      // with a token prefix is.
+      for (let index = 0; index < hold; index += 1) {
+        if (couldStartToken(run, index)) {
+          hold = 0;
+          break;
+        }
       }
-      if (run.length <= MAX_CREDENTIAL_NAME_LENGTH) {
-        // The run may still become the name of a credential.
-        this.releaseTokens(this.pending.slice(0, runStart));
-        this.pending = this.pending.slice(runStart);
-        this.runStartCache = 0;
-        return false;
-      }
+      this.releaseTokens(this.pending.slice(0, runStart + hold));
+      this.pending = this.pending.slice(runStart + hold);
+      this.runStartCache = 0;
+      return false;
     }
 
     // Nothing can change any more: the text is released.
@@ -815,6 +1038,21 @@ export class OutputRedactor {
         return false;
       }
       end = bare.index;
+    }
+
+    // A secret bare value can swallow a later secret assignment name, so the
+    // inner credential is never seen. Cut before the nested assignment and let
+    // normal mode redact it. The prefix is masked (not released as tokens)
+    // because it is still part of the outer secret value.
+    if (secret && !quoted) {
+      const nested = this.firstSecretAssignment(text.slice(0, end));
+      if (nested !== undefined && nested > 0) {
+        this.release(maskedValue(text.slice(0, nested)));
+        this.pending = text.slice(nested);
+        this.mode = "normal";
+        this.valueMasked = false;
+        return true;
+      }
     }
 
     // The value ends here: it is released as one thing, so that a token
@@ -982,11 +1220,17 @@ export class OutputRedactor {
       this.runStartCache = start;
     }
     if (start === index) {
-      return -1;
+      // A quote with no name in front of it yet: the name may still arrive,
+      // so the quote is held.
+      return quote ? index : -1;
     }
     // The quote is held with the run: the quote can close a name, and the
-    // quote that opens one is part of it.
-    return quote ? Math.max(0, start - 1) : start;
+    // quote that opens one is part of it. A quote in front of the run is
+    // held with it as well, because it may open a name that a quote later
+    // closes — the name is only a name between the two quotes.
+    const opening =
+      start > 0 && QUOTE_CHARACTER.test(this.pending[start - 1]) ? start - 1 : start;
+    return quote ? Math.max(0, start - 1) : opening;
   }
 
   /**
