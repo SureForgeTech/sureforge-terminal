@@ -1,12 +1,11 @@
 name: CodeQL
 
-# #349: this repo's ruleset requires a status check whose context is exactly `CodeQL`.
-# Code scanning DEFAULT SETUP is not-configured, so nothing emitted that check and every PR
-# was permanently blocked — the check was ABSENT rather than failing, so auto-merge waited
-# on something that could never arrive.
+# GitHub's default CodeQL setup is active and supplies the `CodeQL` check
+# required by branch protection. The repository workflow below is disabled.
+# Check the repository's code scanning settings and the latest check run
+# before changing which workflow supplies this check.
 #
-# Two constraints make this file work, and breaking either produces a workflow that runs
-# green while unblocking nothing:
+# The rules below apply only if the repository switches to its own CodeQL workflow:
 #
 #   1. The emitted check context is the JOB NAME. The job below must stay named exactly
 #      `CodeQL`. Renaming it silently stops satisfying the ruleset.
@@ -18,8 +17,8 @@ name: CodeQL
 # 2026-08-29). `github/codeql-action` is owned by the GitHub org, so it satisfies the
 # `allowed_actions: selected` allowlist via `github_owned_allowed`.
 #
-# NOTE: while this file exists, code scanning default setup cannot be re-enabled in the UI.
-# Delete it to go back to default setup.
+# The current organization configuration enforces default setup. The presence
+# of this disabled file does not stop GitHub's default scanner.
 
 on:
   pull_request:
@@ -62,8 +61,7 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@486fec2a3ea2626afcd8c7e9208b4f515078dd7e # codeql-bundle-v2.26.4
         with:
-          # Matches the language set code scanning default setup had configured, so this
-          # restores prior coverage rather than quietly narrowing it.
+          # The custom workflow's language list is independent of default setup.
           languages: actions,javascript-typescript,rust
           build-mode: none
           # The removed orc-codeql.yml (#400) ran `security-and-quality`; without this
