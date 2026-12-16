@@ -411,7 +411,7 @@ describe("vault sync contract", () => {
       }],
     };
 
-    for (const bad of ["", "not-a-date"]) {
+    for (const bad of ["", "not-a-date", "March 1, 2026", "2026-01-01"]) {
       const p = structuredClone(base);
       (p.trustedKeys[0] as unknown as Record<string, unknown>).validFrom = bad;
       expect(() => parseVaultSyncTrustPolicy(p)).toThrow(/Vault sync trust policy is invalid/);

@@ -168,7 +168,11 @@ function isEnvelopeHeader(value: unknown): value is VaultSyncEnvelopeHeader {
 }
 
 function isTimestampString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && Number.isFinite(Date.parse(value));
+  return (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
 }
 
 function isTrustedKey(value: unknown): value is VaultSyncTrustedKey {
