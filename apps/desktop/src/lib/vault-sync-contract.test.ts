@@ -207,6 +207,31 @@ describe("vault sync contract", () => {
     );
   });
 
+  it("rejects envelopes with non-integer or negative record counts", () => {
+    const base = {
+      header: {
+        schema: "terminal-workspace-sync",
+        version: 1,
+        payloadKind: "local-config-bundle",
+        vaultId: "vault-a",
+        sourceDeviceId: "device-a",
+        snapshotId: "snap-a",
+        baseSnapshotId: null,
+        exportedAt: "2026-01-01T00:00:00Z",
+        recordCounts: { hosts: 0, keys: 0, snippets: 0, knownHosts: 0 },
+        deletionCounts: { hosts: 0, keys: 0, snippets: 0, knownHosts: 0 },
+      },
+      cipher: { algorithm: "AES-256-GCM", keyId: "k", nonce: "n", ciphertext: "c", authTag: "t" },
+      digest: { algorithm: "SHA-256", value: "x" },
+    };
+
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const env = structuredClone(base);
+      (env.header.recordCounts as unknown as Record<string, unknown>).hosts = bad;
+      expect(() => parseVaultSyncEnvelope(env)).toThrow(/Vault sync envelope is invalid/);
+    }
+  });
+
   it("inspects a valid fast-forward envelope and passes its corruption check", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",

@@ -123,13 +123,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 function isCountSummary(value: unknown): value is VaultSyncCountSummary {
   return (
     isRecord(value) &&
-    typeof value.hosts === "number" &&
-    typeof value.keys === "number" &&
-    typeof value.snippets === "number" &&
-    typeof value.knownHosts === "number"
+    isNonNegativeInteger(value.hosts) &&
+    isNonNegativeInteger(value.keys) &&
+    isNonNegativeInteger(value.snippets) &&
+    isNonNegativeInteger(value.knownHosts)
   );
 }
 
