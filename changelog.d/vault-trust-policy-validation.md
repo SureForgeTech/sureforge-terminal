@@ -1,0 +1,1 @@
+- [SECURITY] Reject malformed Vault sync trust policy timestamps and empty key IDs.

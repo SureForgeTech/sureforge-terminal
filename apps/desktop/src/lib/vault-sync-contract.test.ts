@@ -395,6 +395,41 @@ describe("vault sync contract", () => {
     });
   });
 
+  it("rejects trust policies with malformed key timestamps or empty key id", () => {
+    const base = {
+      schema: "terminal-workspace-sync-trust",
+      version: 1,
+      allowUnknownKeys: false,
+      trustedKeys: [{
+        keyId: "k",
+        algorithm: "AES-256-GCM",
+        validFrom: "2026-01-01T00:00:00Z",
+        rotateAfter: null,
+        retireAfter: null,
+        allowedVaultIds: null,
+        replacementKeyIds: [],
+      }],
+    };
+
+    for (const bad of ["", "not-a-date"]) {
+      const p = structuredClone(base);
+      (p.trustedKeys[0] as unknown as Record<string, unknown>).validFrom = bad;
+      expect(() => parseVaultSyncTrustPolicy(p)).toThrow(/Vault sync trust policy is invalid/);
+    }
+
+    for (const field of ["rotateAfter", "retireAfter"]) {
+      for (const bad of ["", "nope"]) {
+        const p = structuredClone(base);
+        (p.trustedKeys[0] as unknown as Record<string, unknown>)[field] = bad;
+        expect(() => parseVaultSyncTrustPolicy(p)).toThrow(/Vault sync trust policy is invalid/);
+      }
+    }
+
+    const emptyKeyId = structuredClone(base);
+    (emptyKeyId.trustedKeys[0] as unknown as Record<string, unknown>).keyId = "";
+    expect(() => parseVaultSyncTrustPolicy(emptyKeyId)).toThrow(/Vault sync trust policy is invalid/);
+  });
+
   it("rejects retired, unknown, and vault-mismatched keys", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",

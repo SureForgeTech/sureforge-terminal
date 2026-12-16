@@ -167,14 +167,19 @@ function isEnvelopeHeader(value: unknown): value is VaultSyncEnvelopeHeader {
   );
 }
 
+function isTimestampString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && Number.isFinite(Date.parse(value));
+}
+
 function isTrustedKey(value: unknown): value is VaultSyncTrustedKey {
   return (
     isRecord(value) &&
     typeof value.keyId === "string" &&
+    value.keyId.length > 0 &&
     value.algorithm === "AES-256-GCM" &&
-    typeof value.validFrom === "string" &&
-    (typeof value.rotateAfter === "string" || value.rotateAfter === null) &&
-    (typeof value.retireAfter === "string" || value.retireAfter === null) &&
+    isTimestampString(value.validFrom) &&
+    (value.rotateAfter === null || isTimestampString(value.rotateAfter)) &&
+    (value.retireAfter === null || isTimestampString(value.retireAfter)) &&
     (value.allowedVaultIds === null || isStringArray(value.allowedVaultIds)) &&
     isStringArray(value.replacementKeyIds)
   );
