@@ -190,7 +190,7 @@ export function redactSecrets(text: string): string {
   let redacted = "";
   let lastIndex = 0;
   for (let m = pattern.exec(text); m !== null; m = pattern.exec(text)) {
-    const [match, quote, name, separator, value] = m;
+    const [match, , name, , value] = m;
     if (!isSecretName(name)) {
       // Do not consume the value: a nested secret assignment may be inside it.
       const prefix = match.slice(0, match.length - value.length);
@@ -226,8 +226,14 @@ export function redactSecrets(text: string): string {
       }
     }
 
-    const replacement = `${quote}${name}${quote}${separator}${valueQuote}${REDACTION_PLACEHOLDER}${valueQuote}`;
-    redacted += text.slice(lastIndex, m.index) + replacement;
+    const prefix = text.slice(lastIndex, m.index) + match.slice(0, match.length - value.length);
+    const closing = isQuoted
+      ? ""
+      : closingOrdinaryQuote(
+          redacted.slice(-REDACTED_PREVIEW_LIMIT) + prefix.slice(-REDACTED_PREVIEW_LIMIT),
+          value
+        );
+    redacted += prefix + maskedValue(value) + closing;
     lastIndex = m.index + match.length;
   }
   redacted += text.slice(lastIndex);
@@ -550,6 +556,24 @@ function maskedValue(value: string): string {
   return `${quote}${REDACTION_PLACEHOLDER}${quote}`;
 }
 
+// A bare credential inside a quoted ordinary assignment can consume the
+// wrapper's closing quote. Restore that quote without changing which input
+// the redactor masks. Only a matching, unescaped wrapper establishes a quote.
+function closingOrdinaryQuote(prefix: string, value: string): string {
+  const quote = value[value.length - 1];
+  if (
+    (quote !== '"' && quote !== "'") ||
+    value.indexOf(quote) !== value.length - 1 ||
+    value[value.length - 2] === "\\"
+  ) {
+    return "";
+  }
+
+  const context = prefix.slice(-REDACTED_PREVIEW_LIMIT);
+  const wrapper = /(?:^|[\s,{;])(["']?)([A-Za-z0-9_][A-Za-z0-9_.-]{0,63})\1[ \t]*[:=][ \t]*(["'])[^"'\\\r\n]*$/.exec(context);
+  return wrapper?.[3] === quote && !isSecretName(wrapper[2]) ? quote : "";
+}
+
 /**
  * Keeps the redacted preview of a stream of output.
  *
@@ -641,7 +665,8 @@ export class OutputRedactor {
       // credential in it is masked as well.
       const after = bare ? this.pending.slice(bare.index) : "";
       // A secret value is masked as one thing.
-      this.release(maskedValue(value));
+      const closing = this.mode === "secret-value" ? closingOrdinaryQuote(this.emitted, value) : "";
+      this.release(maskedValue(value) + closing);
       this.release(this.redactEnabled ? redactSecrets(after) : after);
       this.pending = "";
       // The value stays OPEN: output that arrives after this is still part
@@ -1062,7 +1087,8 @@ export class OutputRedactor {
     if (!secret) {
       this.releaseTokens(value);
     } else {
-      this.release(maskedValue(value));
+      const closing = quoted ? "" : closingOrdinaryQuote(this.emitted, value);
+      this.release(maskedValue(value) + closing);
     }
     this.pending = text.slice(end);
     this.mode = "normal";
@@ -1262,7 +1288,8 @@ export class OutputRedactor {
         ? // The value is a secret and is not shown, but the preview says it
           // is masked, the way the whole-text redaction says it.
           this.pending.length > 0
-          ? REDACTION_PLACEHOLDER
+          ? REDACTION_PLACEHOLDER +
+            (this.mode === "secret-value" ? closingOrdinaryQuote(this.emitted, this.pending) : "")
           : ""
         : this.mode === "key"
           ? ""

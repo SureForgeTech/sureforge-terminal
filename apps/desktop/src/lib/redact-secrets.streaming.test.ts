@@ -420,6 +420,30 @@ describe("redacting a stream of output", () => {
     expect(redactor.append("")).toBe(wholeTextPreview('key="hello token=second-secret'));
   });
 
+  it("preserves the closing quote of an ordinary value around a masked assignment", () => {
+    for (const quote of ['"', "'"]) {
+      const inside = `label: ${quote}note token=sample-value${quote}`;
+      const expected = `label: ${quote}note token=[redacted]${quote}`;
+      for (const suffix of ["", "\nnext\n"]) {
+        const text = inside + suffix;
+        const preview = (expected + suffix).trim();
+        expect(wholeTextPreview(text)).toBe(preview);
+        for (let split = 1; split < text.length; split += 1) {
+          expect(streamedPreview(text, [split])).toBe(preview);
+        }
+        const redactor = new OutputRedactor();
+        redactor.append(text);
+        expect(redactor.flush()).toBe(preview);
+      }
+    }
+  });
+
+  it("keeps an unmatched quote masked inside a bare secret value", () => {
+    const text = 'token=sample-value"\n';
+    expect(wholeTextPreview(text)).toBe("token=[redacted]");
+    expect(streamedPreview(text, [9])).toBe("token=[redacted]");
+  });
+
   it("leaves a run that is too short to be a token alone", () => {
     // The token shapes have their own lengths: "ghp_abcdefghij" is not a
     // GitHub token, and hiding it would hide text that is not a secret.
