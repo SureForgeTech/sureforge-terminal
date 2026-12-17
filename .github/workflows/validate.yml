@@ -83,6 +83,21 @@ jobs:
       - name: Run validate
         run: npm run validate:ci
 
+      - name: Verify Docker scan result
+        shell: bash
+        run: |
+          status="$(cat artifacts/validation/semgrep-status.txt)"
+          case "$status" in
+            'PASS: semgrep completed successfully' | 'PASS: no scannable changed files for semgrep')
+              printf '%s\n' "$status"
+              printf '### Docker scan\n\n%s\n' "$status" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo 'The Docker scan did not record a recognized result.' >&2
+              exit 1
+              ;;
+          esac
+
       - name: Upload browser artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
