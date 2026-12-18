@@ -466,10 +466,10 @@ export function AppShell() {
             workspaceDensity === "compact" ? "p-2" : "p-3"
           )}
         >
-          <div className="flex h-full min-h-0 flex-col rounded-[20px] border border-slate-800/90 bg-slate-900/60 shadow-2xl shadow-slate-950/40 backdrop-blur-xl">
+          <div className="tw-workspace-panel flex h-full min-h-0 flex-col rounded-[20px] border border-slate-800/90 bg-slate-900/60 shadow-2xl shadow-slate-950/40 backdrop-blur-xl">
             <div
               className={cn(
-                "flex items-center justify-between gap-3 border-b border-slate-800/90",
+                "tw-workspace-header flex items-center justify-between gap-3 border-b border-slate-800/90",
                 workspaceDensity === "compact" ? "px-3 py-2" : "px-4 py-3"
               )}
             >

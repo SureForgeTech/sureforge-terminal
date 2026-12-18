@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant shell-light (&:where(html[data-app-theme="light"] *));
+
 /*
  * #110 design tokens, migrated to Tailwind v4's CSS-first theme (#259).
  *
@@ -171,6 +173,48 @@ html[data-tauri] .tw-titlebar {
 html[data-tauri] aside {
   /* Let the macOS sidebar material read through the source list. */
   background-color: rgba(9, 19, 31, 0.45);
+}
+
+/* Give light chrome a stable backdrop in the transparent macOS window. */
+html[data-app-theme="light"] .tw-shell {
+  background-color: var(--shell-base);
+}
+
+html[data-app-theme="light"] .tw-sidebar {
+  background-color: var(--shell-base);
+}
+
+/* These surfaces use the existing slate utilities for text and controls. */
+html[data-app-theme="light"] :is(.tw-sidebar, .tw-workspace-header, .tw-settings) {
+  --color-white: var(--shell-text);
+  --color-slate-50: var(--shell-text);
+  --color-slate-100: var(--shell-text);
+  --color-slate-200: #22344a;
+  --color-slate-300: #364962;
+  --color-slate-400: #4e6077;
+  --color-slate-500: #53657c;
+  --color-slate-600: #718198;
+  --color-slate-700: #8191a7;
+  --color-slate-800: #a7b6c8;
+  --color-slate-900: #e4ebf3;
+  --color-slate-950: #f8fbff;
+  color: var(--shell-text);
+}
+
+html[data-app-theme="light"] .tw-workspace-header {
+  background-color: var(--shell-panel);
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+/* Route views that use dark controls need a solid surface behind them. */
+html[data-app-theme="light"] .tw-workspace-panel {
+  background-color: #0d1724;
+  border-color: var(--shell-border);
+}
+
+html[data-app-theme="light"] .tw-workspace-panel:has(.tw-settings) {
+  background-color: var(--shell-panel);
 }
 
 body {

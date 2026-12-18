@@ -41,7 +41,7 @@ export function GroupSettingsSection({ className }: GroupSettingsSectionProps) {
 
   return (
     <div className={cn("rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4", className)}>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
         Group settings
       </p>
       <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -170,7 +170,7 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
       <button
         type="button"
         onClick={save}
-        className="mt-3 rounded-[12px] border border-emerald-400/40 bg-emerald-400/10 px-3 py-1.5 text-sm text-emerald-100 transition hover:border-emerald-300/60"
+        className="mt-3 rounded-[12px] border border-emerald-400/40 bg-emerald-400/10 px-3 py-1.5 text-sm text-emerald-100 shell-light:text-emerald-900 transition hover:border-emerald-300/60"
       >
         Save group settings
       </button>

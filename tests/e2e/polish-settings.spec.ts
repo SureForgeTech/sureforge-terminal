@@ -30,6 +30,21 @@ test.describe("T20: app-shell theme toggle", () => {
     expect(theme).toBe("dark");
   });
 
+  test("native light chrome keeps the sidebar and Settings opaque and readable", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("radio", { name: "App shell theme light" }).click();
+    // Exercise the selectors used by the native transparent window; the
+    // browser preview supplies the same markup without Tauri APIs.
+    await page.locator("html").evaluate((element) => element.setAttribute("data-tauri", ""));
+    await expect(page.locator(".tw-sidebar")).toHaveCSS("background-color", "rgb(242, 246, 250)");
+    await expect(page.locator(".tw-workspace-header")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(page.locator(".tw-workspace-panel")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(page.getByText("Workspace density", { exact: true })).toHaveCSS("color", "rgb(83, 101, 124)");
+
+    await page.getByRole("link", { name: /^Hosts/ }).click();
+    await expect(page.locator(".tw-workspace-panel")).toHaveCSS("background-color", "rgb(13, 23, 36)");
+  });
+
   test("the theme choice persists across reload", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("radio", { name: "App shell theme light" }).click();

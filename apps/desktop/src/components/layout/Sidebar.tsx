@@ -148,12 +148,12 @@ export function Sidebar() {
   return (
     <aside
       data-density={workspaceDensity}
-      className="flex w-[var(--sidebar-w)] shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/85 px-[var(--space-shell)] py-[var(--space-shell)] backdrop-blur-xl"
+      className="tw-sidebar flex w-[var(--sidebar-w)] shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/85 px-[var(--space-shell)] py-[var(--space-shell)] backdrop-blur-xl"
     >
       {/* Header — pinned above the single scroll region. `sidebar-aux` marks
           it for the narrow-window icon-rail collapse (globals.css). */}
       <div className="sidebar-aux px-1.5">
-        <p className="text-caption font-semibold uppercase tracking-brand text-emerald-300">
+        <p className="text-caption font-semibold uppercase tracking-brand text-emerald-300 shell-light:text-emerald-800">
           Terminal Workspace
         </p>
         <h1 className="mt-0.5 text-title font-semibold text-slate-50">Local Vault</h1>
@@ -175,11 +175,11 @@ export function Sidebar() {
         className="mt-2 flex items-center justify-between rounded-control border border-emerald-400/40 bg-emerald-400/10 px-3 py-[var(--space-row-y)] text-left transition hover:border-emerald-400/70 hover:bg-emerald-400/15"
       >
         {/* `sidebar-icon-only` renders only in the collapsed icon rail. */}
-        <span aria-hidden="true" className="sidebar-icon-only hidden font-medium text-emerald-300">
+        <span aria-hidden="true" className="sidebar-icon-only hidden font-medium text-emerald-300 shell-light:text-emerald-800">
           ❯
         </span>
-        <span className="sidebar-aux text-callout font-medium text-emerald-100">Local terminal</span>
-        <span aria-hidden="true" className="sidebar-aux text-emerald-300">
+        <span className="sidebar-aux text-callout font-medium text-emerald-100 shell-light:text-emerald-900">Local terminal</span>
+        <span aria-hidden="true" className="sidebar-aux text-emerald-300 shell-light:text-emerald-800">
           ⌘
         </span>
       </button>
@@ -198,7 +198,7 @@ export function Sidebar() {
                 cn(
                   "flex items-center gap-2.5 rounded-control px-2.5 py-[var(--space-row-y)] text-callout transition",
                   isActive
-                    ? "bg-emerald-400/15 font-medium text-emerald-100"
+                    ? "bg-emerald-400/15 font-medium text-emerald-100 shell-light:text-emerald-900"
                     : "text-slate-300 hover:bg-slate-800/60 hover:text-slate-100"
                 )
               }
@@ -215,7 +215,7 @@ export function Sidebar() {
           <SidebarSection
             title="Recent"
             count={recentHosts.length}
-            accentClass="text-sky-300/90"
+            accentClass="text-sky-300/90 shell-light:text-sky-800"
             regionLabel="Recent connections"
           >
             {recentHosts.map((host) => {
@@ -269,7 +269,7 @@ export function Sidebar() {
         ) : null}
 
         {pinnedHosts.length > 0 ? (
-          <SidebarSection title="Pinned" count={pinnedHosts.length} accentClass="text-amber-300/90">
+          <SidebarSection title="Pinned" count={pinnedHosts.length} accentClass="text-amber-300/90 shell-light:text-amber-800">
             {pinnedHosts.map((host) => {
               const existingTab = sessionTabs.find((tab) => tab.hostId === host.id);
               const active = existingTab && existingTab.id === activeSessionTabId;

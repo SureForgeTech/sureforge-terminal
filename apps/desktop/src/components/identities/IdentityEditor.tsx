@@ -125,7 +125,7 @@ function IdentityEditorForm({
         onSubmit(values, nextSource);
       }}
     >
-      <p className="text-[10px] uppercase tracking-[0.18em] text-emerald-300">
+      <p className="text-[10px] uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
         {identity ? "Edit identity" : "New identity"}
       </p>
       <div className="mt-2 grid gap-2 md:grid-cols-2">
@@ -146,7 +146,7 @@ function IdentityEditorForm({
           />
         </label>
         {submitAttempted && errors.label ? (
-          <p id={`${formId}-label-error`} role="alert" className="-mt-1 text-xs text-rose-200">
+          <p id={`${formId}-label-error`} role="alert" className="-mt-1 text-xs text-rose-200 shell-light:text-rose-800">
             {errors.label}
           </p>
         ) : null}
@@ -168,7 +168,7 @@ function IdentityEditorForm({
           />
         </label>
         {submitAttempted && errors.username ? (
-          <p id={`${formId}-username-error`} role="alert" className="-mt-1 text-xs text-rose-200">
+          <p id={`${formId}-username-error`} role="alert" className="-mt-1 text-xs text-rose-200 shell-light:text-rose-800">
             {errors.username}
           </p>
         ) : null}
@@ -219,7 +219,7 @@ function IdentityEditorForm({
           </div>
         )}
         {submitAttempted && errors.privateKeyPath ? (
-          <p id={`${formId}-key-path-error`} role="alert" className="-mt-1 text-xs text-rose-200">
+          <p id={`${formId}-key-path-error`} role="alert" className="-mt-1 text-xs text-rose-200 shell-light:text-rose-800">
             {errors.privateKeyPath}
           </p>
         ) : null}
@@ -268,7 +268,7 @@ function IdentityEditorForm({
         </button>
         <button
           type="submit"
-          className="rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-medium text-slate-950 transition hover:bg-emerald-300"
+          className="rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
         >
           {identity ? "Save changes" : "Create identity"}
         </button>

@@ -141,7 +141,7 @@ export function SettingsPage() {
   };
 
   return (
-    <section className="grid h-full min-h-0 gap-3 overflow-auto pr-1">
+    <section className="tw-settings grid h-full min-h-0 gap-3 overflow-auto pr-1">
       <div className="grid max-w-3xl gap-3">
         <SettingsPreferencesSection />
         <GroupSettingsSection />
@@ -149,7 +149,7 @@ export function SettingsPage() {
         <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
                 Reusable identities
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -166,7 +166,7 @@ export function SettingsPage() {
                   setEditingIdentityId(undefined);
                   setIdentityEditorOpen(true);
                 }}
-                className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
               >
                 Add identity
               </button>
@@ -221,7 +221,7 @@ export function SettingsPage() {
         <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
                 Local config bundle
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -234,7 +234,7 @@ export function SettingsPage() {
               <button
                 type="button"
                 onClick={exportConfig}
-                className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
               >
                 Export config
               </button>
@@ -262,30 +262,30 @@ export function SettingsPage() {
             <div className="mt-3 rounded-[18px] border border-amber-400/30 bg-amber-400/10 p-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[10px] uppercase tracking-[0.16em] text-amber-200">
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-amber-200 shell-light:text-amber-900">
                     Import preview
                   </p>
-                  <p className="mt-1 text-sm font-medium text-amber-50">
+                  <p className="mt-1 text-sm font-medium text-amber-50 shell-light:text-amber-950">
                     {formatImportStrategy(pendingImport.analysis.strategy)}
                   </p>
-                  <p className="mt-1 text-sm leading-5 text-amber-100/90">
+                  <p className="mt-1 text-sm leading-5 text-amber-100/90 shell-light:text-amber-950">
                     {describeImportStrategy(pendingImport.analysis)}
                   </p>
                   {pendingImport.analysis.mergePlan ? (
-                    <div className="mt-3 grid gap-2 text-xs text-amber-100/80 md:grid-cols-2">
+                    <div className="mt-3 grid gap-2 text-xs text-amber-100/80 shell-light:text-amber-950 md:grid-cols-2">
                       <p>{formatMergeSection("Hosts", pendingImport.analysis.mergePlan.hosts)}</p>
                       <p>{formatMergeSection("Keys", pendingImport.analysis.mergePlan.keys)}</p>
                       <p>{formatMergeSection("Snippets", pendingImport.analysis.mergePlan.snippets)}</p>
                       <p>{formatMergeSection("Trust", pendingImport.analysis.mergePlan.knownHosts)}</p>
                     </div>
                   ) : null}
-                  <p className="mt-2 text-xs text-amber-100/70">{pendingImport.fileName}</p>
+                  <p className="mt-2 text-xs text-amber-100/70 shell-light:text-amber-950">{pendingImport.fileName}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => setPendingImport(null)}
-                    className="rounded-lg border border-amber-200/30 px-4 py-2 text-sm text-amber-100 transition hover:border-amber-200/50 hover:text-white"
+                    className="rounded-lg border border-amber-200/30 px-4 py-2 text-sm text-amber-100 shell-light:text-amber-950 transition hover:border-amber-200/50 hover:text-white"
                   >
                     Cancel
                   </button>
@@ -293,7 +293,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => applyPendingImport("merge")}
-                      className="rounded-lg border border-emerald-300/40 bg-emerald-300/10 px-4 py-2 text-sm font-medium text-emerald-100 transition hover:border-emerald-200/60 hover:text-white"
+                      className="rounded-lg border border-emerald-300/40 bg-emerald-300/10 px-4 py-2 text-sm font-medium text-emerald-100 shell-light:text-emerald-900 transition hover:border-emerald-200/60 hover:text-white"
                     >
                       Merge import
                     </button>
@@ -302,7 +302,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => applyPendingImport("merge", "keep-local")}
-                      className="rounded-lg border border-emerald-300/40 bg-emerald-300/10 px-4 py-2 text-sm font-medium text-emerald-100 transition hover:border-emerald-200/60 hover:text-white"
+                      className="rounded-lg border border-emerald-300/40 bg-emerald-300/10 px-4 py-2 text-sm font-medium text-emerald-100 shell-light:text-emerald-900 transition hover:border-emerald-200/60 hover:text-white"
                     >
                       Merge keeping local
                     </button>
@@ -311,7 +311,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => applyPendingImport("merge", "prefer-imported")}
-                      className="rounded-lg border border-sky-300/40 bg-sky-300/10 px-4 py-2 text-sm font-medium text-sky-100 transition hover:border-sky-200/60 hover:text-white"
+                      className="rounded-lg border border-sky-300/40 bg-sky-300/10 px-4 py-2 text-sm font-medium text-sky-100 shell-light:text-sky-950 transition hover:border-sky-200/60 hover:text-white"
                     >
                       Merge preferring imported
                     </button>
@@ -319,7 +319,7 @@ export function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => applyPendingImport("replace")}
-                    className="rounded-lg bg-amber-300 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-amber-200"
+                    className="rounded-lg bg-amber-300 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-amber-200"
                   >
                     {getImportActionLabel(pendingImport.analysis.strategy)}
                   </button>
@@ -329,13 +329,13 @@ export function SettingsPage() {
           ) : null}
 
           {statusMessage ? (
-            <div className="mt-3 rounded-[16px] border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-100">
+            <div className="mt-3 rounded-[16px] border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-100 shell-light:text-emerald-900">
               {statusMessage}
             </div>
           ) : null}
 
           {errorMessage ? (
-            <div role="alert" className="mt-3 rounded-[16px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+            <div role="alert" className="mt-3 rounded-[16px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-100 shell-light:text-rose-900">
               {errorMessage}
             </div>
           ) : null}
