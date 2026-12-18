@@ -365,7 +365,7 @@ export function useTerminalPaneLifecycle({
       if (socket?.readyState !== WebSocket.OPEN) {
         return false;
       }
-      socket.send(JSON.stringify({ type: "input", data }));
+      socket.sendInput(data);
       return true;
     });
 

@@ -346,10 +346,10 @@ fn external_loop_streams_output_and_ends_cleanly_when_the_command_exits() {
 }
 
 #[test]
-fn external_loop_writes_input_to_the_process() {
+fn external_loop_executes_a_command_typed_into_a_real_shell() {
     let run = start_external(
         Ok(shell_spec(
-            "printf 'ready> '; read -r line; printf 'got:%s:end' \"$line\"",
+            "stty -echo; printf 'ready> '; exec env -i PATH=/usr/bin:/bin /bin/sh -s",
             "Test command",
             Vec::new(),
             None,
@@ -357,14 +357,72 @@ fn external_loop_writes_input_to_the_process() {
         None,
     );
     run.sink.wait_for_output("ready> ");
-    run.send(NativeSessionCommand::Input("typed-input\n".to_string()));
+    for key in "printf '%s%s\\n' native- shell-ok; exit\r".chars() {
+        run.send(NativeSessionCommand::Input(key.to_string()));
+    }
     run.finish();
 
     assert!(
-        run.sink.output().contains("got:typed-input:end"),
+        run.sink.output().contains("native-shell-ok"),
         "{:?}",
         run.sink.output()
     );
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+#[test]
+fn external_loop_passes_terminal_control_bytes_to_a_raw_pty() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf 'key-probe-ready'; od -An -tx1 -N 4",
+            "Key probe",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("key-probe-ready");
+    run.send(NativeSessionCommand::Input("\x1b[A\x03".to_string()));
+    run.finish();
+
+    let output = run.sink.output();
+    let bytes: Vec<_> = output
+        .split_once("key-probe-ready")
+        .expect("key probe banner")
+        .1
+        .split_whitespace()
+        .collect();
+    assert_eq!(bytes, ["1b", "5b", "41", "03"]);
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+#[test]
+#[ignore = "requires OpenCode and Cursor Agent CLI installed"]
+fn external_loop_runs_installed_agent_clis() {
+    let root = temp_cleanup_dir("agent-cli");
+    let mut spec = shell_spec(
+        "stty -echo; printf 'agent-cli-ready'; exec env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=\"$PWD\" TERM=xterm-256color AGENT_CLI_CREDENTIAL_STORE=file /bin/sh -s",
+        "Agent CLI smoke test",
+        Vec::new(),
+        Some(root.clone()),
+    );
+    spec.command.cwd(root);
+    let run = start_external(Ok(spec), None);
+    run.sink.wait_for_output("agent-cli-ready");
+    run.send(NativeSessionCommand::Input(
+        "opencode --version && cursor-agent --version && printf '%s%s' agent-clis- ready; exit\r"
+            .to_string(),
+    ));
+    run.finish();
+
+    assert!(
+        run.sink.output().contains("agent-clis-ready"),
+        "{:?}",
+        run.sink.output()
+    );
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
     assert_torn_down(&run);
 }
 

@@ -90,7 +90,7 @@ export interface SessionSocketLike {
     listener: SessionSocketListener<TEventName>
   ): void;
   close: () => void;
-  send: (data: string) => void;
+  sendInput: (data: string) => void;
 }
 
 export interface Backend {
@@ -276,7 +276,15 @@ async function openBrowserSessionSocket(sessionId: string) {
     throw new Error("Browser window is unavailable.");
   }
 
-  return new WebSocket(buildBrowserSessionSocketUrl(window.location, sessionId));
+  const socket = new WebSocket(buildBrowserSessionSocketUrl(window.location, sessionId));
+  return {
+    get readyState() {
+      return socket.readyState;
+    },
+    addEventListener: socket.addEventListener.bind(socket),
+    close: socket.close.bind(socket),
+    sendInput: (data: string) => socket.send(JSON.stringify({ type: "input", data })),
+  };
 }
 
 async function listenToSessionStreamEvents(
@@ -349,7 +357,7 @@ class NativeSessionSocket implements SessionSocketLike {
       });
   };
 
-  send = (data: string) => {
+  sendInput = (data: string) => {
     if (this.readyState !== WebSocket.OPEN || !this.streamId) {
       return;
     }

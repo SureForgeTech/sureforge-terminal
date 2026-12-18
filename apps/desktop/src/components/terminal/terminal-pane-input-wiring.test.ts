@@ -46,7 +46,7 @@ describe("attachTerminalPaneInputWiring", () => {
     const { emitData, terminal, writes } = createTerminal();
     const commandBufferRef = ref("");
     const connectionStateRef = ref<"connected" | "disconnected">("connected");
-    const socketRef = ref({ addEventListener: vi.fn(), close: vi.fn(), readyState: 1, send });
+    const socketRef = ref({ addEventListener: vi.fn(), close: vi.fn(), readyState: 1, sendInput: send });
     const transportRef = ref<"ssh" | "mock">("ssh");
 
     attachTerminalPaneInputWiring({
@@ -64,7 +64,7 @@ describe("attachTerminalPaneInputWiring", () => {
     });
 
     emitData("x");
-    expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "x" }));
+    expect(send).toHaveBeenCalledWith("x");
 
     transportRef.current = "mock";
     emitData("a");
@@ -101,7 +101,7 @@ describe("attachTerminalPaneInputWiring", () => {
       requestContextMenu,
       runMockCommand: vi.fn(),
       setSearchOpen: vi.fn(),
-      socketRef: ref({ addEventListener: vi.fn(), close: vi.fn(), readyState: 1, send }),
+      socketRef: ref({ addEventListener: vi.fn(), close: vi.fn(), readyState: 1, sendInput: send }),
       terminal: terminal as never,
       transportRef: ref<"ssh" | "mock">("ssh"),
     });
