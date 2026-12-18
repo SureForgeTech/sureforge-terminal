@@ -15,17 +15,15 @@ export AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1
 mkdir -p "$TERMINAL_FIXTURE/bin" "$TERMINAL_FIXTURE/cursor-home" "$TERMINAL_FIXTURE/project"
 
 npm install --prefix "$TERMINAL_FIXTURE/opencode" --no-audit --no-fund @opencode/cli@2.5.1
-curl -fsSL --retry 2 https://cursor.com/install -o "$TERMINAL_FIXTURE/cursor-install.sh"
-HOME="$TERMINAL_FIXTURE/cursor-home" bash "$TERMINAL_FIXTURE/cursor-install.sh"
-cursor_bin="$TERMINAL_FIXTURE/cursor-home/.local/bin"
-export PATH="$TERMINAL_FIXTURE/bin:$TERMINAL_FIXTURE/opencode/node_modules/.bin:$cursor_bin:$PATH"
+mkdir "$TERMINAL_FIXTURE/cursor-dist"
+cursor_archive="$TERMINAL_FIXTURE/cursor.tar.gz"
+curl -fsSL --retry 2 https://downloads.cursor.com/lab/2026.12.15-99da7c2/darwin/arm64/agent-cli-package.tar.gz \
+  -o "$cursor_archive"
+printf '%s  %s\n' d2b3a158776ff32817672cce28e516bf9a0d0e589c7ee37e93ff5c7cf6f1a9dd "$cursor_archive" | shasum -a 256 -c
+tar -xzf "$cursor_archive" --strip-components=1 -C "$TERMINAL_FIXTURE/cursor-dist"
+export PATH="$TERMINAL_FIXTURE/bin:$TERMINAL_FIXTURE/opencode/node_modules/.bin:$PATH"
+export TERMINAL_CURSOR="$TERMINAL_FIXTURE/cursor-dist/cursor-agent"
 opencode --version
-if command -v cursor-agent >/dev/null; then
-  TERMINAL_CURSOR="$(command -v cursor-agent)"
-else
-  TERMINAL_CURSOR="$(command -v agent)"
-fi
-export TERMINAL_CURSOR
 "$TERMINAL_CURSOR" --version
 
 app_pid=
