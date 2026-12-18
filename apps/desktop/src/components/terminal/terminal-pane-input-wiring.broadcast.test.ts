@@ -50,7 +50,7 @@ describe("broadcasting input to several sessions", () => {
       addEventListener: vi.fn(),
       close: vi.fn(),
       readyState: 1,
-      send: socketSend,
+      sendInput: socketSend,
     });
     const transportRef = ref<"ssh" | "mock">("ssh");
 
@@ -85,7 +85,7 @@ describe("broadcasting input to several sessions", () => {
     // ...and so does the pane it was typed in, even though that pane was not
     // in the set: a broadcast that left out the pane under the cursor would
     // swallow what was typed.
-    expect(ownSocket).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "uptime\r" }));
+    expect(ownSocket).toHaveBeenCalledWith("uptime\r");
 
     unregister();
   });
@@ -100,7 +100,7 @@ describe("broadcasting input to several sessions", () => {
     emitData("ls\r");
 
     expect(otherPane).not.toHaveBeenCalled();
-    expect(ownSocket).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "ls\r" }));
+    expect(ownSocket).toHaveBeenCalledWith("ls\r");
 
     unregister();
   });
@@ -115,7 +115,7 @@ describe("broadcasting input to several sessions", () => {
     emitData("ls\r");
 
     expect(otherPane).not.toHaveBeenCalled();
-    expect(ownSocket).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "ls\r" }));
+    expect(ownSocket).toHaveBeenCalledWith("ls\r");
 
     unregister();
   });

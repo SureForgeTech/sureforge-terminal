@@ -38,7 +38,7 @@ class FakeSocket {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
   close = vi.fn();
-  send = vi.fn();
+  sendInput = vi.fn();
   dispatch(type: string, event: { data?: string } = {}) {
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);

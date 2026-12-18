@@ -126,7 +126,7 @@ export function attachTerminalPaneInputWiring({
         );
       }
       if (socketRef.current?.readyState === WebSocket.OPEN) {
-        socketRef.current.send(JSON.stringify({ type: "input", data }));
+        socketRef.current.sendInput(data);
         return;
       }
     }

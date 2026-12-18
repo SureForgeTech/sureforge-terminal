@@ -1,0 +1,1 @@
+- [FIX] Send real keystrokes to native shells and retain browser WebSocket framing. (#684)

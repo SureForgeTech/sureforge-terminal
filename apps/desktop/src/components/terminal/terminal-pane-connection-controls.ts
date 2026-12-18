@@ -155,7 +155,7 @@ export function attachTerminalPaneConnectionControls({
 
     if (transportRef.current !== "mock" && transportRef.current !== "unsupported") {
       if (socketRef.current?.readyState === WebSocket.OPEN && connectionStateRef.current === "connected") {
-        socketRef.current.send(JSON.stringify({ type: "input", data: `${trimmedCommand}\r` }));
+        socketRef.current.sendInput(`${trimmedCommand}\r`);
       }
       return;
     }
