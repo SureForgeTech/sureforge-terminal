@@ -1,0 +1,39 @@
+name: Verify packaged macOS terminal CLI workflows
+
+on:
+  push:
+    branches: [codex/terminal-hosted-cli-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  packaged-clis:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: smoke
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 818bd58ff81b3685da22d9823517363e4b63edf4
+          path: terminal
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the unsigned app from the exact main commit
+        working-directory: terminal
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = 818bd58ff81b3685da22d9823517363e4b63edf4
+          corepack enable
+          npm run setup
+          npm run native:bundle:preview
+      - name: Open both CLI interfaces through the packaged app
+        shell: bash
+        run: bash smoke/tests/hosted-cli/run.sh terminal/src-tauri/target/release/bundle/macos
