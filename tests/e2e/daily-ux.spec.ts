@@ -17,7 +17,7 @@ test.describe("T08: tab right-click context menu", () => {
     // also renders a "Production Gateway" button which has no
     // onContextMenu handler.
     const firstTab = page
-      .locator('[data-testid="terminal-tab-strip"] button')
+      .getByRole("tab", { name: /Billing API|Production Gateway/ })
       .first();
     // Dispatch contextmenu explicitly — playwright's
     // click({button:"right"}) may not always emit contextmenu in
@@ -45,9 +45,7 @@ test.describe("T08: tab right-click context menu", () => {
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByText("mock · connected").first()).toBeVisible();
 
-    const tabStripButtons = page.locator(
-      '[data-testid="terminal-tab-strip"] button'
-    );
+    const tabStripButtons = page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab");
     const tabsBefore = await tabStripButtons.count();
     await tabStripButtons
       .first()

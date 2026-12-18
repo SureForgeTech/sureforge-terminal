@@ -77,7 +77,7 @@ export function useListKeyboardNavigation<TId extends string>({
       if (currentItemIds.length === 0) {
         return;
       }
-      if (event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
       if (isTypingTarget(event.target)) {
@@ -86,7 +86,10 @@ export function useListKeyboardNavigation<TId extends string>({
 
       const goNext = event.key === "ArrowDown" || event.key === "j";
       const goPrev = event.key === "ArrowUp" || event.key === "k";
-      const activate = event.key === "Enter" && Boolean(onActivate);
+      const target = event.target;
+      const nativeActivation = target instanceof Element &&
+        Boolean(target.closest('button, a[href], summary, [role="button"]'));
+      const activate = event.key === "Enter" && Boolean(onActivate) && !nativeActivation;
 
       if (!goNext && !goPrev && !activate) {
         return;
@@ -95,8 +98,8 @@ export function useListKeyboardNavigation<TId extends string>({
       event.preventDefault();
 
       const currentSelectedId = selectedIdRef.current;
-      if (activate && currentSelectedId !== undefined) {
-        onActivate?.(currentSelectedId);
+      if (activate) {
+        if (currentSelectedId !== undefined) onActivate?.(currentSelectedId);
         return;
       }
 

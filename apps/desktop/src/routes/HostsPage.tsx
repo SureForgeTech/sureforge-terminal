@@ -15,6 +15,7 @@ import { HostList } from "../components/hosts/HostList";
 import { ImportSshCallout } from "../components/hosts/ImportSshCallout";
 import { WelcomePanel } from "../components/hosts/WelcomePanel";
 import { SshImportReportDialog } from "../components/hosts/SshImportReportDialog";
+import { Modal } from "../components/common/Modal";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import {
   formatHostProtocol,
@@ -82,6 +83,7 @@ export function HostsPage() {
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   const [hostPendingDelete, setHostPendingDelete] = useState<string | null>(null);
   const [importReport, setImportReport] = useState<SshConfigImportReport | null>(null);
+  const query = useAppStore((state) => state.sidebarSearch);
   const setQuery = useAppStore((state) => state.setSidebarSearch);
   const commandPaletteOpen = useAppStore((state) => state.commandPaletteOpen);
   const cheatsheetOpen = useAppStore((state) => state.cheatsheetOpen);
@@ -99,13 +101,12 @@ export function HostsPage() {
 
   const editingHostId = searchParams.get("edit");
   const focusedHostId = searchParams.get("focus");
+  const detailsHostId = searchParams.get("details");
   const creatingHost = searchParams.get("new") === "1";
   const editingHost = allHosts.find((host) => host.id === editingHostId);
   const selectedHost =
-    filteredHosts.find((host) => host.id === focusedHostId) ??
-    allHosts.find((host) => host.id === focusedHostId) ??
-    filteredHosts[0] ??
-    allHosts[0];
+    filteredHosts.find((host) => host.id === focusedHostId);
+  const detailsHost = allHosts.find((host) => host.id === detailsHostId);
   const hostsById = Object.fromEntries(allHosts.map((host) => [host.id, host]));
   const updateParams = (updates: Record<string, string | null>) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -153,7 +154,7 @@ export function HostsPage() {
     setActiveTag("all");
     setFavoritesOnly(false);
     setQuery("");
-    updateParams({ focus: null });
+    updateParams({ focus: null, details: null });
   };
 
   // #113: quick-connect. Parse the typed target, persist it as an SSH host
@@ -231,6 +232,7 @@ export function HostsPage() {
   const navDisabled =
     creatingHost ||
     editingHost !== undefined ||
+    Boolean(detailsHost) ||
     hostPendingDelete !== null ||
     importReport !== null ||
     commandPaletteOpen ||
@@ -242,6 +244,175 @@ export function HostsPage() {
     onActivate: launchSession,
     enabled: !navDisabled,
   });
+
+  const renderHostDetails = (host: NonNullable<typeof detailsHost>) => {
+      const trustedKnownHost = hostSupportsTrustedKeys(host.protocol)
+        ? knownHosts.find(
+            (knownHost) => knownHost.hostname === host.hostname && knownHost.port === host.port
+          )
+        : undefined;
+      const environmentLines = formatEnvironmentVariables(host.environment)
+        .split("\n")
+        .filter(Boolean);
+      const visibleTags = host.tags.filter(
+        (tag) => tag.trim().toLowerCase() !== "favorite"
+      );
+
+      // #105: progressive disclosure. The expansion groups every
+      // host detail into three calm sections — Connection, Trust &
+      // activity, Environment & notes — instead of nine bordered
+      // cards. The outer wrapper (HostList) owns the only border, so
+      // sections here use light top-rules, not nested card chrome.
+      return (
+        <div className="space-y-3 text-[13px]">
+          <section>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+              Connection
+            </p>
+            <dl className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+              <div className="flex gap-3">
+                <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Identity</dt>
+                <dd className="min-w-0 text-slate-200">
+                  {host.protocol === "ssh"
+                    ? host.keyLabel || "Not assigned yet"
+                    : formatHostAddress(host)}
+                </dd>
+              </div>
+              <div className="flex gap-3">
+                <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Runtime</dt>
+                <dd className="min-w-0 text-slate-200">
+                  {host.protocol === "ssh"
+                    ? hostSupportsPortForwarding(host.protocol)
+                      ? `${host.forwardingCount} forwards · ${environmentLines.length} env`
+                      : formatHostProtocol(host.protocol)
+                    : `Native shell bridge · ${environmentLines.length} env`}
+                </dd>
+              </div>
+              <div className="flex gap-3 sm:col-span-2">
+                <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Path</dt>
+                <dd className="min-w-0 text-slate-400">
+                  {describeHostRuntime(
+                    host,
+                    host.jumpHostId && hostsById[host.jumpHostId]
+                      ? hostsById[host.jumpHostId].label
+                      : undefined
+                  )}
+                </dd>
+              </div>
+              {hostSupportsJumpHosts(host.protocol) ? (
+                <div className="flex gap-3">
+                  <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Jump host</dt>
+                  <dd className="min-w-0 text-slate-200">
+                    {host.jumpHostId && hostsById[host.jumpHostId]
+                      ? hostsById[host.jumpHostId].label
+                      : "Direct"}
+                  </dd>
+                </div>
+              ) : null}
+              {hostSupportsSftp(host.protocol) ? (
+                <div className="flex gap-3">
+                  <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">SFTP root</dt>
+                  <dd className="min-w-0 text-slate-200">{host.sftpRoot}</dd>
+                </div>
+              ) : null}
+              {visibleTags.length ? (
+                <div className="flex gap-3 sm:col-span-2">
+                  <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Tags</dt>
+                  <dd className="min-w-0 text-slate-400">{visibleTags.join(" · ")}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </section>
+
+          <section className="border-t border-slate-800/60 pt-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+              Trust &amp; activity
+            </p>
+            <dl className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+              {hostSupportsTrustedKeys(host.protocol) ? (
+                <div className="flex gap-3 sm:col-span-2">
+                  <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Known host</dt>
+                  <dd className="min-w-0 space-y-1">
+                    <p className="text-slate-200">
+                      {trustedKnownHost ? `${trustedKnownHost.algorithm} · trusted` : "Unverified"}
+                    </p>
+                    {trustedKnownHost ? (
+                      <p className="break-all text-[11px] text-slate-500">{trustedKnownHost.fingerprint}</p>
+                    ) : null}
+                    <p className="text-[11px] text-slate-500">
+                      Policy:{" "}
+                      {host.hostKeyPolicy === "requireTrusted"
+                        ? "Trusted key required"
+                        : "Unknown keys allowed"}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/keys?scanHost=${encodeURIComponent(host.id)}&autoScan=1`)
+                        }
+                        className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-slate-500 hover:text-white"
+                      >
+                        Manage trust
+                      </button>
+                      {trustedKnownHost ? (
+                        <button
+                          type="button"
+                          onClick={() => removeKnownHost(trustedKnownHost.id)}
+                          className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-200 transition hover:border-rose-400 hover:text-white"
+                        >
+                          Revoke trust
+                        </button>
+                      ) : null}
+                    </div>
+                  </dd>
+                </div>
+              ) : (
+                <div className="flex gap-3 sm:col-span-2">
+                  <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Trust</dt>
+                  <dd className="min-w-0 space-y-1">
+                    <p className="text-slate-200">No network trust required</p>
+                    <p className="text-[11px] text-slate-500">
+                      {host.protocol === "localShell"
+                        ? "Local shell sessions stay on this workstation."
+                        : host.protocol === "telnet"
+                          ? "Telnet sessions use the native PTY bridge and do not rely on SSH trust metadata."
+                          : host.protocol === "serial"
+                            ? "Serial sessions connect to a local device path and do not use network trust."
+                            : `${formatHostProtocol(host.protocol)} sessions use the native bridge without separate SSH trust metadata.`}
+                    </p>
+                  </dd>
+                </div>
+              )}
+              <div className="flex gap-3">
+                <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Last used</dt>
+                <dd className="min-w-0 text-slate-200">{formatRelativeTime(host.lastConnectedAt)}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="border-t border-slate-800/60 pt-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+              Environment &amp; notes
+            </p>
+            <div className="mt-2 grid gap-x-6 gap-y-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+              <div>
+                <p className="text-[11px] leading-5 text-slate-500">Session environment</p>
+                <pre className="mt-1 whitespace-pre-wrap break-all rounded-xl bg-slate-950/70 px-3 py-2 text-[11px] leading-5 text-cyan-100">
+                  {environmentLines.length ? environmentLines.join("\n") : "No env overrides"}
+                </pre>
+              </div>
+              <div>
+                <p className="text-[11px] leading-5 text-slate-500">Operator note</p>
+                <p className="mt-1 leading-6 text-slate-300">
+                  {host.note || "No note recorded for this host yet."}
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      );
+  };
 
   return (
     <>
@@ -316,6 +487,8 @@ export function HostsPage() {
           <>
             <HostFilterBar
               groups={groups}
+              query={query}
+              onQueryChange={setQuery}
               tags={tags}
               activeGroup={activeGroup}
               activeTag={activeTag}
@@ -329,192 +502,34 @@ export function HostsPage() {
               onImportSshConfig={openImportSshConfig}
               onResetFilters={resetFilters}
             />
-            <ImportSshCallout onImport={openImportSshConfig} />
+            <div className="tw-host-import-tip">
+              <ImportSshCallout onImport={openImportSshConfig} />
+            </div>
 
             <div className="min-h-0 flex-1">
               <HostList
                 hosts={filteredHosts}
-                hostsById={hostsById}
                 selectedHostId={selectedHost?.id}
-                onSelect={(hostId) => updateParams({ focus: hostId })}
+                onSelect={(hostId) => updateParams({ details: hostId })}
                 onConnect={launchSession}
                 onEdit={(hostId) => updateParams({ edit: hostId, new: null, focus: hostId })}
                 onDelete={setHostPendingDelete}
                 onToggleFavorite={toggleFavorite}
                 onCreateHost={() => updateParams({ new: "1", edit: null })}
-            renderExpandedContent={(host) => {
-              const trustedKnownHost = hostSupportsTrustedKeys(host.protocol)
-                ? knownHosts.find(
-                    (knownHost) => knownHost.hostname === host.hostname && knownHost.port === host.port
-                  )
-                : undefined;
-              const environmentLines = formatEnvironmentVariables(host.environment)
-                .split("\n")
-                .filter(Boolean);
-              const visibleTags = host.tags.filter(
-                (tag) => tag.trim().toLowerCase() !== "favorite"
-              );
-
-              // #105: progressive disclosure. The expansion groups every
-              // host detail into three calm sections — Connection, Trust &
-              // activity, Environment & notes — instead of nine bordered
-              // cards. The outer wrapper (HostList) owns the only border, so
-              // sections here use light top-rules, not nested card chrome.
-              return (
-                <div className="space-y-3 text-[13px]">
-                  <section>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-                      Connection
-                    </p>
-                    <dl className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                      <div className="flex gap-3">
-                        <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Identity</dt>
-                        <dd className="min-w-0 text-slate-200">
-                          {host.protocol === "ssh"
-                            ? host.keyLabel || "Not assigned yet"
-                            : formatHostAddress(host)}
-                        </dd>
-                      </div>
-                      <div className="flex gap-3">
-                        <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Runtime</dt>
-                        <dd className="min-w-0 text-slate-200">
-                          {host.protocol === "ssh"
-                            ? hostSupportsPortForwarding(host.protocol)
-                              ? `${host.forwardingCount} forwards · ${environmentLines.length} env`
-                              : formatHostProtocol(host.protocol)
-                            : `Native shell bridge · ${environmentLines.length} env`}
-                        </dd>
-                      </div>
-                      <div className="flex gap-3 sm:col-span-2">
-                        <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Path</dt>
-                        <dd className="min-w-0 text-slate-400">
-                          {describeHostRuntime(
-                            host,
-                            host.jumpHostId && hostsById[host.jumpHostId]
-                              ? hostsById[host.jumpHostId].label
-                              : undefined
-                          )}
-                        </dd>
-                      </div>
-                      {hostSupportsJumpHosts(host.protocol) ? (
-                        <div className="flex gap-3">
-                          <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Jump host</dt>
-                          <dd className="min-w-0 text-slate-200">
-                            {host.jumpHostId && hostsById[host.jumpHostId]
-                              ? hostsById[host.jumpHostId].label
-                              : "Direct"}
-                          </dd>
-                        </div>
-                      ) : null}
-                      {hostSupportsSftp(host.protocol) ? (
-                        <div className="flex gap-3">
-                          <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">SFTP root</dt>
-                          <dd className="min-w-0 text-slate-200">{host.sftpRoot}</dd>
-                        </div>
-                      ) : null}
-                      {visibleTags.length ? (
-                        <div className="flex gap-3 sm:col-span-2">
-                          <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Tags</dt>
-                          <dd className="min-w-0 text-slate-400">{visibleTags.join(" · ")}</dd>
-                        </div>
-                      ) : null}
-                    </dl>
-                  </section>
-
-                  <section className="border-t border-slate-800/60 pt-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-                      Trust &amp; activity
-                    </p>
-                    <dl className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                      {hostSupportsTrustedKeys(host.protocol) ? (
-                        <div className="flex gap-3 sm:col-span-2">
-                          <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Known host</dt>
-                          <dd className="min-w-0 space-y-1">
-                            <p className="text-slate-200">
-                              {trustedKnownHost ? `${trustedKnownHost.algorithm} · trusted` : "Unverified"}
-                            </p>
-                            {trustedKnownHost ? (
-                              <p className="break-all text-[11px] text-slate-500">{trustedKnownHost.fingerprint}</p>
-                            ) : null}
-                            <p className="text-[11px] text-slate-500">
-                              Policy:{" "}
-                              {host.hostKeyPolicy === "requireTrusted"
-                                ? "Trusted key required"
-                                : "Unknown keys allowed"}
-                            </p>
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  navigate(`/keys?scanHost=${encodeURIComponent(host.id)}&autoScan=1`)
-                                }
-                                className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-slate-500 hover:text-white"
-                              >
-                                Manage trust
-                              </button>
-                              {trustedKnownHost ? (
-                                <button
-                                  type="button"
-                                  onClick={() => removeKnownHost(trustedKnownHost.id)}
-                                  className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-200 transition hover:border-rose-400 hover:text-white"
-                                >
-                                  Revoke trust
-                                </button>
-                              ) : null}
-                            </div>
-                          </dd>
-                        </div>
-                      ) : (
-                        <div className="flex gap-3 sm:col-span-2">
-                          <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Trust</dt>
-                          <dd className="min-w-0 space-y-1">
-                            <p className="text-slate-200">No network trust required</p>
-                            <p className="text-[11px] text-slate-500">
-                              {host.protocol === "localShell"
-                                ? "Local shell sessions stay on this workstation."
-                                : host.protocol === "telnet"
-                                  ? "Telnet sessions use the native PTY bridge and do not rely on SSH trust metadata."
-                                  : host.protocol === "serial"
-                                    ? "Serial sessions connect to a local device path and do not use network trust."
-                                    : `${formatHostProtocol(host.protocol)} sessions use the native bridge without separate SSH trust metadata.`}
-                            </p>
-                          </dd>
-                        </div>
-                      )}
-                      <div className="flex gap-3">
-                        <dt className="w-24 shrink-0 text-[11px] leading-5 text-slate-500">Last used</dt>
-                        <dd className="min-w-0 text-slate-200">{formatRelativeTime(host.lastConnectedAt)}</dd>
-                      </div>
-                    </dl>
-                  </section>
-
-                  <section className="border-t border-slate-800/60 pt-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-                      Environment &amp; notes
-                    </p>
-                    <div className="mt-2 grid gap-x-6 gap-y-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
-                      <div>
-                        <p className="text-[11px] leading-5 text-slate-500">Session environment</p>
-                        <pre className="mt-1 whitespace-pre-wrap break-all rounded-xl bg-slate-950/70 px-3 py-2 text-[11px] leading-5 text-cyan-100">
-                          {environmentLines.length ? environmentLines.join("\n") : "No env overrides"}
-                        </pre>
-                      </div>
-                      <div>
-                        <p className="text-[11px] leading-5 text-slate-500">Operator note</p>
-                        <p className="mt-1 leading-6 text-slate-300">
-                          {host.note || "No note recorded for this host yet."}
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              );
-            }}
               />
             </div>
           </>
         )}
       </section>
+
+      <Modal
+        open={Boolean(detailsHost)}
+        title={detailsHost?.label ?? "Host details"}
+        description={detailsHost && formatHostAddress(detailsHost)}
+        onClose={() => updateParams({ details: null })}
+      >
+        {detailsHost && renderHostDetails(detailsHost)}
+      </Modal>
 
       <HostEditor
         key={editingHost?.id ?? (creatingHost ? "new" : "closed")}
