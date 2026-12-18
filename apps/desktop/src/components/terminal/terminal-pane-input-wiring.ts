@@ -1,6 +1,7 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { type IDisposable, type Terminal } from "xterm";
 import { type SessionSocketLike } from "../../lib/api";
+import { isPrimaryShortcut } from "../../lib/shortcuts";
 import { broadcastInput, useBroadcastStore } from "../../store/broadcast-store";
 import { type SessionConnectionState, type SessionTransport } from "../../types/session";
 
@@ -100,8 +101,7 @@ export function attachTerminalPaneInputWiring({
     if (event.type !== "keydown") {
       return true;
     }
-    const isMeta = event.metaKey || event.ctrlKey;
-    if (isMeta && (event.key === "f" || event.key === "F")) {
+    if (isPrimaryShortcut(event, "f") && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       setSearchOpen(true);
       return false;
