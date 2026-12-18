@@ -27,6 +27,13 @@ a dated version section at release time.
 
 - None.
 
+## 0.4.2 — 2026-12-18
+
+### [FIX]
+
+- Advertise local terminal capabilities to interactive tools and keep Control-F available to macOS shells. (#696)
+- Preserve terminal output and in-progress input when switching session tabs. (#698)
+
 ## 0.4.1 — 2026-12-18
 
 ### [FIX]
