@@ -232,7 +232,7 @@ export function SidebarGroups({ searchQuery }: SidebarGroupsProps) {
                         }
                       }}
                       onBlur={commitRename}
-                      className="flex-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-body text-slate-100 outline-none ring-1 ring-emerald-400/40 focus:ring-emerald-400"
+                      className="min-w-0 flex-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-body text-slate-100 outline-none ring-1 ring-blue-400/40 focus:ring-blue-400"
                     />
                   ) : (
                     <span

@@ -136,8 +136,9 @@ describe("src-tauri/capabilities/default.json", () => {
     // white panel under them.
     const css = readFileSync(join(repoRoot, "apps/desktop/src/styles/globals.css"), "utf8");
     const block = /\.tw-modal-surface\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(block).toContain("--shell-panel: #0d1724");
-    expect(block).toContain("--shell-text: #ebf2ff");
+    expect(block).toContain("color-scheme: dark");
+    expect(block).toContain("--shell-panel: #1b1d21");
+    expect(block).toContain("--shell-text: #e6e8ed");
   });
 
   it("#UX-2: banners sit on a theme-aware surface, not a bare tint over the dark body", () => {
