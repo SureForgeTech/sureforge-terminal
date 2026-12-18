@@ -216,32 +216,56 @@ func require(_ condition: Bool, _ message: String) {
     print("PASS: \(message)")
 }
 
-func verifyCursor(_ stage: String) {
-    let log = "cursor-" + stage
-    typeCommand("terminalcursor " + log)
-    require(waitFor(log + "-started"), "the shell starts Cursor Agent " + stage)
-    require(waitFor(log + ".log", containing: "Press any key to log in", seconds: 45), "Cursor Agent renders the login screen " + stage)
-    Thread.sleep(forTimeInterval: 1.5)
-    key(8, flags: .maskControl)
-    require(waitFor(log + "-returned"), "Cursor Agent returns to the parent shell " + stage)
-    Thread.sleep(forTimeInterval: 0.6)
-}
-
-verifyCursor("before")
-if ProcessInfo.processInfo.environment["TERMINAL_TEST_BASELINE"] != "1" {
-    typeCommand("terminalkeys")
-    require(waitFor("key-ready"), "local shell exposes xterm-256color and truecolor")
-    key(3, flags: .maskControl)
-    require(waitFor("key-passed"), "Control-F reaches the local shell as byte 0x06")
-    Thread.sleep(forTimeInterval: 0.5)
-}
+typeCommand("terminalfirst")
+require(waitFor("first-ready"), "the first shell wrote a scrollback marker")
 typeCommand("terminalopencode")
-require(waitFor("opencode.log", containing: "Loopback fixture", seconds: 45), "OpenCode opens the loopback model in its screen")
+require(waitFor("opencode.log", containing: "Loopback fixture", seconds: 45), "OpenCode opens its interactive screen")
 typeCommand("terminal-loopback-request")
-require(waitFor("opencode.log", containing: "terminal-loopback-response", seconds: 45), "OpenCode displays the streamed model response")
-key(8, flags: .maskControl)
-if !waitFor("opencode-returned", seconds: 4) {
-    key(8, flags: .maskControl)
+require(waitFor("request-started"), "the provider received the prompt before switching tabs")
+
+if let duplicate = find(root, named: "Duplicate tab") {
+    require(click(duplicate), "duplicate the local shell tab")
+} else {
+    require(false, "find the Duplicate tab action")
 }
-require(waitFor("opencode-returned"), "OpenCode returns to the parent shell")
-verifyCursor("after")
+for _ in 0..<25 {
+    if find(root, named: "Close Local Shell (2)") != nil && find(root, named: "Disconnect") != nil { break }
+    Thread.sleep(forTimeInterval: 0.4)
+}
+require(find(root, named: "Close Local Shell (2)") != nil, "a second shell tab opened")
+require(focusShellInput(), "focus the second shell")
+typeCommand("terminalcursor cursor-while")
+require(waitFor("cursor-while.log", containing: "Press any key to log in", seconds: 45), "Cursor opens in the foreground while OpenCode waits in the other tab")
+try Data().write(to: fixture.appendingPathComponent("allow-stream"), options: .atomic)
+require(waitFor("opencode.log", containing: "terminal-loopback-response"), "OpenCode receives a streamed response while its tab remains in the background")
+
+key(8, flags: .maskControl)
+require(waitFor("cursor-while-returned"), "Cursor returns to the second shell")
+typeCommand("terminalsecond")
+require(waitFor("second-ready"), "the second shell receives its own input")
+key(33, flags: [.maskCommand, .maskShift])
+Thread.sleep(forTimeInterval: 0.7)
+require(focusShellInput(), "focus the first shell after switching back")
+key(8, flags: .maskControl)
+if !waitFor("opencode-returned", seconds: 3) { key(8, flags: .maskControl) }
+require(waitFor("opencode-returned"), "OpenCode returns to its original shell")
+
+key(3, flags: .maskCommand)
+let searchField = "Find in terminal scrollback"
+for _ in 0..<20 {
+    if find(root, named: searchField) != nil { break }
+    Thread.sleep(forTimeInterval: 0.15)
+}
+require(find(root, named: searchField) != nil, "open scrollback search in the restored first tab")
+typeCommand("first-tab-scrollback", submit: false)
+for _ in 0..<30 {
+    if find(root, named: "1/1") != nil { break }
+    Thread.sleep(forTimeInterval: 0.15)
+}
+if ProcessInfo.processInfo.environment["TERMINAL_TEST_BASELINE"] == "1" {
+    let retained = find(root, named: "1/1") != nil
+    require(retained || find(root, named: "no match") != nil, "the signed baseline produced a scrollback search result")
+    print("Published v0.4.1 retained the first tab's scrollback: \(retained)")
+} else {
+    require(find(root, named: "1/1") != nil, "the first tab retains its scrollback from before the switch")
+}

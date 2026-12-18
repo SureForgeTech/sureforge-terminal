@@ -56,14 +56,11 @@ cat > "$TERMINAL_FIXTURE/bin/terminalcursor" <<'COMMAND'
 set -euo pipefail
 cd "$TERMINAL_FIXTURE/project"
 run_name=${1:-cursor}
-cursor_home=$(mktemp -d "$TERMINAL_FIXTURE/cursor-home.XXXXXXXX")
 log="$TERMINAL_FIXTURE/$run_name.log"
 stty size > "$TERMINAL_FIXTURE/$run_name-size"
 touch "$TERMINAL_FIXTURE/$run_name-started"
-/usr/bin/env -i HOME="$cursor_home" TMPDIR="$cursor_home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  SHELL=/bin/zsh LANG=en_US.UTF-8 TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-truecolor}" \
-  AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1 \
-  /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
+unset CI
+/usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
 touch "$TERMINAL_FIXTURE/$run_name-returned"
 COMMAND
 cat > "$TERMINAL_FIXTURE/bin/terminalkeys" <<'COMMAND'
@@ -83,6 +80,16 @@ try:
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, settings)
     os.close(fd)'
+COMMAND
+cat > "$TERMINAL_FIXTURE/bin/terminalfirst" <<'COMMAND'
+#!/bin/bash
+printf '%s\n' first-tab-scrollback
+touch "$TERMINAL_FIXTURE/first-ready"
+COMMAND
+cat > "$TERMINAL_FIXTURE/bin/terminalsecond" <<'COMMAND'
+#!/bin/bash
+printf '%s\n' second-tab-scrollback
+touch "$TERMINAL_FIXTURE/second-ready"
 COMMAND
 chmod +x "$TERMINAL_FIXTURE/bin/"*
 xcrun swiftc -target arm64-apple-macosx15.0 "$fixtures/driver.swift" -o "$TERMINAL_FIXTURE/driver"
