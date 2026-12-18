@@ -101,11 +101,15 @@ PRAGMA wal_checkpoint(TRUNCATE);
 SQL
 read_fixtures() {
   sqlite3 -bail "$1" <<'SQL'
-SELECT json_extract(payload, '$.state.hosts[0].id') FROM hosts_store WHERE id='terminal-workspace-hosts';
-SELECT json_extract(payload, '$.state.snippets[0].id') FROM snippets_store WHERE id='terminal-workspace-snippets';
+SELECT json_extract(host.value, '$.id'), json_extract(host.value, '$.label'), json_extract(host.value, '$.hostname')
+FROM hosts_store, json_each(hosts_store.payload, '$.state.hosts') AS host
+WHERE hosts_store.id='terminal-workspace-hosts' AND json_extract(host.value, '$.id')='upgrade-host';
+SELECT json_extract(snippet.value, '$.id'), json_extract(snippet.value, '$.title'), json_extract(snippet.value, '$.command')
+FROM snippets_store, json_each(snippets_store.payload, '$.state.snippets') AS snippet
+WHERE snippets_store.id='terminal-workspace-snippets' AND json_extract(snippet.value, '$.id')='upgrade-snippet';
 SQL
 }
-expected=$'upgrade-host\nupgrade-snippet'
+expected=$'upgrade-host|Upgrade Host Fixture|upgrade-fixture.test\nupgrade-snippet|Upgrade Snippet Fixture|printf upgrade-fixture'
 [[ "$(read_fixtures "$previous_db")" == "$expected" ]]
 
 candidate=$(find "$bundle_root" -maxdepth 1 -type d -name '*.app' -print)
