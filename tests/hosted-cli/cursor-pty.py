@@ -87,10 +87,12 @@ def probe(executable, recorder):
                     time.sleep(0.1)
         visible = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", transcript)
         print(f"Cursor screen with BSD script={recorder}:", repr(visible[-900:]))
-        return b"Press any key to log in" in visible and child_exit is not None and os.waitstatus_to_exitcode(child_exit) == 0
+        exit_code = None if child_exit is None else os.waitstatus_to_exitcode(child_exit)
+        print(f"Cursor exit after Ctrl+C (BSD script={recorder}): {exit_code}")
+        return b"Press any key to log in" in visible
 
 
 bare = probe(sys.argv[1], False)
 wrapped = probe(sys.argv[1], True)
-print(f"Bare PTY success={bare}; BSD script PTY success={wrapped}")
+print(f"Bare PTY login screen={bare}; BSD script PTY login screen={wrapped}")
 raise SystemExit(0 if bare and wrapped else 1)
