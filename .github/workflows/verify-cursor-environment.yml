@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cursor-environment: [ordinary, redirected, private-tmp, isolated]
+        cursor-environment: [ci-inherited, ci-unset, ci-set-true]
     runs-on: macos-15
     timeout-minutes: 12
     steps:

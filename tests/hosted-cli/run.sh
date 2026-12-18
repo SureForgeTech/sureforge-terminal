@@ -61,24 +61,18 @@ log="$TERMINAL_FIXTURE/$run_name.log"
 stty size > "$TERMINAL_FIXTURE/$run_name-size"
 touch "$TERMINAL_FIXTURE/$run_name-started"
 case "$TERMINAL_CURSOR_ENVIRONMENT" in
-  ordinary)
-    /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
-    ;;
-  redirected|private-tmp)
-    export HOME="$cursor_home"
-    export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
-    export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
-    if [[ "$TERMINAL_CURSOR_ENVIRONMENT" == private-tmp ]]; then export TMPDIR="$HOME"; fi
-    /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
-    ;;
-  isolated)
-    /usr/bin/env -i HOME="$cursor_home" TMPDIR="$cursor_home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  SHELL=/bin/zsh LANG=en_US.UTF-8 TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-truecolor}" \
-  AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1 \
-  /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
-    ;;
+  ci-inherited) ;;
+  ci-unset) unset CI ;;
+  ci-set-true) export CI=true ;;
   *) echo "Unknown Cursor test mode" >&2; exit 1 ;;
 esac
+case "${CI:-}" in
+  true) ci_state=true ;;
+  "") ci_state=unset-or-empty ;;
+  *) ci_state=other ;;
+esac
+printf 'Cursor fixture CI state: %s\n' "$ci_state" > "$TERMINAL_FIXTURE/$run_name-environment"
+/usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
 touch "$TERMINAL_FIXTURE/$run_name-returned"
 COMMAND
 cat > "$TERMINAL_FIXTURE/bin/terminalkeys" <<'COMMAND'
@@ -102,6 +96,7 @@ COMMAND
 chmod +x "$TERMINAL_FIXTURE/bin/"*
 xcrun swiftc -target arm64-apple-macosx15.0 "$fixtures/driver.swift" -o "$TERMINAL_FIXTURE/driver"
 if ! "$TERMINAL_FIXTURE/driver" "$app" "$TERMINAL_FIXTURE"; then
+  cat "$TERMINAL_FIXTURE"/cursor-*-environment 2>/dev/null || true
   python3 - "$TERMINAL_FIXTURE" <<'PYLOG'
 from pathlib import Path
 import re
@@ -115,3 +110,4 @@ for log in sorted(root.glob("cursor*.log")):
 PYLOG
   exit 1
 fi
+cat "$TERMINAL_FIXTURE"/cursor-*-environment 2>/dev/null || true
