@@ -1,4 +1,5 @@
 import { expect, test  } from "./helpers";
+import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 // Coverage for /sessions: mock session lifecycle, command-history toolbar,
 // and the workspace tab strip. Avoids unnecessary terminal interaction
@@ -6,20 +7,68 @@ import { expect, test  } from "./helpers";
 
 test.describe("sessions page", () => {
   test("on Mac Control-F stays in the shell and Command-F opens scrollback search", async ({ page }) => {
-    await page.addInitScript(() => {
+    // Keep the real xterm and session adapter connected to a disposable IPC stub.
+    const inputBytes: string[] = [];
+    await page.exposeFunction("recordTerminalInput", (data: string) => inputBytes.push(data));
+    await page.addInitScript((streamEventName) => {
       Object.defineProperty(navigator, "platform", { value: "MacIntel" });
-    });
+      const callbacks = new Map<number, (event: unknown) => void>();
+      let streamCallback: number | undefined;
+      Object.assign(window, {
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: "main" } },
+          transformCallback(callback: (event: unknown) => void) {
+            const id = callbacks.size + 1;
+            callbacks.set(id, callback);
+            return id;
+          },
+          async invoke(command: string, args?: { event?: string; handler?: number; request?: { data: string } }) {
+            switch (command) {
+              case "plugin:event|listen":
+                if (args?.event === streamEventName) streamCallback = args.handler;
+                return args?.handler;
+              case "terminal_workspace_protocol_runtime_status":
+                return { available: true, protocol: "localShell", message: "Local shell available." };
+              case "terminal_workspace_create_backend_session":
+                return { ok: true, sessionId: "session-fixture" };
+              case "terminal_workspace_list_session_forwards":
+                return { forwards: [] };
+              case "terminal_workspace_open_backend_session_stream":
+                if (streamCallback === undefined) throw new Error("Missing terminal stream listener");
+                callbacks.get(streamCallback)?.({
+                  payload: {
+                    kind: "message",
+                    sessionId: "session-fixture",
+                    streamId: "stream-fixture",
+                    data: JSON.stringify({ type: "status", state: "connected" }),
+                  },
+                });
+                return { ok: true, streamId: "stream-fixture" };
+              case "terminal_workspace_send_backend_session_stream":
+                await Reflect.get(window, "recordTerminalInput")(args?.request?.data);
+                return { ok: true };
+              default:
+                return { ok: true };
+            }
+          },
+        },
+      });
+    }, SESSION_STREAM_EVENT_NAME);
     await page.goto("/sessions");
     await page.getByRole("button", { name: "Open local terminal", exact: true }).click();
+    await expect(page.getByText("localShell · connected")).toBeVisible();
     const input = page.locator(".xterm-helper-textarea");
     const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
     await input.focus();
     await input.press("Control+f");
+    await expect.poll(() => inputBytes).toEqual(["\x06"]);
     await expect(find).toBeHidden();
     await expect(input).toBeFocused();
 
     await input.press("Meta+f");
     await expect(find).toBeFocused();
+    expect(inputBytes).toEqual(["\x06"]);
   });
 
   test("opens a mock session from the hosts inventory", async ({ page }) => {

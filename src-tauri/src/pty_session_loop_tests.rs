@@ -99,8 +99,16 @@ impl RecordingSink {
     }
 
     pub(crate) fn wait_for_output(&self, needle: &str) {
+        self.wait_for_output_after(0, needle);
+    }
+
+    fn wait_for_output_after(&self, offset: usize, needle: &str) {
         let deadline = Instant::now() + LOOP_TIME_LIMIT;
-        while !self.output().contains(needle) {
+        while !self
+            .output()
+            .get(offset..)
+            .is_some_and(|new_output| new_output.contains(needle))
+        {
             assert!(
                 Instant::now() < deadline,
                 "timed out waiting for {needle:?}; output so far: {:?}",
@@ -503,7 +511,7 @@ fn start_isolated_agent_cli(label: &str, command: &str) -> LoopRun {
 }
 
 #[test]
-#[ignore = "requires an installed OpenCode CLI with standalone mode"]
+#[ignore = "interactive UI landmarks verified with OpenCode 2.5.1"]
 fn external_loop_runs_interactive_opencode_and_returns_to_the_shell() {
     let run = start_isolated_agent_cli("OpenCode TUI", "opencode --standalone");
     run.sink.wait_for_output("ctrl+p");
@@ -515,8 +523,9 @@ fn external_loop_runs_interactive_opencode_and_returns_to_the_shell() {
     run.sink.wait_for_output(marker);
     run.send(NativeSessionCommand::Resize { cols: 80, rows: 22 });
     // First Ctrl+C clears the composer. A second on an empty prompt exits.
+    let before_clear = run.sink.output().len();
     run.send(NativeSessionCommand::Input("\x03".to_string()));
-    thread::sleep(Duration::from_millis(300));
+    run.sink.wait_for_output_after(before_clear, "Ask anything");
     run.send(NativeSessionCommand::Input("\x03".to_string()));
     run.finish();
 
@@ -527,7 +536,7 @@ fn external_loop_runs_interactive_opencode_and_returns_to_the_shell() {
 }
 
 #[test]
-#[ignore = "requires an installed Cursor Agent CLI"]
+#[ignore = "login screen landmark verified with Cursor Agent 2026.12.15-99da7c2"]
 fn external_loop_runs_cursor_agent_login_screen_and_returns_to_the_shell() {
     let run = start_isolated_agent_cli("Cursor Agent TUI", "cursor-agent");
     run.sink.wait_for_output("Press any key to log in");
