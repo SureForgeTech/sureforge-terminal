@@ -48,7 +48,7 @@ export function SettingsPreferencesSection() {
         <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
                 Workspace preferences
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -73,7 +73,7 @@ export function SettingsPreferencesSection() {
                     className={cn(
                       "rounded-[14px] border px-3 py-2 text-sm transition",
                       workspaceDensity === density
-                        ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100"
+                        ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100 shell-light:text-emerald-900"
                         : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                     )}
                   >
@@ -98,7 +98,7 @@ export function SettingsPreferencesSection() {
                 className={cn(
                   "mt-2 inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm transition",
                   terminalScreenReaderMode
-                    ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100"
+                    ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100 shell-light:text-emerald-900"
                     : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                 )}
               >
@@ -124,7 +124,7 @@ export function SettingsPreferencesSection() {
                   className={cn(
                     "mt-2 inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm transition",
                     redactCommandOutput
-                      ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100"
+                      ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100 shell-light:text-emerald-900"
                       : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                   )}
                 >
@@ -153,7 +153,7 @@ export function SettingsPreferencesSection() {
                 className={cn(
                   "mt-2 inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm transition",
                   sectionShortcutsEnabled
-                    ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100"
+                    ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-100 shell-light:text-emerald-900"
                     : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                 )}
               >
@@ -191,7 +191,7 @@ export function SettingsPreferencesSection() {
                 className={cn(
                   "mt-2 inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm transition",
                   demoModeEnabled
-                    ? "border-amber-400/50 bg-amber-400/10 text-amber-100"
+                    ? "border-amber-400/50 bg-amber-400/10 text-amber-100 shell-light:text-amber-950"
                     : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                 )}
               >
@@ -237,7 +237,7 @@ export function SettingsPreferencesSection() {
                         className={cn(
                           "rounded-[14px] border px-3 py-2 text-left transition",
                           selected
-                            ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-50"
+                            ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-50 shell-light:text-emerald-950"
                             : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                         )}
                       >
@@ -274,7 +274,7 @@ export function SettingsPreferencesSection() {
                           className={cn(
                             "rounded-[12px] border px-3 py-1.5 text-sm transition",
                             selected
-                              ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-50"
+                              ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-50 shell-light:text-emerald-950"
                               : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                           )}
                         >
@@ -316,7 +316,7 @@ export function SettingsPreferencesSection() {
                       className={cn(
                         "flex items-stretch gap-3 rounded-[14px] border px-3 py-2 text-left transition",
                         selected
-                          ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-50"
+                          ? "border-emerald-400/60 bg-emerald-400/10 text-emerald-50 shell-light:text-emerald-950"
                           : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                       )}
                     >
@@ -341,9 +341,9 @@ export function SettingsPreferencesSection() {
                             className={cn(
                               "rounded-full border px-1.5 py-0.5 text-[10px] uppercase tracking-[0.14em]",
                               option.mode === "auto"
-                                ? "border-sky-400/40 text-sky-200"
+                                ? "border-sky-400/40 text-sky-200 shell-light:text-sky-900"
                                 : option.mode === "light"
-                                  ? "border-amber-400/40 text-amber-200"
+                                  ? "border-amber-400/40 text-amber-200 shell-light:text-amber-900"
                                   : "border-slate-600 text-slate-300"
                             )}
                           >
@@ -364,7 +364,7 @@ export function SettingsPreferencesSection() {
 
         {/* T17-T20 polish: app-shell theme + native OS integrations. */}
         <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
             Appearance &amp; OS integration
           </p>
           <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -385,7 +385,7 @@ export function SettingsPreferencesSection() {
                   className={cn(
                     "rounded-2xl border px-3 py-1.5 text-sm capitalize transition",
                     appShellTheme === option
-                      ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-100"
+                      ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-100 shell-light:text-emerald-900"
                       : "border-slate-700 bg-slate-950/50 text-slate-300 hover:border-slate-500 hover:text-white"
                   )}
                 >

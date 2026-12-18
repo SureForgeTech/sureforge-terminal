@@ -139,7 +139,7 @@ export function SettingsTrustPolicySection({
         <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
                 Remote sync trust policy
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -152,7 +152,7 @@ export function SettingsTrustPolicySection({
               <button
                 type="button"
                 onClick={exportTrustPolicy}
-                className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
               >
                 Export trust policy
               </button>
@@ -195,7 +195,7 @@ export function SettingsTrustPolicySection({
                   className={cn(
                     "rounded-[14px] border px-3 py-2 text-sm transition",
                     trustPolicy.allowUnknownKeys
-                      ? "border-amber-400/50 bg-amber-400/10 text-amber-100"
+                      ? "border-amber-400/50 bg-amber-400/10 text-amber-100 shell-light:text-amber-950"
                       : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:text-white"
                   )}
                 >
@@ -241,7 +241,7 @@ export function SettingsTrustPolicySection({
                               setErrorMessage(undefined);
                               setStatusMessage(`Removed trusted sync key ${key.keyId}.`);
                             }}
-                            className="rounded-lg border border-rose-500/50 px-3 py-1.5 text-xs text-rose-200 transition hover:border-rose-400 hover:text-white"
+                            className="rounded-lg border border-rose-500/50 px-3 py-1.5 text-xs text-rose-200 shell-light:text-rose-800 transition hover:border-rose-400 hover:text-white"
                           >
                             Remove
                           </button>
@@ -341,7 +341,7 @@ export function SettingsTrustPolicySection({
                 <button
                   type="button"
                   onClick={submitTrustedKey}
-                  className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                  className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
                 >
                   {trustedKeyDraft.originalKeyId ? "Update key" : "Add key"}
                 </button>

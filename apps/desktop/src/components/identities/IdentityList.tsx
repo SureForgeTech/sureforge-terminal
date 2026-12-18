@@ -131,7 +131,7 @@ export function IdentityList({
                 <button
                   type="button"
                   onClick={() => onDelete(identity.id)}
-                  className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-xs text-rose-200 transition hover:border-rose-400 hover:text-white"
+                  className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-xs text-rose-200 shell-light:text-rose-800 transition hover:border-rose-400 hover:text-white"
                 >
                   Delete
                 </button>

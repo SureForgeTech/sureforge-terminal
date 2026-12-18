@@ -1,0 +1,1 @@
+- [FIX] Make Terminal Workspace sidebar and Settings legible in macOS light mode (#683)
