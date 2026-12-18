@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerBroadcastSender, useBroadcastStore } from "../../store/broadcast-store";
+import { useSessionsStore } from "../../store/sessions-store";
+import type { SessionTab } from "../../types/session";
 import { attachTerminalPaneInputWiring } from "./terminal-pane-input-wiring";
 
 // Broadcast input across several live sessions.
@@ -35,13 +37,25 @@ function createTerminal() {
 
 describe("broadcasting input to several sessions", () => {
   const container = { addEventListener: vi.fn() } as unknown as HTMLDivElement;
+  const currentTab: SessionTab = {
+    id: "current-tab",
+    title: "Current tab",
+    hostId: "fixture-host",
+    paneIds: ["pane-1", "pane-2", "pane-3"],
+    activePaneId: "pane-1",
+    splitDirection: "vertical",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
 
   beforeEach(() => {
     useBroadcastStore.setState({ enabled: false, paneIds: [] });
+    useSessionsStore.setState({ activeTabId: currentTab.id, tabs: [currentTab] });
   });
 
   afterEach(() => {
     useBroadcastStore.setState({ enabled: false, paneIds: [] });
+    useSessionsStore.setState({ activeTabId: undefined, tabs: [] });
   });
 
   function wire(paneId: string, socketSend: (payload: string) => void) {
@@ -118,5 +132,28 @@ describe("broadcasting input to several sessions", () => {
     expect(ownSocket).toHaveBeenCalledWith("ls\r");
 
     unregister();
+  });
+
+  it("keeps hidden-pane replies and stale broadcast destinations on their own streams", () => {
+    const hiddenTab = { ...currentTab, id: "old-tab", activePaneId: "old-pane", paneIds: ["old-pane"] };
+    useSessionsStore.setState({ tabs: [hiddenTab, currentTab] });
+    useBroadcastStore.setState({ enabled: true, paneIds: ["old-pane", "pane-2"] });
+    const hiddenSocket = vi.fn();
+    const activeRecipient = vi.fn();
+    const activeSocket = vi.fn();
+    const unregisterHidden = registerBroadcastSender("old-pane", hiddenSocket);
+    const unregisterActive = registerBroadcastSender("pane-2", activeRecipient);
+
+    wire("old-pane", hiddenSocket).emitData("\x1b[3;8R");
+    expect(hiddenSocket).toHaveBeenCalledExactlyOnceWith("\x1b[3;8R");
+    expect(activeRecipient).not.toHaveBeenCalled();
+
+    wire("pane-1", activeSocket).emitData("pwd\r");
+    expect(activeSocket).toHaveBeenCalledExactlyOnceWith("pwd\r");
+    expect(activeRecipient).toHaveBeenCalledExactlyOnceWith("pwd\r");
+    expect(hiddenSocket).toHaveBeenCalledTimes(1);
+
+    unregisterActive();
+    unregisterHidden();
   });
 });

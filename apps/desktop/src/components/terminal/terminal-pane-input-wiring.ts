@@ -3,6 +3,7 @@ import { type IDisposable, type Terminal } from "xterm";
 import { type SessionSocketLike } from "../../lib/api";
 import { isPrimaryShortcut } from "../../lib/shortcuts";
 import { broadcastInput, useBroadcastStore } from "../../store/broadcast-store";
+import { useSessionsStore } from "../../store/sessions-store";
 import { type SessionConnectionState, type SessionTransport } from "../../types/session";
 
 export interface TerminalContextMenuPosition {
@@ -116,14 +117,17 @@ export function attachTerminalPaneInputWiring({
       // default and says so on screen while it is on.
       const broadcast = useBroadcastStore.getState();
       if (broadcast.enabled) {
-        // The other panes taking part get the input as well. The pane being
-        // typed in is NOT one of them: it sends to its own session below, so
-        // its input never depends on the broadcast reaching it, and it is
-        // never delivered twice.
-        broadcastInput(
-          broadcast.paneIds.filter((candidate) => candidate !== paneId),
-          data
-        );
+        // Hidden terminals can still generate protocol replies. Keep those on
+        // their own stream, and check tab membership before sending so a
+        // stale broadcast list cannot send input to the previous tab.
+        const { activeTabId, tabs } = useSessionsStore.getState();
+        const activePaneIds = (tabs.find((tab) => tab.id === activeTabId) ?? tabs[0])?.paneIds;
+        if (activePaneIds?.includes(paneId)) {
+          broadcastInput(
+            broadcast.paneIds.filter((candidate) => candidate !== paneId && activePaneIds.includes(candidate)),
+            data
+          );
+        }
       }
       if (socketRef.current?.readyState === WebSocket.OPEN) {
         socketRef.current.sendInput(data);

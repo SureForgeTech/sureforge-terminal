@@ -92,9 +92,9 @@ export function SplitLayout({
       if (!entry) {
         return;
       }
-      setContainerSize(
-        Math.round(isVertical ? entry.contentRect.width : entry.contentRect.height)
-      );
+      const size = Math.round(isVertical ? entry.contentRect.width : entry.contentRect.height);
+      // Retain the last measured split ratio bounds while the tab is hidden.
+      if (size > 0) setContainerSize(size);
     });
     observer.observe(node);
     return () => observer.disconnect();
