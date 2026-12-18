@@ -89,7 +89,7 @@ echo "Published v$previous_version launched and created its workspace database."
 sqlite3 -bail "$previous_db" <<'SQL'
 INSERT INTO hosts_store (id, payload, updated_at)
 VALUES ('terminal-workspace-hosts',
-        '{"state":{"hosts":[{"id":"upgrade-host","label":"Upgrade Host Fixture","protocol":"ssh","hostname":"upgrade-fixture.test","port":22,"username":"fixture","authMethod":"none","privateKeyPath":"","group":"Fixture","note":"","tags":[],"favorite":false}]},"version":2}',
+        '{"state":{"hosts":[{"id":"upgrade-host","label":"Upgrade Host Fixture","protocol":"ssh","hostname":"upgrade-fixture.test","port":22,"username":"fixture","authMethod":"none","privateKeyPath":"","group":"Fixture","note":"","tags":[],"favorite":false,"keyLabel":"","hostKeyPolicy":"allowUnknown","agentForwarding":false,"environment":{},"sftpRoot":"/","snippetCount":0,"forwardingCount":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}]},"version":2}',
         '2026-01-01T00:00:00.000Z')
 ON CONFLICT(id) DO UPDATE SET payload=excluded.payload;
 INSERT INTO snippets_store (id, payload, updated_at)
