@@ -19,18 +19,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 2896d573c4fd2e4f60d54f69f88d3364769c054c
+          ref: 65e9caf7df00bc3cb3e5b66a8c30934de07bd031
           path: terminal
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Build the unsigned app from the exact main commit
+      - name: Build the unsigned app from the reviewed PR commit
         working-directory: terminal
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
-          test "$(git rev-parse HEAD)" = 2896d573c4fd2e4f60d54f69f88d3364769c054c
+          test "$(git rev-parse HEAD)" = 65e9caf7df00bc3cb3e5b66a8c30934de07bd031
           corepack enable
           npm run setup
           npm run native:bundle:preview
