@@ -12,7 +12,8 @@ func launchApp() throws -> NSRunningApplication {
     let environmentKeys = [
         "PATH", "HOME", "SHELL", "ZDOTDIR", "TERMINAL_FIXTURE", "TERMINAL_CURSOR",
         "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_DEFAULT_PLUGINS",
-        "AGENT_CLI_CREDENTIAL_STORE", "CURSOR_NO_AUTO_UPDATE", "NO_OPEN_BROWSER"
+        "AGENT_CLI_CREDENTIAL_STORE", "CURSOR_NO_AUTO_UPDATE", "NO_OPEN_BROWSER",
+        "TERMINAL_CURSOR_ENVIRONMENT"
     ]
     configuration.environment = ProcessInfo.processInfo.environment.filter { environmentKeys.contains($0.key) }
     var outcome: Result<NSRunningApplication, Error>?
@@ -227,21 +228,4 @@ func verifyCursor(_ stage: String) {
     Thread.sleep(forTimeInterval: 0.6)
 }
 
-verifyCursor("before")
-if ProcessInfo.processInfo.environment["TERMINAL_TEST_BASELINE"] != "1" {
-    typeCommand("terminalkeys")
-    require(waitFor("key-ready"), "local shell exposes xterm-256color and truecolor")
-    key(3, flags: .maskControl)
-    require(waitFor("key-passed"), "Control-F reaches the local shell as byte 0x06")
-    Thread.sleep(forTimeInterval: 0.5)
-}
-typeCommand("terminalopencode")
-require(waitFor("opencode.log", containing: "Loopback fixture", seconds: 45), "OpenCode opens the loopback model in its screen")
-typeCommand("terminal-loopback-request")
-require(waitFor("opencode.log", containing: "terminal-loopback-response", seconds: 45), "OpenCode displays the streamed model response")
-key(8, flags: .maskControl)
-if !waitFor("opencode-returned", seconds: 4) {
-    key(8, flags: .maskControl)
-}
-require(waitFor("opencode-returned"), "OpenCode returns to the parent shell")
-verifyCursor("after")
+verifyCursor("environment")

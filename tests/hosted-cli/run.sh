@@ -24,7 +24,7 @@ tar -xzf "$cursor_archive" --strip-components=1 -C "$TERMINAL_FIXTURE/cursor-dis
 export PATH="$TERMINAL_FIXTURE/bin:$TERMINAL_FIXTURE/opencode/node_modules/.bin:$PATH"
 export TERMINAL_CURSOR="$TERMINAL_FIXTURE/cursor-dist/cursor-agent"
 opencode --version
-"$TERMINAL_CURSOR" --version
+HOME="$TERMINAL_FIXTURE" "$TERMINAL_CURSOR" --version
 
 model_pid=
 cleanup() {
@@ -60,10 +60,25 @@ cursor_home=$(mktemp -d "$TERMINAL_FIXTURE/cursor-home.XXXXXXXX")
 log="$TERMINAL_FIXTURE/$run_name.log"
 stty size > "$TERMINAL_FIXTURE/$run_name-size"
 touch "$TERMINAL_FIXTURE/$run_name-started"
-/usr/bin/env -i HOME="$cursor_home" TMPDIR="$cursor_home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+case "$TERMINAL_CURSOR_ENVIRONMENT" in
+  ordinary)
+    /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
+    ;;
+  redirected|private-tmp)
+    export HOME="$cursor_home"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+    export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
+    if [[ "$TERMINAL_CURSOR_ENVIRONMENT" == private-tmp ]]; then export TMPDIR="$HOME"; fi
+    /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
+    ;;
+  isolated)
+    /usr/bin/env -i HOME="$cursor_home" TMPDIR="$cursor_home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
   SHELL=/bin/zsh LANG=en_US.UTF-8 TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-truecolor}" \
   AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1 \
   /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
+    ;;
+  *) echo "Unknown Cursor test mode" >&2; exit 1 ;;
+esac
 touch "$TERMINAL_FIXTURE/$run_name-returned"
 COMMAND
 cat > "$TERMINAL_FIXTURE/bin/terminalkeys" <<'COMMAND'
