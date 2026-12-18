@@ -2,8 +2,48 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-let process = pid_t(CommandLine.arguments[1])!
+let appURL = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let fixture = URL(fileURLWithPath: CommandLine.arguments[2])
+
+func launchApp() throws -> NSRunningApplication {
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    configuration.createsNewApplicationInstance = true
+    let environmentKeys = [
+        "PATH", "HOME", "SHELL", "ZDOTDIR", "TERMINAL_FIXTURE", "TERMINAL_CURSOR",
+        "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_DEFAULT_PLUGINS",
+        "AGENT_CLI_CREDENTIAL_STORE", "CURSOR_NO_AUTO_UPDATE", "NO_OPEN_BROWSER"
+    ]
+    configuration.environment = ProcessInfo.processInfo.environment.filter { environmentKeys.contains($0.key) }
+    var outcome: Result<NSRunningApplication, Error>?
+    NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
+        if let app {
+            outcome = .success(app)
+        } else {
+            outcome = .failure(error ?? CocoaError(.fileReadUnknown))
+        }
+    }
+    let deadline = Date().addingTimeInterval(45)
+    while outcome == nil && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    guard let outcome else { throw CocoaError(.userCancelled) }
+    return try outcome.get()
+}
+
+guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
+    print("Hosted runner has no Accessibility or keyboard event permission.")
+    exit(77)
+}
+let application: NSRunningApplication
+do {
+    application = try launchApp()
+} catch {
+    print("Launch Services failed to open the packaged app: \(error)")
+    exit(1)
+}
+let process = application.processIdentifier
+try String(process).write(to: fixture.appendingPathComponent("app.pid"), atomically: true, encoding: .utf8)
 
 func read<T>(_ element: AXUIElement, _ attribute: String) -> T? {
     var result: CFTypeRef?
@@ -102,10 +142,11 @@ func describe(_ element: AXUIElement, depth: Int = 0) {
 }
 
 func waitForFrontmost() -> Bool {
-    NSRunningApplication(processIdentifier: process)?.activate()
-    for _ in 0..<20 {
+    for _ in 0..<60 {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == process { return true }
-        Thread.sleep(forTimeInterval: 0.5)
+        if application.isTerminated { return false }
+        application.activate()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
     }
     return false
 }
@@ -121,12 +162,9 @@ func chooseTerminal() -> Bool {
     return false
 }
 
-if !AXIsProcessTrusted() || !CGPreflightPostEventAccess() {
-    print("Hosted runner has no Accessibility or keyboard event permission.")
-    exit(77)
-}
 guard waitForFrontmost() else {
-    print("The packaged app could not become the frontmost application on the hosted runner.")
+    print("The packaged app never became frontmost. Launch finished: \(application.isFinishedLaunching). Terminated: \(application.isTerminated). Activation policy: \(application.activationPolicy.rawValue).")
+    describe(AXUIElementCreateApplication(process))
     exit(1)
 }
 guard chooseTerminal() else {

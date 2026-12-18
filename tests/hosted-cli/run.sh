@@ -3,7 +3,7 @@ set -euo pipefail
 
 fixtures="$(cd "$(dirname "$0")" && pwd)"
 bundle_root=$1
-app=$(find "$bundle_root" -maxdepth 1 -name '*.app' -type d -print)
+app=$(find "$(cd "$bundle_root" && pwd -P)" -maxdepth 1 -name '*.app' -type d -print)
 test -d "$app"
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 test -x "$app/Contents/MacOS/$executable"
@@ -26,10 +26,11 @@ export TERMINAL_CURSOR="$TERMINAL_FIXTURE/cursor-dist/cursor-agent"
 opencode --version
 "$TERMINAL_CURSOR" --version
 
-app_pid=
 model_pid=
 cleanup() {
-  if [[ -n "$app_pid" ]]; then kill "$app_pid" 2>/dev/null || true; wait "$app_pid" || true; fi
+  if [[ -s "$TERMINAL_FIXTURE/app.pid" ]]; then
+    kill "$(cat "$TERMINAL_FIXTURE/app.pid")" 2>/dev/null || true
+  fi
   if [[ -n "$model_pid" ]]; then kill "$model_pid" 2>/dev/null || true; wait "$model_pid" || true; fi
 }
 trap cleanup EXIT
@@ -78,9 +79,4 @@ finally:
 COMMAND
 chmod +x "$TERMINAL_FIXTURE/bin/"*
 xcrun swiftc -target arm64-apple-macosx15.0 "$fixtures/driver.swift" -o "$TERMINAL_FIXTURE/driver"
-"$app/Contents/MacOS/$executable" >"$TERMINAL_FIXTURE/app.log" 2>&1 &
-app_pid=$!
-if ! "$TERMINAL_FIXTURE/driver" "$app_pid" "$TERMINAL_FIXTURE"; then
-  tail -25 "$TERMINAL_FIXTURE/app.log"
-  exit 1
-fi
+"$TERMINAL_FIXTURE/driver" "$app" "$TERMINAL_FIXTURE"
