@@ -5,6 +5,23 @@ import { expect, test  } from "./helpers";
 // (the headless xterm in CI is slow + brittle for keystroke-level tests).
 
 test.describe("sessions page", () => {
+  test("on Mac Control-F stays in the shell and Command-F opens scrollback search", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    });
+    await page.goto("/sessions");
+    await page.getByRole("button", { name: "Open local terminal", exact: true }).click();
+    const input = page.locator(".xterm-helper-textarea");
+    const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
+    await input.focus();
+    await input.press("Control+f");
+    await expect(find).toBeHidden();
+    await expect(input).toBeFocused();
+
+    await input.press("Meta+f");
+    await expect(find).toBeFocused();
+  });
+
   test("opens a mock session from the hosts inventory", async ({ page }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Open" }).first().click();

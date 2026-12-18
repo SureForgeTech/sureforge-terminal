@@ -1145,6 +1145,11 @@ fn build_external_command_session_spec(
             let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
             let mut command = CommandBuilder::new(shell);
             command.arg("-l");
+            // A Finder launch may supply no TERM, while a CLI launch may
+            // inherit one describing the enclosing terminal. The local PTY
+            // is rendered by our xterm.js pane in both cases.
+            command.env("TERM", "xterm-256color");
+            command.env("COLORTERM", "truecolor");
             if let Some(home_dir) = env::var_os("HOME") {
                 command.cwd(PathBuf::from(home_dir));
             }
@@ -7178,18 +7183,39 @@ mod tests {
     }
 
     #[test]
+    fn local_shell_advertises_the_terminal_panes_capabilities() {
+        let mut host = minimal_ssh_host();
+        host.protocol = "localShell".to_string();
+        let spec = build_external_command_session_spec(&host, "local-terminal-fixture")
+            .expect("local shell spec should build");
+
+        assert_eq!(
+            spec.command.get_env("TERM"),
+            Some(std::ffi::OsStr::new("xterm-256color"))
+        );
+        assert_eq!(
+            spec.command.get_env("COLORTERM"),
+            Some(std::ffi::OsStr::new("truecolor"))
+        );
+    }
+
+    #[test]
     fn local_shell_keeps_explicit_session_environment() {
         let mut host = minimal_ssh_host();
         host.protocol = "localShell".to_string();
-        host.environment = Some(HashMap::from([(
-            "TRUST_BOUNDARY_FIXTURE".to_string(),
-            "retained".to_string(),
-        )]));
+        host.environment = Some(HashMap::from([
+            ("TRUST_BOUNDARY_FIXTURE".to_string(), "retained".to_string()),
+            ("TERM".to_string(), "vt100".to_string()),
+        ]));
         let spec = build_external_command_session_spec(&host, "local-environment-fixture")
             .expect("local shell supports explicit environment");
         assert_eq!(
             spec.command.get_env("TRUST_BOUNDARY_FIXTURE"),
             Some(std::ffi::OsStr::new("retained"))
+        );
+        assert_eq!(
+            spec.command.get_env("TERM"),
+            Some(std::ffi::OsStr::new("vt100"))
         );
     }
 

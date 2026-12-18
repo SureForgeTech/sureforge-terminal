@@ -483,6 +483,65 @@ fn external_loop_runs_installed_agent_clis() {
     assert_torn_down(&run);
 }
 
+fn start_isolated_agent_cli(label: &str, command: &str) -> LoopRun {
+    let root = temp_cleanup_dir("agent-tui");
+    let script = format!(
+        concat!(
+            "exec env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin ",
+            "HOME=\"$PWD\" TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8 ",
+            "OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 ",
+            "AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1 ",
+            "/bin/sh -c {}",
+        ),
+        shell_quote(&format!(
+            "{command}; status=$?; printf 'shell-returned:%s:%s:end\\n' \"$status\" \"$(stty size)\"; exit \"$status\""
+        )),
+    );
+    let mut spec = shell_spec(&script, label, Vec::new(), Some(root.clone()));
+    spec.command.cwd(root);
+    start_external(Ok(spec), None)
+}
+
+#[test]
+#[ignore = "requires an installed OpenCode CLI with standalone mode"]
+fn external_loop_runs_interactive_opencode_and_returns_to_the_shell() {
+    let run = start_isolated_agent_cli("OpenCode TUI", "opencode --standalone");
+    run.sink.wait_for_output("ctrl+p");
+    assert!(run.sink.output().contains("\x1b[?1049h"));
+
+    // Type into the real composer without submitting a request to a provider.
+    let marker = "terminal-input-probe";
+    run.send(NativeSessionCommand::Input(marker.to_string()));
+    run.sink.wait_for_output(marker);
+    run.send(NativeSessionCommand::Resize { cols: 80, rows: 22 });
+    // First Ctrl+C clears the composer. A second on an empty prompt exits.
+    run.send(NativeSessionCommand::Input("\x03".to_string()));
+    thread::sleep(Duration::from_millis(300));
+    run.send(NativeSessionCommand::Input("\x03".to_string()));
+    run.finish();
+
+    assert!(run.sink.output().contains("\x1b[?1049l"));
+    assert!(run.sink.output().contains("shell-returned:0:22 80:end"));
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+#[test]
+#[ignore = "requires an installed Cursor Agent CLI"]
+fn external_loop_runs_cursor_agent_login_screen_and_returns_to_the_shell() {
+    let run = start_isolated_agent_cli("Cursor Agent TUI", "cursor-agent");
+    run.sink.wait_for_output("Press any key to log in");
+
+    run.send(NativeSessionCommand::Resize { cols: 80, rows: 22 });
+    // Ctrl+C exits the unauthenticated screen without initiating a browser login.
+    run.send(NativeSessionCommand::Input("\x03".to_string()));
+    run.finish();
+
+    assert!(run.sink.output().contains("shell-returned:0:22 80:end"));
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
 #[test]
 fn external_loop_applies_resize_to_the_pty() {
     let run = start_external(
