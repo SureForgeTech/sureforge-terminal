@@ -157,8 +157,10 @@ func waitFor(_ name: String, containing expected: String? = nil, seconds: Int = 
     let path = fixture.appendingPathComponent(name)
     for _ in 0..<(seconds * 5) {
         if let expected {
-            if let data = try? Data(contentsOf: path), String(decoding: data, as: UTF8.self).contains(expected) {
-                return true
+            if let data = try? Data(contentsOf: path) {
+                let text = String(decoding: data, as: UTF8.self)
+                    .replacingOccurrences(of: #"\u001b\[[0-?]*[ -/]*[@-~]"#, with: "", options: .regularExpression)
+                if text.contains(expected) { return true }
             }
         } else if FileManager.default.fileExists(atPath: path.path) {
             return true
@@ -182,7 +184,7 @@ key(3, flags: .maskControl)
 require(waitFor("key-passed"), "Control-F reaches the local shell as byte 0x06")
 Thread.sleep(forTimeInterval: 0.5)
 typeCommand("terminalopencode")
-require(waitFor("opencode.log", containing: "Terminal fixture", seconds: 45), "OpenCode opens the loopback model in its screen")
+require(waitFor("opencode.log", containing: "Loopback fixture", seconds: 45), "OpenCode opens the loopback model in its screen")
 typeCommand("terminal-loopback-request")
 require(waitFor("opencode.log", containing: "terminal-loopback-response", seconds: 45), "OpenCode displays the streamed model response")
 key(8, flags: .maskControl)
