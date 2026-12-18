@@ -324,6 +324,63 @@ fn closed_loopback_port() -> u16 {
 // ---- external-command loop -------------------------------------------------
 
 #[test]
+fn opening_a_session_replays_buffered_events_before_live_pty_output() {
+    struct StartupSink {
+        state: Arc<Mutex<NativeSessionState>>,
+        recording: RecordingSink,
+    }
+
+    impl SessionEventSink for StartupSink {
+        fn emit_stream_event(&self, event: SessionStreamEvent) {
+            // A producer needs this lock before it can send a live event.
+            assert!(
+                self.state.try_lock().is_err(),
+                "startup must exclude live emitters"
+            );
+            self.recording.emit_stream_event(event);
+        }
+    }
+
+    let registry = NativeSessionRegistry::default();
+    let session_id = next_session_id("startup");
+    let (command_sender, _receiver) = channel(NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY);
+    let state = Arc::new(Mutex::new(NativeSessionState {
+        buffered_messages: vec![encode_session_message(
+            "data",
+            json!({ "data": "prompt> " }),
+        )],
+        connection_state: "connecting".to_string(),
+        stream_id: None,
+    }));
+    insert_native_session(
+        &registry,
+        &session_id,
+        NativeSessionHandle {
+            command_sender,
+            host: local_host("localShell"),
+            state: state.clone(),
+        },
+    );
+    let sink = StartupSink {
+        state: state.clone(),
+        recording: RecordingSink::new(None),
+    };
+
+    let opened = open_native_session_stream(&sink, &registry, &session_id).expect("stream opens");
+    set_native_session_connection_state(&sink.recording, &session_id, &state, "connected");
+
+    assert_eq!(
+        state.lock_recover().stream_id.as_deref(),
+        Some(opened.stream_id.as_str())
+    );
+    assert_eq!(
+        sink.recording.timeline(),
+        ["status:connecting", "data", "status:connected"]
+    );
+    assert_eq!(sink.recording.output(), "prompt> ");
+}
+
+#[test]
 fn external_loop_streams_output_and_ends_cleanly_when_the_command_exits() {
     let run = start_external(
         Ok(shell_spec(

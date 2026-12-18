@@ -334,6 +334,33 @@ describe("backend runtime bridge", () => {
     expect(messages).toEqual(["hello from pty"]);
   });
 
+  it("replays the native handshake in order after listeners are installed", async () => {
+    const emit = (event: object) => eventBus.emit({
+      sessionId: "sess-1",
+      streamId: "stream-1",
+      ...event,
+    });
+    const connected = JSON.stringify({ type: "status", state: "connected" });
+    const invoke = vi.fn(async () => {
+      emit({ kind: "message", data: connected });
+      return { ok: true, streamId: "stream-1" };
+    });
+    setWindowStub({ __TAURI_INTERNALS__: { invoke } });
+
+    const socket = await openSessionSocket("sess-1");
+    emit({ kind: "message", data: "shell prompt" });
+    const received: string[] = [];
+    socket.addEventListener("message", (message) => received.push(message.data));
+    socket.addEventListener("error", (error) => received.push(error.message ?? ""));
+    socket.addEventListener("close", () => received.push("closed"));
+    emit({ kind: "error", message: "shell ended" });
+    emit({ kind: "close" });
+    await Promise.resolve();
+
+    expect(received).toEqual([connected, "shell prompt", "shell ended", "closed"]);
+    expect(socket.readyState).toBe(WebSocket.CLOSED);
+  });
+
   it("native socket ignores events for a different session or stream", async () => {
     const invoke = vi.fn(async (command: string) =>
       command === "terminal_workspace_open_backend_session_stream"

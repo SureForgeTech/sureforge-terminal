@@ -33,6 +33,7 @@ a dated version section at release time.
 
 - Send real keystrokes to native shells and retain browser WebSocket framing. (#684)
 - Keep host inventory rows and session tabs steady, with readable group names and more terminal space at the minimum window size. (#688)
+- Keep the initial native shell status and prompt when they arrive before the terminal starts listening. (#684)
 
 ## 0.4.0 — 2026-12-18
 

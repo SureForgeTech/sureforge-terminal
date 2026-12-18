@@ -306,6 +306,7 @@ class NativeSessionSocket implements SessionSocketLike {
     message: new Set<(event: SessionMessageEvent) => void>(),
   };
   private pendingEvents: SessionStreamEventPayload[] = [];
+  private listening = false;
   private streamId?: string;
   private unlisten?: UnlistenFn;
 
@@ -323,15 +324,18 @@ class NativeSessionSocket implements SessionSocketLike {
   ) {
     if (type === "message") {
       this.listeners.message.add(listener as SessionSocketListener<"message">);
-      return;
-    }
-
-    if (type === "error") {
+    } else if (type === "error") {
       this.listeners.error.add(listener as SessionSocketListener<"error">);
-      return;
+    } else {
+      this.listeners.close.add(listener as SessionSocketListener<"close">);
     }
 
-    this.listeners.close.add(listener as SessionSocketListener<"close">);
+    if (!this.listening) {
+      this.listening = true;
+      // The native bridge can emit status, data, and close before open resolves.
+      // Let the caller register its message, error, and close handlers together.
+      if (this.pendingEvents.length) queueMicrotask(() => this.flushPendingEvents());
+    }
   }
 
   close = () => {
@@ -426,11 +430,11 @@ class NativeSessionSocket implements SessionSocketLike {
   }
 
   private handleStreamEvent(event: SessionStreamEventPayload) {
-    if (event.sessionId !== this.sessionId) {
+    if (this.closed || event.sessionId !== this.sessionId) {
       return;
     }
 
-    if (!this.streamId) {
+    if (!this.streamId || !this.listening || this.pendingEvents.length > 0) {
       this.pendingEvents.push(event);
       return;
     }
@@ -472,7 +476,6 @@ class NativeSessionSocket implements SessionSocketLike {
 
       this.streamId = response.streamId;
       this.readyState = WebSocket.OPEN;
-      this.flushPendingEvents();
     } catch (error) {
       this.emit("error", {
         type: "error",
