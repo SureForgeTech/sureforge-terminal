@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Git tag to publish
+        description: Release version to package, for example v0.3.0
         required: true
         type: string
       release_channel:
@@ -14,70 +14,65 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
+
+concurrency:
+  group: terminal-macos-signing
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   release-macos:
-    # Signing secrets live only in the protected "release-signing" environment,
-    # which requires the owner's approval before this job can read them.
+    if: github.ref == 'refs/heads/main'
     environment: release-signing
-    # This job signs, notarizes and publishes, so it never runs on the
-    # shared self-hosted macOS pool (that pool executes pull-request code).
-    # The fallback label set below deliberately matches no runner: until a
-    # dedicated signing runner exists and RELEASE_MACOS_RUNNER_LABELS points
-    # at it, the job queues visibly instead of running somewhere unintended.
-    # Signing secrets are still injected by GitHub at run time; the "Import
-    # Developer ID certificate" step builds an isolated $RUNNER_TEMP keychain
-    # per run, so no key material persists on the runner.
-    runs-on: ${{ fromJSON(vars.RELEASE_MACOS_RUNNER_LABELS || '["self-hosted","macOS","release-signing"]') }}
+    runs-on: macos-15
     timeout-minutes: 90
 
     steps:
-      - name: Start with fresh Git metadata on self-hosted runners
-        working-directory: ${{ runner.temp }}
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          set -euo pipefail
-          workspace="${GITHUB_WORKSPACE:?}"
-          test "$workspace" != /
-          rm -rf -- "$workspace/.git"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Check signing environment protection
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          environment="repos/$GITHUB_REPOSITORY/environments/release-signing"
+          gh api "$environment" | jq -e '
+            .can_admins_bypass == false and
+            .deployment_branch_policy.custom_branch_policies == true and
+            any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)
+          ' > /dev/null
+          gh api "$environment/deployment-branch-policies" | jq -e '
+            [.branch_policies[] | [.type, .name]] == [["branch", "main"]]
+          ' > /dev/null
+
+      - name: Install the Bash version required by release scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install bash
+          echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
+
       - name: Resolve release metadata
         id: release_meta
         shell: bash
         env:
-          RELEASE_CHANNEL_INPUT: ${{ github.event.inputs.release_channel }}
-          RELEASE_TAG_INPUT: ${{ github.event.inputs.release_tag }}
+          RELEASE_CHANNEL_INPUT: ${{ inputs.release_channel }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            {
-              echo "tag=$RELEASE_TAG_INPUT"
-              echo "channel=$RELEASE_CHANNEL_INPUT"
-              echo "target=$GITHUB_SHA"
-            } >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            {
-              echo "tag=$GITHUB_REF_NAME"
-              echo "channel=stable"
-              echo "target=$GITHUB_SHA"
-            } >> "$GITHUB_OUTPUT"
-          else
-            VERSION="$(node -p "require('./package.json').version")"
-            {
-              echo "tag=v${VERSION}-verify.${GITHUB_RUN_NUMBER}"
-              echo "channel=preview"
-              echo "target=$GITHUB_SHA"
-            } >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          version=$(cat VERSION)
+          [[ "$RELEASE_TAG_INPUT" == "v$version" ]]
+          [[ "$RELEASE_CHANNEL_INPUT" =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "tag=$RELEASE_TAG_INPUT" >> "$GITHUB_OUTPUT"
+          echo "channel=$RELEASE_CHANNEL_INPUT" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -172,6 +167,8 @@ jobs:
 
       - name: Notarize signed bundle
         env:
+          MACOS_NOTARY_KEYCHAIN_PATH: ${{ runner.temp }}/termsnip-signing.keychain-db
+          NATIVE_RELEASE_REBUILD: "0"
           MACOS_SIGN_MODE: require
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
@@ -186,8 +183,7 @@ jobs:
         env:
           MACOS_RELEASE_CHANNEL: ${{ steps.release_meta.outputs.channel }}
           # #86: updater feed signing. When these are set, native:promote emits
-          # a signed .app.tar.gz + latest.json into the promotion dir (uploaded
-          # by the publish step).
+          # a signed .app.tar.gz + latest.json into the promotion directory.
           # #241: absent, promotion now FAILS rather than silently skipping them.
           # It used to continue, which is how v0.1.0 published with no update
           # feed and every installed copy's check 404'd (#224). Preview and local
@@ -198,21 +194,35 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: npm run native:promote
 
-      - name: Publish GitHub release
+      - name: Build the signed and notarized disk image
         env:
-          # #241: verified again here — promotion and publish are separate steps,
-          # so publish is the last point where the release contents are known.
-          REQUIRE_UPDATER_ARTIFACTS: "1"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
-          RELEASE_TARGET: ${{ steps.release_meta.outputs.target }}
+          MACOS_NOTARY_KEYCHAIN_PATH: ${{ runner.temp }}/termsnip-signing.keychain-db
           MACOS_RELEASE_CHANNEL: ${{ steps.release_meta.outputs.channel }}
-        run: npm run native:publish
+          REQUIRE_RELEASE_DMG: "1"
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_APP_PASSWORD: ${{ secrets.MACOS_NOTARY_APP_PASSWORD }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+        run: npm run native:dmg
 
-      # The signing keychain above is unlocked for 21600 s. On a persistent
-      # runner that would outlive the job, so always remove it and put the
-      # search list and default keychain back the way they were found.
+      - name: Stage the verified app and updater assets
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
+          RELEASE_CHANNEL: ${{ steps.release_meta.outputs.channel }}
+        run: |
+          set -euo pipefail
+          source_dir="artifacts/release/promoted/$RELEASE_CHANNEL/$RELEASE_TAG"
+          mkdir -p artifacts/github-release
+          app="terminal-workspace-macos-$RELEASE_TAG"
+          cp "$source_dir/$app.app.dmg" "$source_dir/$app.zip" "$source_dir/$app.app.tar.gz" \
+            "$source_dir/$app.app.tar.gz.sig" "$source_dir/latest.json" artifacts/github-release/
+          cd artifacts/github-release
+          shasum -a 256 "$app.app.dmg" "$app.zip" "$app.app.tar.gz" "$app.app.tar.gz.sig" latest.json > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > build-commit.txt
+
       - name: Remove signing keychain
         if: always()
         shell: bash
@@ -242,11 +252,9 @@ jobs:
           rm -f -- "$RUNNER_TEMP/termsnip-signing.p12" "$LIST_FILE" "$DEFAULT_FILE"
           security list-keychains -d user
 
-      - name: Upload promoted release artifacts
-        if: always() && hashFiles('artifacts/release/**') != ''
+      - name: Upload release assets for owner verification
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-release-${{ steps.release_meta.outputs.tag }}
           if-no-files-found: error
-          path: |
-            artifacts/release
+          path: artifacts/github-release/
