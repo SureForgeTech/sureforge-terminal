@@ -230,7 +230,9 @@ if !waitFor("opencode-returned", seconds: 4) {
     key(8, flags: .maskControl)
 }
 require(waitFor("opencode-returned"), "OpenCode returns to the parent shell")
+Thread.sleep(forTimeInterval: 0.7)
 typeCommand("terminalcursor")
+require(waitFor("cursor-started"), "the shell starts the Cursor Agent fixture command")
 require(waitFor("cursor.log", containing: "Press any key to log in", seconds: 45), "Cursor Agent renders the login screen")
 key(8, flags: .maskControl)
 require(waitFor("cursor-returned"), "Cursor Agent returns to the parent shell")

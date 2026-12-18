@@ -56,6 +56,9 @@ cat > "$TERMINAL_FIXTURE/bin/terminalcursor" <<'COMMAND'
 set -euo pipefail
 cd "$TERMINAL_FIXTURE/project"
 export HOME="$TERMINAL_FIXTURE/cursor-home"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
+touch "$TERMINAL_FIXTURE/cursor-started"
 /usr/bin/script -qF "$TERMINAL_FIXTURE/cursor.log" "$TERMINAL_CURSOR"
 touch "$TERMINAL_FIXTURE/cursor-returned"
 COMMAND
@@ -79,4 +82,19 @@ finally:
 COMMAND
 chmod +x "$TERMINAL_FIXTURE/bin/"*
 xcrun swiftc -target arm64-apple-macosx15.0 "$fixtures/driver.swift" -o "$TERMINAL_FIXTURE/driver"
-"$TERMINAL_FIXTURE/driver" "$app" "$TERMINAL_FIXTURE"
+if ! "$TERMINAL_FIXTURE/driver" "$app" "$TERMINAL_FIXTURE"; then
+  python3 - "$TERMINAL_FIXTURE/cursor.log" <<'PYLOG'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+if not path.exists():
+    print("Cursor transcript was never created.")
+else:
+    raw = path.read_bytes()
+    visible = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", b"", raw)
+    print("Last visible Cursor output:", repr(visible[-1800:].decode("utf-8", "replace")))
+PYLOG
+  exit 1
+fi
