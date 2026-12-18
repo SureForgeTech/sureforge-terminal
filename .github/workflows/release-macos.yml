@@ -167,6 +167,8 @@ jobs:
 
       - name: Notarize signed bundle
         env:
+          MACOS_NOTARY_KEYCHAIN_PATH: ${{ runner.temp }}/termsnip-signing.keychain-db
+          NATIVE_RELEASE_REBUILD: "0"
           MACOS_SIGN_MODE: require
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
@@ -192,6 +194,19 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: npm run native:promote
 
+      - name: Build the signed and notarized disk image
+        env:
+          MACOS_NOTARY_KEYCHAIN_PATH: ${{ runner.temp }}/termsnip-signing.keychain-db
+          MACOS_RELEASE_CHANNEL: ${{ steps.release_meta.outputs.channel }}
+          REQUIRE_RELEASE_DMG: "1"
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_APP_PASSWORD: ${{ secrets.MACOS_NOTARY_APP_PASSWORD }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+        run: npm run native:dmg
+
       - name: Stage the verified app and updater assets
         shell: bash
         env:
@@ -202,10 +217,10 @@ jobs:
           source_dir="artifacts/release/promoted/$RELEASE_CHANNEL/$RELEASE_TAG"
           mkdir -p artifacts/github-release
           app="terminal-workspace-macos-$RELEASE_TAG"
-          cp "$source_dir/$app.zip" "$source_dir/$app.app.tar.gz" \
+          cp "$source_dir/$app.app.dmg" "$source_dir/$app.zip" "$source_dir/$app.app.tar.gz" \
             "$source_dir/$app.app.tar.gz.sig" "$source_dir/latest.json" artifacts/github-release/
           cd artifacts/github-release
-          shasum -a 256 "$app.zip" "$app.app.tar.gz" "$app.app.tar.gz.sig" latest.json > SHA256SUMS
+          shasum -a 256 "$app.app.dmg" "$app.zip" "$app.app.tar.gz" "$app.app.tar.gz.sig" latest.json > SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > build-commit.txt
 
       - name: Remove signing keychain

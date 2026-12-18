@@ -1,1 +1,1 @@
-- [INTERNAL] Stage signed macOS packages for owner verification on GitHub-hosted runners (#224)
+- [INTERNAL] Stage the signed macOS installer and updater on GitHub-hosted runners for owner verification (#682)

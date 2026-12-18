@@ -16,9 +16,10 @@ See [macOS releases on GitHub Actions](hosted-macos-releases.md) for the shared 
   for acceptance, staples the ticket, recreates the zip, and updates the manifest.
 - `npm run native:promote` is the local promotion gate. It copies the notarized release into the
   stable channel directory with the manifest, checksum file, and release notes.
-- `npm run native:dmg` builds the notarized + stapled `.dmg` installer from the stapled `.app` and
-  places it in the promotion directory so `native:publish` uploads it. Run it after
-  `native:promote`; it skips cleanly when no notary keychain profile is configured.
+- `npm run native:dmg` builds the drag-to-Applications installer from the stapled app and signs,
+  notarizes, and verifies the image itself. Run it after `native:promote`. It uses the same
+  notarization credentials as the app. A local run skips when credentials are absent.
+  Set `REQUIRE_RELEASE_DMG=1` to require the installer, as the hosted workflow does.
 - `npm run native:publish:dry-run` validates the promoted GitHub release asset set without
   publishing it, and reports the gates a real publish would apply: whether the release target is
   the commit the assets were built from, whether that commit is contained in `main`, whether the
@@ -55,7 +56,7 @@ See [macOS releases on GitHub Actions](hosted-macos-releases.md) for the shared 
 
 Run the workflow from `main` on the standard GitHub-hosted Apple Silicon runner. It checks that the `release-signing` environment admits only `main`, has a named reviewer, and disables administrator bypass. Populate that protected environment with the Developer ID, Apple notarization and Tauri updater signing credentials listed below.
 
-The workflow installs modern Bash, signs and notarizes the app, and stages the stapled app ZIP, signed updater payload and feed, checksums, and build commit as an Actions artifact. Download this artifact to verify the installer and the manual upgrade from the currently published version. Then attach the verified assets to the draft matching the build commit and publish the release. Build a DMG separately if required.
+The workflow installs modern Bash, signs and notarizes the app, and stages the signed and notarized drag-to-Applications DMG, stapled app ZIP, signed updater payload and feed, checksums, and build commit as an Actions artifact. Download this artifact to verify the installer and the manual upgrade from the currently published version. Then attach the verified assets to the draft matching the build commit and publish the release. Make the DMG the primary Mac download.
 
 Publishing also requires the promoted bundle's build commit to be contained in `main`. Before any
 tag lookup, release creation or upload, `native-publish-release.sh` compares `<built commit>...main`

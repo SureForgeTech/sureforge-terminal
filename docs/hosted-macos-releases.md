@@ -12,7 +12,7 @@ Use this process when adding an Apple Silicon app in a public SureForgeTech repo
 
 | App | Hosted runner | Artifacts from the packaging workflow |
 | --- | --- | --- |
-| Terminal Workspace | `macos-15` | Notarized app ZIP, signed Tauri updater archive and signature, update feed, checksums, and build commit |
+| Terminal Workspace | `macos-15` | Signed and notarized drag-to-Applications DMG, app ZIP, signed Tauri updater archive and signature, update feed, checksums, and build commit |
 | Capture | `macos-26` | App and Apple Silicon Parakeet helper disk images, checksums, and commit provenance |
 
 Use the app-specific release instructions for the credential names and packaging commands. Terminal's instructions are in [Release](release.md). Capture's are in [Capture release process](https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/release/release-process.md).

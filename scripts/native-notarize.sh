@@ -4,104 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/load-env.sh"
 MANIFEST_PATH="$ROOT_DIR/artifacts/release/latest-macos-release.json"
-NOTARY_PROFILE="${MACOS_NOTARY_PROFILE:-${NOTARY_PROFILE:-}}"
-NOTARY_KEY_ID="${MACOS_NOTARY_KEY_ID:-${NOTARY_KEY_ID:-}}"
-NOTARY_ISSUER="${MACOS_NOTARY_ISSUER:-${NOTARY_ISSUER:-}}"
-NOTARY_KEY_PATH="${MACOS_NOTARY_KEY_PATH:-${NOTARY_KEY_PATH:-}}"
-NOTARY_KEY_CONTENT="${MACOS_NOTARY_KEY_CONTENT:-${NOTARY_KEY_CONTENT:-}}"
-NOTARY_KEY_BASE64="${MACOS_NOTARY_KEY_BASE64:-${MACOS_NOTARY_KEY_B64:-${NOTARY_KEY_BASE64:-}}}"
-NOTARY_APPLE_ID="${MACOS_NOTARY_APPLE_ID:-${APPLE_ID:-}}"
-NOTARY_APP_PASSWORD="${MACOS_NOTARY_APP_PASSWORD:-${APPLE_APP_PASSWORD:-}}"
-NOTARY_TEAM_ID="${MACOS_NOTARY_TEAM_ID:-${APPLE_TEAM_ID:-${TEAM_ID:-}}}"
+source "$ROOT_DIR/scripts/native-notary-auth.sh"
 REBUILD_RELEASE="${NATIVE_RELEASE_REBUILD:-1}"
 NOTARY_DRY_RUN="${MACOS_NOTARY_DRY_RUN:-0}"
-NOTARY_AUTH_MODE=""
-NOTARY_KEY_SOURCE=""
-TEMP_KEY_PATH=""
-
-cleanup() {
-  if [[ -n "$TEMP_KEY_PATH" && -f "$TEMP_KEY_PATH" ]]; then
-    rm -f "$TEMP_KEY_PATH"
-  fi
-}
-
-trap cleanup EXIT
-
-decode_base64_to_file() {
-  local encoded_value="$1"
-  local destination_path="$2"
-
-  ENCODED_VALUE="$encoded_value" DESTINATION_PATH="$destination_path" python3 <<'PY'
-import base64
-import os
-from pathlib import Path
-
-destination = Path(os.environ["DESTINATION_PATH"])
-destination.write_bytes(base64.b64decode(os.environ["ENCODED_VALUE"]))
-PY
-}
-
-build_notary_auth_args() {
-  local -n auth_args_ref=$1
-
-  if [[ -z "$NOTARY_KEY_PATH" && -n "$NOTARY_KEY_CONTENT" ]]; then
-    TEMP_KEY_PATH="$(mktemp "${TMPDIR:-/tmp}/terminal-workspace-notary-key.XXXXXX.p8")"
-    printf '%s' "$NOTARY_KEY_CONTENT" >"$TEMP_KEY_PATH"
-    NOTARY_KEY_PATH="$TEMP_KEY_PATH"
-    NOTARY_KEY_SOURCE="content"
-  fi
-
-  if [[ -z "$NOTARY_KEY_PATH" && -n "$NOTARY_KEY_BASE64" ]]; then
-    TEMP_KEY_PATH="$(mktemp "${TMPDIR:-/tmp}/terminal-workspace-notary-key.XXXXXX.p8")"
-    decode_base64_to_file "$NOTARY_KEY_BASE64" "$TEMP_KEY_PATH"
-    NOTARY_KEY_PATH="$TEMP_KEY_PATH"
-    NOTARY_KEY_SOURCE="base64"
-  fi
-
-  if [[ -n "$NOTARY_KEY_PATH" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER" ]]; then
-    NOTARY_AUTH_MODE="app-store-connect-key"
-    if [[ -z "$NOTARY_KEY_SOURCE" ]]; then
-      NOTARY_KEY_SOURCE="path"
-    fi
-    auth_args_ref=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
-    return
-  fi
-
-  if [[ -n "$NOTARY_APPLE_ID" && -n "$NOTARY_APP_PASSWORD" && -n "$NOTARY_TEAM_ID" ]]; then
-    # #378: notarytool's own --password puts the app-specific password on argv,
-    # where every local process can read it. `store-credentials` reads the
-    # password from stdin when --password is omitted, so stage the credential
-    # in a keychain profile once and authenticate through the profile —
-    # which is also the only form native-dmg.sh accepts.
-    NOTARY_AUTH_MODE="apple-id"
-    # The profile persists in the login keychain (notarytool offers no delete),
-    # exactly like the operator-managed MACOS_NOTARY_PROFILE mode; a stable
-    # name means re-runs overwrite rather than accumulate, and two concurrent
-    # runs with the same Apple ID simply share one credential. CI should use
-    # the App Store Connect key mode, which stays in files that are removed.
-    NOTARY_PROFILE="${NOTARY_PROFILE:-terminal-workspace-notary}"
-    if ! printf '%s\n' "$NOTARY_APP_PASSWORD" | xcrun notarytool store-credentials "$NOTARY_PROFILE" \
-        --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" >/dev/null; then
-      echo "Could not store Apple ID notarization credentials in keychain profile '$NOTARY_PROFILE'." >&2
-      exit 1
-    fi
-    echo "Apple ID notarization credentials stored in keychain profile '$NOTARY_PROFILE' (reuse it with MACOS_NOTARY_PROFILE=$NOTARY_PROFILE, e.g. for native:dmg)."
-    auth_args_ref=(--keychain-profile "$NOTARY_PROFILE")
-    return
-  fi
-
-  if [[ -n "$NOTARY_PROFILE" ]]; then
-    NOTARY_AUTH_MODE="keychain-profile"
-    auth_args_ref=(--keychain-profile "$NOTARY_PROFILE")
-    return
-  fi
-
-  echo "Provide MACOS_NOTARY_PROFILE, App Store Connect key credentials, or Apple ID notarization credentials." >&2
-  exit 1
-}
+trap cleanup_notary_key EXIT
 
 declare -a NOTARY_AUTH_ARGS=()
-build_notary_auth_args NOTARY_AUTH_ARGS
+if ! build_notary_auth_args NOTARY_AUTH_ARGS; then
+  echo "Could not configure notarization. Provide a keychain profile, App Store Connect key, or Apple ID credentials." >&2
+  exit 1
+fi
 
 if [[ "$NOTARY_DRY_RUN" == "1" ]]; then
   echo "mode=$NOTARY_AUTH_MODE"

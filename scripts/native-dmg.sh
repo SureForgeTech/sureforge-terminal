@@ -3,32 +3,35 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/load-env.sh"
+source "$ROOT_DIR/scripts/native-notary-auth.sh"
 MANIFEST_PATH="$ROOT_DIR/artifacts/release/latest-macos-release.json"
 CHANNEL="${MACOS_RELEASE_CHANNEL:-stable}"
-NOTARY_PROFILE="${MACOS_NOTARY_PROFILE:-${NOTARY_PROFILE:-}}"
 VOLUME_NAME="Terminal Workspace"
 STAGING_DIR=""
-NOTARY_SUBMIT_JSON=""
+DMG_WORK_DIR=""
 
 cleanup() {
+  cleanup_notary_key
   if [[ -n "$STAGING_DIR" && -d "$STAGING_DIR" ]]; then
     rm -rf "$STAGING_DIR"
   fi
-  if [[ -n "$NOTARY_SUBMIT_JSON" && -f "$NOTARY_SUBMIT_JSON" ]]; then
-    rm -f "$NOTARY_SUBMIT_JSON"
+  if [[ -n "$DMG_WORK_DIR" && -d "$DMG_WORK_DIR" ]]; then
+    rm -rf "$DMG_WORK_DIR"
   fi
 }
 
 trap cleanup EXIT
 
-# Gate the DMG on notary credentials, mirroring how native-promote.sh gates the
-# updater feed on TAURI_SIGNING_PRIVATE_KEY. Without a notary profile we cannot
-# notarize + staple the DMG, so skip cleanly (exit 0) and let the rest of the
-# release proceed exactly as before. The DMG is notarized via the keychain
-# profile that the local signed-release path uses (team 2R4WAH4R53).
-if [[ -z "$NOTARY_PROFILE" ]]; then
-  echo "Skipping DMG build (no notary keychain profile; set MACOS_NOTARY_PROFILE or NOTARY_PROFILE)."
+declare -a NOTARY_AUTH_ARGS=()
+auth_status=0
+build_notary_auth_args NOTARY_AUTH_ARGS || auth_status=$?
+if [[ "$auth_status" == "3" && "${REQUIRE_RELEASE_DMG:-0}" != "1" ]]; then
+  echo "Skipping DMG build because notarization credentials are absent."
   exit 0
+fi
+if [[ "$auth_status" != "0" ]]; then
+  echo "Could not configure notarization for the release DMG." >&2
+  exit 1
 fi
 
 if [[ ! -f "$MANIFEST_PATH" ]]; then
@@ -57,12 +60,14 @@ const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 console.log(manifest.bundle?.path || "");
 console.log(manifest.notarization?.status || "");
 console.log(manifest.notarization?.stapleValidateStatus || "");
+console.log(manifest.signing?.performed ? manifest.signing.identity || "" : "");
 NODE
 )
 
 APP_PATH="${APP_INFO[0]}"
 NOTARY_STATUS="${APP_INFO[1]}"
 STAPLE_VALIDATE_STATUS="${APP_INFO[2]}"
+SIGNING_IDENTITY="${APP_INFO[3]}"
 
 if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
   echo "Cannot locate the notarized .app bundle from the manifest: '$APP_PATH'." >&2
@@ -76,6 +81,12 @@ if [[ "$NOTARY_STATUS" != "Accepted" || "$STAPLE_VALIDATE_STATUS" != "passed" ]]
   exit 1
 fi
 
+if [[ -z "$SIGNING_IDENTITY" ]]; then
+  echo "Release manifest has no app signing identity." >&2
+  exit 1
+fi
+codesign --verify --deep --strict "$APP_PATH"
+
 # The DMG lands directly in the promotion directory that native-promote.sh
 # created, so native-publish-release.sh uploads it with the rest of the release.
 # Promote must run first.
@@ -88,7 +99,8 @@ fi
 
 # Slug name (no spaces) keeps the published GitHub asset URL clean.
 DMG_NAME="terminal-workspace-macos-v$VERSION.app.dmg"
-DMG_PATH="$PROMOTION_ROOT/$DMG_NAME"
+DMG_WORK_DIR="$(mktemp -d "$(dirname "$PROMOTION_ROOT")/.dmg-build.XXXXXX")"
+DMG_PATH="$DMG_WORK_DIR/$DMG_NAME"
 
 # 1. Stage the notarized + stapled .app plus an /Applications symlink so the DMG
 #    opens with the familiar drag-to-Applications installer layout.
@@ -105,12 +117,13 @@ hdiutil create \
   -format UDZO \
   "$DMG_PATH"
 
-# 3. Notarize the DMG itself and wait for Apple's verdict.
-echo "Submitting $DMG_NAME for notarization with profile $NOTARY_PROFILE..."
-NOTARY_SUBMIT_JSON="$(mktemp "${TMPDIR:-/tmp}/terminal-workspace-dmg-notary.XXXXXX.json")"
+# 3. Sign and notarize the disk image as well as the app it contains.
+codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$DMG_PATH"
+echo "Submitting $DMG_NAME for notarization..."
+NOTARY_SUBMIT_JSON="$DMG_WORK_DIR/notary-submit.json"
 xcrun notarytool submit \
   "$DMG_PATH" \
-  --keychain-profile "$NOTARY_PROFILE" \
+  "${NOTARY_AUTH_ARGS[@]}" \
   --wait \
   --output-format json >"$NOTARY_SUBMIT_JSON"
 
@@ -129,6 +142,10 @@ fi
 # 4. Staple the notarization ticket to the DMG and verify it offline.
 xcrun stapler staple "$DMG_PATH"
 xcrun stapler validate "$DMG_PATH"
+codesign --verify --strict "$DMG_PATH"
+hdiutil verify "$DMG_PATH"
+mv -f "$DMG_PATH" "$PROMOTION_ROOT/$DMG_NAME"
+DMG_PATH="$PROMOTION_ROOT/$DMG_NAME"
 
 DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 
