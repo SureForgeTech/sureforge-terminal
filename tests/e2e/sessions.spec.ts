@@ -10,11 +10,13 @@ test.describe("sessions page", () => {
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByText("mock · connected")).toBeVisible();
-    await expect(page.getByText("Session workspace")).toBeVisible();
+    await expect(page.getByTestId("terminal-tab-strip")).toBeVisible();
   });
 
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {
     await page.goto("/sessions");
+    await expect(page.getByLabel("Search command history")).toBeHidden();
+    await page.getByText("Command history", { exact: true }).click();
     const search = page.getByLabel("Search command history");
     await expect(search).toBeVisible();
     const clear = page.getByLabel("Clear saved command history");
@@ -25,6 +27,8 @@ test.describe("sessions page", () => {
 
   test("Search command history takes input without crashing", async ({ page }) => {
     await page.goto("/sessions");
+    await expect(page.getByLabel("Search command history")).toBeHidden();
+    await page.getByText("Command history", { exact: true }).click();
     const search = page.getByLabel("Search command history");
     await search.fill("nothing-matches");
     await expect(search).toHaveValue("nothing-matches");
@@ -32,17 +36,40 @@ test.describe("sessions page", () => {
 
   test("Empty state copy renders when no command history exists", async ({ page }) => {
     await page.goto("/sessions");
+    await page.getByText("Command history", { exact: true }).click();
     await expect(
       page.getByText(/No saved commands yet/i)
     ).toBeVisible();
   });
 
-  test("After opening a session, the active-tab badge counts panes", async ({ page }) => {
+  test("at the minimum desktop size history leaves room for the terminal", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open" }).first().click();
+    await expect(page.getByTestId("terminal-tab-strip")).toBeVisible();
+    const details = page.getByRole("complementary", { name: "Session details" });
+    await expect(details).toBeHidden();
+    await page.getByText("Command history", { exact: true }).click();
+    await expect(page.getByLabel("Search command history")).toBeVisible();
+    await expect.poll(async () => {
+      return page.locator(".tw-terminal-main").evaluate((element) => element.clientHeight);
+    }).toBeGreaterThan(180);
+    await page.getByRole("button", { name: "Session details" }).click();
+    await expect(details).toBeVisible();
+  });
+
+  test("the terminal fills the available pane when history is closed", async ({ page }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
-    // The header reads "1 tab active • 1 pane in focus".
-    await expect(page.getByText(/1 tab active/i)).toBeVisible();
-    await expect(page.getByText(/1 pane in focus/i)).toBeVisible();
+    await expect(page.getByTestId("terminal-tab-strip").locator("button")).toHaveCount(1);
+    await expect(page.getByText(/1 pane · .* split/)).toBeVisible();
+    await expect(page.getByLabel("Search command history")).toBeHidden();
+    const pane = page.locator(".tw-terminal-pane");
+    await expect.poll(async () => {
+      const bottom = await pane.evaluate((element) => element.getBoundingClientRect().bottom);
+      const frameBottom = await page.locator(".tw-terminal-main").evaluate((element) => element.getBoundingClientRect().bottom);
+      return Math.abs(frameBottom - bottom);
+    }).toBeLessThan(24);
   });
 });

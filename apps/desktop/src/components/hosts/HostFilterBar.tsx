@@ -24,7 +24,7 @@ interface HostFilterBarProps {
 }
 
 const selectClass =
-  "rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-[13px] text-slate-200 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20";
+  "rounded-control border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-[13px] text-slate-200 outline-none transition focus:border-blue-300/70 focus:ring-2 focus:ring-blue-300/20";
 
 export function HostFilterBar({
   groups,
@@ -47,7 +47,7 @@ export function HostFilterBar({
   return (
     <section
       aria-label="Host toolbar"
-      className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-[16px] border border-slate-800/80 bg-slate-950/85 px-3 py-2 backdrop-blur-xl"
+      className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-slate-700 px-2 py-1.5"
     >
       <span className="shrink-0 text-[12px] tabular-nums text-slate-500">{summary}</span>
       <span aria-hidden="true" className="hidden h-4 w-px bg-slate-800 sm:block" />
@@ -84,7 +84,7 @@ export function HostFilterBar({
         aria-pressed={favoritesOnly}
         className={`rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition ${
           favoritesOnly
-            ? "border-amber-400/50 bg-amber-400/10 text-amber-100"
+            ? "border-blue-300/50 bg-blue-300/10 text-blue-100"
             : "border-slate-700 bg-slate-950/60 text-slate-300 hover:border-slate-500 hover:text-white"
         }`}
       >
@@ -95,21 +95,21 @@ export function HostFilterBar({
         <button
           type="button"
           onClick={onResetFilters}
-          className="rounded-lg border border-slate-700 px-3 py-1.5 text-[13px] text-slate-200 transition hover:border-slate-500 hover:text-white"
+          className="rounded-control border border-slate-700 px-3 py-1.5 text-[13px] text-slate-200 transition hover:border-slate-500 hover:text-white"
         >
           Reset filters
         </button>
         <button
           type="button"
           onClick={onImportSshConfig}
-          className="rounded-lg border border-slate-700 px-3 py-1.5 text-[13px] font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
+          className="rounded-control border border-slate-700 px-3 py-1.5 text-[13px] font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
         >
           Import SSH config
         </button>
         <button
           type="button"
           onClick={onAddHost}
-          className="rounded-lg bg-emerald-400 px-3 py-1.5 text-[13px] font-medium text-slate-950 transition hover:bg-emerald-300"
+          className="tw-workspace-action tw-workspace-action-primary"
         >
           Add host
         </button>

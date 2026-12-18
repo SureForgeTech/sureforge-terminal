@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
-import { describeHostRuntime, formatHostAddress } from "../../lib/utils";
+import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
 import { buildHostSearchText } from "../../lib/utils";
 import { useHostsStore } from "../../store/hosts-store";
@@ -30,6 +30,8 @@ interface TerminalWorkspaceProps {
 export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
+  const [showDetails, setShowDetails] = useState(false);
+  const detailsId = useId();
   // T08: right-click context menu for tabs. The payload holds the
   // clicked tab id + cursor coordinates so the menu renders at the
   // press point. null = closed.
@@ -142,7 +144,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-2.5">
-      <div className="rounded-[20px] border border-slate-800/80 bg-slate-950/45 p-2">
+      <div className="rounded-control border border-slate-700/80 bg-slate-950/30 p-2">
         <TerminalTabView
           tabs={tabs}
           panes={panes}
@@ -173,13 +175,17 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
         </div>
       ) : null}
 
-      <div className="grid min-h-0 flex-1 gap-2.5 xl:grid-cols-[minmax(0,1fr)_272px]">
-        <div className="rounded-[20px] border border-slate-800/80 bg-slate-950/45 p-2">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 gap-2.5 xl:grid-cols-[minmax(0,1fr)_250px] xl:grid-rows-[minmax(0,1fr)]",
+          showDetails
+            ? "grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_224px] md:grid-rows-[minmax(0,1fr)]"
+            : "grid-rows-[minmax(0,1fr)]"
+        )}
+      >
+        <div className="tw-terminal-main flex min-h-0 min-w-0 flex-col overflow-auto rounded-control border border-slate-700/80 bg-slate-950/30 p-2">
+          <div className="mb-2 shrink-0 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
-                Session workspace
-              </p>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h3 className="text-base font-semibold text-slate-50">{activeTab.title}</h3>
                 <p className="text-[11px] text-slate-500">
@@ -251,9 +257,18 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                     splitTab(activeTab.id, activeHost);
                   }
                 }}
-                className="rounded-lg bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                className="tw-workspace-action tw-workspace-action-primary"
               >
                 Add pane
+              </button>
+              <button
+                type="button"
+                aria-expanded={showDetails}
+                aria-controls={detailsId}
+                onClick={() => setShowDetails(!showDetails)}
+                className="tw-workspace-action xl:hidden"
+              >
+                Session details
               </button>
             </div>
           </div>
@@ -293,7 +308,14 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
           />
         </div>
 
-        <aside className="min-h-0 overflow-auto rounded-[20px] border border-slate-800/80 bg-slate-950/45 p-2.5">
+        <aside
+          id={detailsId}
+          aria-label="Session details"
+          className={cn(
+            "min-h-0 min-w-0 max-h-36 overflow-auto rounded-control border border-slate-700/80 bg-slate-950/30 p-2.5 md:max-h-none",
+            showDetails ? "block" : "hidden xl:block"
+          )}
+        >
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
             Session details
           </p>
@@ -302,28 +324,12 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
             {activeHost ? formatHostAddress(activeHost) : "No active host"}
           </p>
 
-          <div className="mt-2.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-            <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-2.5">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Restore state</p>
-              <p className="mt-1 text-sm leading-5 text-slate-300">
-                Tabs and panes restore locally on relaunch.
-              </p>
-            </div>
-            <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-2.5">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Runtime</p>
-              <p className="mt-1 text-sm leading-5 text-slate-300">
-                {activeHost
-                  ? describeHostRuntime(activeHost)
-                  : "No runtime selected."}
-              </p>
-            </div>
-          </div>
+          {activeHost ? (
+            <p className="mt-1 text-footnote text-slate-400">{describeHostRuntime(activeHost)}</p>
+          ) : null}
 
-          <div className="mt-2.5 rounded-[16px] border border-slate-800 bg-slate-900/60 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Quick connect</p>
-              <p className="text-[10px] text-slate-600">Reuse or new tab</p>
-            </div>
+          <div className="mt-3 border-t border-slate-700/70 pt-2">
+            <h4 className="text-callout font-medium text-slate-200">Quick connect</h4>
             <SearchInput
               value={quickConnectQuery}
               onChange={setQuickConnectQuery}
@@ -335,7 +341,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                 quickConnectHosts.map((host) => (
                   <div
                     key={host.id}
-                    className="flex items-center gap-1.5 rounded-[14px] border border-slate-800 bg-slate-950/60 px-2 py-1.5"
+                    className="flex items-center gap-1.5 border-b border-slate-700/60 px-1 py-1.5"
                   >
                     <button
                       type="button"

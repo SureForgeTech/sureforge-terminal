@@ -435,7 +435,7 @@ export function AppShell() {
   ]);
 
   // #112: mark the document for the native shell so macOS-only chrome
-  // (window vibrancy, traffic-light inset, translucent sidebar) is applied
+  // (the traffic-light inset and drag region) is applied
   // via CSS only under Tauri — the browser build stays visually identical.
   useEffect(() => {
     if (isTauriRuntime()) {
@@ -444,7 +444,7 @@ export function AppShell() {
   }, []);
 
   return (
-    <div className="tw-shell flex h-screen w-screen overflow-hidden bg-transparent text-slate-100">
+    <div className="tw-shell flex h-screen w-screen overflow-hidden text-slate-100">
       {/*
         #112: native title bar. Zero-height in the browser build (so the
         e2e/web layout is unchanged); on macOS the `data-tauri` marker gives
@@ -460,45 +460,20 @@ export function AppShell() {
         <DemoModeBanner />
         <ConnectErrorBanner />
         <UpdateAvailableBanner />
-        <main
-          className={cn(
-            "min-h-0 flex-1",
-            workspaceDensity === "compact" ? "p-2" : "p-3"
-          )}
-        >
-          <div className="tw-workspace-panel flex h-full min-h-0 flex-col rounded-[20px] border border-slate-800/90 bg-slate-900/60 shadow-2xl shadow-slate-950/40 backdrop-blur-xl">
-            <div
-              className={cn(
-                "tw-workspace-header flex items-center justify-between gap-3 border-b border-slate-800/90",
-                workspaceDensity === "compact" ? "px-3 py-2" : "px-4 py-3"
-              )}
-            >
-              <div className="min-w-0">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <h1 className="text-[17px] font-semibold text-slate-50">{activeItem.label}</h1>
-                  <p className="truncate text-[11px] text-slate-500">{activeItem.description}</p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {sectionShortcutsEnabled ? (
-                  <span className="hidden rounded-full border border-slate-700 bg-slate-950/80 px-2 py-1 text-[10px] uppercase tracking-[0.16em] text-slate-400 sm:inline-flex">
-                    {formatPrimaryShortcut("1")} through{" "}
-                    {formatPrimaryShortcut(String(navigationItems.length))}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={openCommandPalette}
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-[12px] text-slate-200 transition hover:border-slate-500 hover:text-white"
-                >
-                  Command Palette {formatPrimaryShortcut("k")}
-                </button>
-              </div>
-            </div>
+        <main className="min-h-0 flex-1">
+          <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
+            <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
+              <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
+              <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
+                <span>Command Palette</span>
+                <kbd>{formatPrimaryShortcut("k")}</kbd>
+              </button>
+            </header>
+            <FirstRunTour />
             <div
               className={cn(
                 "min-h-0 flex-1 overflow-hidden",
-                workspaceDensity === "compact" ? "px-3 py-2.5" : "px-4 py-3.5"
+                workspaceDensity === "compact" ? "px-4 py-3" : "px-5 py-4"
               )}
             >
               {/*
@@ -524,7 +499,6 @@ export function AppShell() {
       <CloseGuardDialog />
       <ToastViewport />
       <KeyboardCheatsheet />
-      <FirstRunTour />
     </div>
   );
 }

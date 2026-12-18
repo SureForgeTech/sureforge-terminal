@@ -25,7 +25,7 @@ function HostOpenButton({ hostId, onConnect }: { hostId: string; onConnect: (hos
       onClick={() => onConnect(hostId)}
       disabled={launchPending}
       aria-busy={launchPending}
-      className="rounded-lg bg-emerald-400 px-3 py-1.5 text-xs font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-wait disabled:opacity-60"
+      className="tw-workspace-action disabled:cursor-wait"
     >
       {launchPending ? "Opening…" : "Open"}
     </button>
@@ -70,7 +70,7 @@ export function HostList({
           <button
             type="button"
             onClick={onCreateHost}
-            className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+            className="tw-workspace-action tw-workspace-action-primary"
           >
             Add host
           </button>
@@ -80,8 +80,8 @@ export function HostList({
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-slate-800/80 bg-slate-950/50">
-      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_116px_104px_100px_180px] gap-3 border-b border-slate-800/80 bg-slate-950/95 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-control border border-slate-700/80">
+      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_116px_104px_100px_180px] gap-3 border-b border-slate-800/80 bg-neutral-900 px-3 py-2 text-footnote font-semibold text-slate-400">
         <span>Host</span>
         <span>Address</span>
         <span>Identity</span>
@@ -101,7 +101,7 @@ export function HostList({
               <div
                 className={cn(
                   "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_116px_104px_100px_180px] gap-3 border-b border-slate-900/80 px-3 py-2 text-[13px] transition",
-                  selected ? "bg-emerald-400/10" : "bg-transparent hover:bg-slate-900/70"
+                  selected ? "bg-blue-300/10" : "bg-transparent hover:bg-slate-900/70"
                 )}
               >
                 {/*
@@ -204,7 +204,7 @@ export function HostList({
 
               {selected && renderExpandedContent ? (
                 <div className="border-b border-slate-900/80 bg-slate-950/70 px-3 pb-3">
-                  <div className="rounded-[18px] border border-emerald-400/20 bg-slate-950/70 p-3">
+                  <div className="rounded-control border border-slate-700 bg-slate-950/45 p-3">
                     {renderExpandedContent(host)}
                   </div>
                 </div>

@@ -200,7 +200,7 @@ export function SidebarGroups({ searchQuery }: SidebarGroupsProps) {
               key={groupKey}
               className={cn(
                 "mb-1 rounded-surface",
-                isDragOver && "bg-emerald-400/10 border border-emerald-400/50"
+                isDragOver && "bg-blue-300/10 ring-1 ring-inset ring-blue-300/60"
               )}
               onDragOver={(event) => onDragOver(event, groupKey)}
               onDragLeave={onDragLeave}
@@ -232,7 +232,7 @@ export function SidebarGroups({ searchQuery }: SidebarGroupsProps) {
                         }
                       }}
                       onBlur={commitRename}
-                      className="flex-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-body text-slate-100 outline-none ring-1 ring-emerald-400/40 focus:ring-emerald-400"
+                      className="min-w-0 flex-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-body text-slate-100 outline-none ring-1 ring-blue-400/40 focus:ring-blue-400"
                     />
                   ) : (
                     <span
@@ -247,7 +247,7 @@ export function SidebarGroups({ searchQuery }: SidebarGroupsProps) {
                 </button>
                 <div className="flex shrink-0 items-center gap-2">
                   {!isUngrouped ? (
-                    <div className="hidden gap-1 group-hover:flex">
+                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
                       <button
                         type="button"
                         onClick={(event) => {

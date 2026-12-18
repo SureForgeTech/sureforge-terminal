@@ -1,1 +1,0 @@
-- [SECURITY] mask a credential whose name run is longer than 64 characters, or that begins after a dash or a dot, in a streamed output preview (#664)
