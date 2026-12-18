@@ -2681,31 +2681,29 @@ fn run_native_session_loop(
     }
 }
 
-fn open_native_session_stream(
-    app: &AppHandle,
+fn open_native_session_stream<E: SessionEventSink>(
+    app: &E,
     registry: &NativeSessionRegistry,
     session_id: &str,
 ) -> Result<SessionStreamOpenResponse, String> {
     let handle = get_native_session(registry, session_id)
         .ok_or_else(|| "Session stream not found".to_string())?;
 
-    let (stream_id, connection_state, buffered_messages) = {
-        let mut state = handle.state.lock_recover();
-        let stream_id = state
-            .stream_id
-            .clone()
-            .unwrap_or_else(next_session_stream_id);
-        state.stream_id = Some(stream_id.clone());
-        let buffered_messages = std::mem::take(&mut state.buffered_messages);
-        (stream_id, state.connection_state.clone(), buffered_messages)
-    };
+    // Hold the state lock through startup replay so the PTY cannot emit a new
+    // status or output ahead of the snapshot or the buffered messages.
+    let mut state = handle.state.lock_recover();
+    let stream_id = state
+        .stream_id
+        .clone()
+        .unwrap_or_else(next_session_stream_id);
+    let buffered_messages = std::mem::take(&mut state.buffered_messages);
 
     emit_session_stream_event(
         app,
         SessionStreamEvent {
             data: Some(encode_session_message(
                 "status",
-                json!({ "state": connection_state }),
+                json!({ "state": state.connection_state }),
             )),
             kind: "message",
             message: None,
@@ -2726,6 +2724,7 @@ fn open_native_session_stream(
             },
         );
     }
+    state.stream_id = Some(stream_id.clone());
 
     Ok(SessionStreamOpenResponse {
         ok: true,
