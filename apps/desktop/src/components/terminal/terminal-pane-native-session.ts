@@ -41,6 +41,7 @@ interface TerminalPaneNativeSessionOptions {
   intentionalDisconnectRef: MutableRefObject<boolean>;
   isDisposed: () => boolean;
   label: HostRecord["label"];
+  onSessionConnected: (sessionId: string) => void;
   pane: SessionPane;
   pendingSecretsNoticeShownRef: MutableRefObject<boolean>;
   port: HostRecord["port"];
@@ -84,6 +85,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
     intentionalDisconnectRef,
     isDisposed,
     label,
+    onSessionConnected,
     pane,
     pendingSecretsNoticeShownRef,
     port,
@@ -377,6 +379,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
         if (message.type === "status") {
           if (message.state === "connected") {
+            if (!reusedExistingSession && !connectedOnceRef.current) {
+              onSessionConnected(sessionId);
+            }
             connectedOnceRef.current = true;
             reconnectOnRestoreRef.current = true;
             reconnectAttemptRef.current = 0;

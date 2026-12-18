@@ -19,12 +19,13 @@ interface TerminalPaneProps {
   host: HostRecord;
   pane: SessionPane;
   active: boolean;
+  visible?: boolean;
   onActivate: () => void;
   onSplit: () => void;
   onClose: () => void;
 }
 
-export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose }: TerminalPaneProps) {
+export function TerminalPane({ host, pane, active, visible = true, onActivate, onSplit, onClose }: TerminalPaneProps) {
   const terminalThemeName = useAppStore((state) => state.terminalTheme);
   // The font picker: the terminal's family and size are a preference, not a
   // constant, so a person whose font is not on this machine — or whose
@@ -90,6 +91,10 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
     position: TerminalContextMenuPosition;
     hasSelection: boolean;
   } | null>(null);
+  // The context menu renders in a portal, outside its tab's hidden container.
+  if (!visible && contextMenu !== null) {
+    setContextMenu(null);
+  }
   // Each outcome gets its own id, so a repeated identical message (two copies
   // in a row) still restarts the 2.5-second timer instead of inheriting the
   // first one's.

@@ -220,6 +220,24 @@ export function useTerminalPaneLifecycle({
       pendingSecretsNoticeShownRef.current = true;
     };
 
+    let resizeQueue = Promise.resolve();
+    let latestResize = 0;
+    const resizeSessionToTerminal = (sessionId: string, onError?: () => void) => {
+      const request = ++latestResize;
+      const isCurrent = () =>
+        !disposed && latestResize === request && backendSessionIdRef.current === sessionId;
+      // A fit can follow a reconnect before the first resize reaches the PTY.
+      // Keep one request in flight so the most recent dimensions arrive last.
+      resizeQueue = resizeQueue.then(async () => {
+        if (!isCurrent()) return;
+        try {
+          await resizeBackendSession(sessionId, { cols: terminal.cols, rows: terminal.rows });
+        } catch {
+          if (isCurrent()) onError?.();
+        }
+      });
+    };
+
     const scheduleFit = () => {
       if (disposed) {
         return;
@@ -230,7 +248,7 @@ export function useTerminalPaneLifecycle({
       }
 
       fitFrameId = window.requestAnimationFrame(() => {
-        if (disposed) {
+        if (disposed || container.clientWidth === 0 || container.clientHeight === 0) {
           return;
         }
 
@@ -242,12 +260,7 @@ export function useTerminalPaneLifecycle({
             transportRef.current !== "unsupported" &&
             backendSessionIdRef.current
           ) {
-            void resizeBackendSession(backendSessionIdRef.current, {
-              cols: terminal.cols,
-              rows: terminal.rows,
-            }).catch(() => {
-              clearBackendSession();
-            });
+            resizeSessionToTerminal(backendSessionIdRef.current, clearBackendSession);
           }
         } catch {
           // xterm can transiently report missing dimensions during initial layout.
@@ -270,6 +283,11 @@ export function useTerminalPaneLifecycle({
       intentionalDisconnectRef,
       isDisposed: () => disposed,
       label,
+      onSessionConnected: (sessionId) => {
+        // A replacement PTY starts at its default size. The existing xterm
+        // still knows its dimensions even while its tab has no layout.
+        resizeSessionToTerminal(sessionId);
+      },
       pane,
       pendingSecretsNoticeShownRef,
       port,

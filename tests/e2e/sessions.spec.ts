@@ -1,4 +1,4 @@
-import { expect, test  } from "./helpers";
+import { expect, primaryShortcut, test } from "./helpers";
 import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 // Coverage for /sessions: mock session lifecycle, command-history toolbar,
@@ -77,6 +77,38 @@ test.describe("sessions page", () => {
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByText("mock · connected")).toBeVisible();
     await expect(page.getByTestId("terminal-tab-strip")).toBeVisible();
+  });
+
+  test("switching tabs preserves the original terminal buffer", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    const tabs = page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab");
+    const visibleInput = page.locator(".xterm-helper-textarea:visible");
+    const firstDraft = "draft-in-first-terminal";
+    const secondDraft = "draft-in-second-terminal";
+    await visibleInput.pressSequentially(firstDraft);
+
+    const expectMarker = async (marker: string) => {
+      await visibleInput.press(primaryShortcut("f"));
+      const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
+      await find.fill(marker);
+      await expect(page.getByText("1/1", { exact: true })).toBeVisible();
+      await find.press("Escape");
+    };
+
+    await expectMarker(firstDraft);
+    await page.getByRole("button", { name: "Duplicate tab", exact: true }).click();
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await visibleInput.pressSequentially(secondDraft);
+    await tabs.first().click();
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+    await expectMarker(firstDraft);
+    await tabs.nth(1).click();
+    await expectMarker(secondDraft);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(tabs).toHaveCount(1);
+    await expect(page.locator(".xterm-helper-textarea")).toHaveCount(1);
   });
 
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {

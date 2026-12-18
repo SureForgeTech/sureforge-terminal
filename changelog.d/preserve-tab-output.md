@@ -1,0 +1,1 @@
+- [FIX] Preserve terminal output and in-progress input when switching session tabs. (#698)
