@@ -356,6 +356,11 @@ body {
 
 .tw-session-split { inline-size: 8.75rem; }
 .tw-session-broadcast { inline-size: 7rem; }
+.tw-session-broadcast[aria-pressed="true"] {
+  border-color: #9e7c42;
+  background: #3b3123;
+  color: #ffe5b5;
+}
 
 .tw-session-details {
   min-height: 0;
@@ -377,7 +382,7 @@ body {
     display: none;
     position: absolute;
     inset: 0 0 0 auto;
-    z-index: 2;
+    z-index: 20;
     width: min(18rem, 100%);
     box-shadow: -8px 0 20px rgb(0 0 0 / 30%);
   }
@@ -392,7 +397,7 @@ body {
 
 .tw-command-history {
   position: relative;
-  z-index: 3;
+  z-index: 30;
   flex-shrink: 0;
   border-bottom: 1px solid #3c414b;
   color: #e4e7ef;

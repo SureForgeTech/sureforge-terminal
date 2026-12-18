@@ -84,12 +84,16 @@ export function useListKeyboardNavigation<TId extends string>({
         return;
       }
 
+      const target = event.target;
+      if (target instanceof Element && target.closest(
+        'button, a[href], summary, [role="button"], [role="dialog"], [role="alertdialog"]'
+      )) {
+        return;
+      }
+
       const goNext = event.key === "ArrowDown" || event.key === "j";
       const goPrev = event.key === "ArrowUp" || event.key === "k";
-      const target = event.target;
-      const nativeActivation = target instanceof Element &&
-        Boolean(target.closest('button, a[href], summary, [role="button"]'));
-      const activate = event.key === "Enter" && Boolean(onActivate) && !nativeActivation;
+      const activate = event.key === "Enter" && Boolean(onActivate);
 
       if (!goNext && !goPrev && !activate) {
         return;
