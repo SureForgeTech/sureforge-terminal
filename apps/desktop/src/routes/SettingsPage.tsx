@@ -141,22 +141,27 @@ export function SettingsPage() {
   };
 
   return (
-    <section className="tw-settings grid h-full min-h-0 gap-3 overflow-auto pr-1">
-      <div className="grid max-w-3xl gap-3">
+    <section className="tw-settings h-full min-h-0 overflow-auto">
+      <div className="settings-layout">
+        <nav className="settings-navigation" aria-label="Settings sections">
+          <a href="#settings-appearance">Appearance</a>
+          <a href="#settings-terminal">Terminal</a>
+          <a href="#settings-behavior">Behavior</a>
+          <a href="#settings-connections">Connections</a>
+          <a href="#settings-backup">Backup &amp; trust</a>
+        </nav>
         <SettingsPreferencesSection />
+        <h2 className="settings-category" id="settings-connections" tabIndex={-1}>Connections</h2>
         <GroupSettingsSection />
 
-        <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
+        <div className="settings-section">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
+              <p className="settings-subtitle">
                 Reusable identities
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
-                A reusable bundle of <code>(username, auth method, key path)</code> shared across hosts.
-                A host bound to an identity takes its username, auth method and key from that identity
-                when it connects, so editing the identity changes every host that adopts it. A host
-                with no identity keeps its own fields.
+                Share a username, authentication method, and key across hosts.
               </p>
             </div>
             <div className="flex shrink-0 gap-2">
@@ -166,7 +171,7 @@ export function SettingsPage() {
                   setEditingIdentityId(undefined);
                   setIdentityEditorOpen(true);
                 }}
-                className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
+                className="settings-button"
               >
                 Add identity
               </button>
@@ -218,10 +223,11 @@ export function SettingsPage() {
           </div>
         </div>
 
-        <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
+        <h2 className="settings-category" id="settings-backup" tabIndex={-1}>Backup &amp; trust</h2>
+        <div className="settings-section">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
+              <p className="settings-subtitle">
                 Local config bundle
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -234,7 +240,7 @@ export function SettingsPage() {
               <button
                 type="button"
                 onClick={exportConfig}
-                className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
+                className="settings-button"
               >
                 Export config
               </button>

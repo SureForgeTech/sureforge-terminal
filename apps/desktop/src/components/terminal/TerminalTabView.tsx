@@ -115,17 +115,17 @@ export function TerminalTabView({
             }
             onClick={() => onSelect(tab.id)}
             className={cn(
-              "group flex shrink-0 items-center gap-2.5 rounded-[16px] border px-2.5 py-1.5 text-left transition",
+              "group flex shrink-0 items-center gap-2 rounded-control border px-2 py-1 text-left transition",
               tab.id === activeTabId
-                ? "border-emerald-400/50 bg-emerald-400/10"
+                ? "border-blue-300/45 bg-blue-300/10"
                 : "border-slate-800 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-900/80",
               isDragSource && "opacity-40",
-              isDragTarget && "border-emerald-300 ring-2 ring-emerald-300/40"
+              isDragTarget && "border-blue-300 ring-2 ring-blue-300/40"
             )}
           >
             <span
               className={cn(
-                "h-2.5 w-2.5 rounded-full",
+                "h-1.5 w-1.5 rounded-full",
                 activePane?.connectionState === "connected" && "bg-emerald-300",
                 activePane?.connectionState === "connecting" && "bg-amber-300",
                 activePane?.connectionState === "pendingSecrets" && "bg-cyan-300",

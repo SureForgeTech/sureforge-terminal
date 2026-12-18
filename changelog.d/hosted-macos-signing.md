@@ -1,1 +1,0 @@
-- [INTERNAL] Stage the signed macOS installer and updater on GitHub-hosted runners for owner verification (#682)

@@ -43,6 +43,7 @@ export type TerminalThemeMode = "dark" | "light";
 export const TERMINAL_THEME_NAMES = [
   "auto",
   "slate-emerald",
+  "graphite",
   "solarized-dark",
   "solarized-light",
   "monokai",
@@ -52,7 +53,7 @@ export const TERMINAL_THEME_NAMES = [
 
 export type TerminalThemeName = (typeof TERMINAL_THEME_NAMES)[number];
 
-export const DEFAULT_TERMINAL_THEME: TerminalThemeName = "auto";
+export const DEFAULT_TERMINAL_THEME = "graphite" satisfies TerminalThemeName;
 
 /** A single concrete theme entry. `auto` is not in this map; it resolves at runtime. */
 interface TerminalThemeEntry {
@@ -65,7 +66,7 @@ interface TerminalThemeEntry {
 const themes: Record<Exclude<TerminalThemeName, "auto">, TerminalThemeEntry> = {
   "slate-emerald": {
     label: "Slate Emerald",
-    description: "Default dark palette carried over from the 0.1 release — slate background, emerald accent.",
+    description: "Dark palette carried over from the 0.1 release — slate background, emerald accent.",
     mode: "dark",
     palette: {
       background: "#08101a",
@@ -87,6 +88,34 @@ const themes: Record<Exclude<TerminalThemeName, "auto">, TerminalThemeEntry> = {
       red: "#fb7185",
       white: "#e2e8f0",
       yellow: "#facc15",
+    },
+  },
+  graphite: {
+    label: "Graphite",
+    description: "Charcoal with a cool blue cursor and muted ANSI colors.",
+    mode: "dark",
+    palette: {
+      background: "#17191d",
+      foreground: "#e5e8ef",
+      cursor: "#afc9fb",
+      cursorAccent: "#17191d",
+      selectionBackground: "#364663",
+      black: "#292d35",
+      red: "#ec929a",
+      green: "#a0bfaa",
+      yellow: "#dfbc82",
+      blue: "#9dbaf0",
+      magenta: "#c3a9de",
+      cyan: "#93c5ce",
+      white: "#dce0e8",
+      brightBlack: "#858d9a",
+      brightRed: "#ffb1b7",
+      brightGreen: "#c0d5c5",
+      brightYellow: "#f4d4a0",
+      brightBlue: "#bed3ff",
+      brightMagenta: "#e1c8f8",
+      brightCyan: "#b3dfe5",
+      brightWhite: "#f6f7fa",
     },
   },
   "solarized-dark": {
@@ -221,16 +250,16 @@ const themes: Record<Exclude<TerminalThemeName, "auto">, TerminalThemeEntry> = {
   },
 };
 
-/** Default theme used inside `auto` for each mode. Kept stable for migrations. */
+/** Default theme used by `auto` for each system appearance. */
 const AUTO_DEFAULTS: Record<TerminalThemeMode, Exclude<TerminalThemeName, "auto">> = {
-  dark: "slate-emerald",
+  dark: DEFAULT_TERMINAL_THEME,
   light: "high-contrast-light",
 };
 
 /**
  * Return the concrete palette to apply to xterm. `themeName === "auto"`
  * resolves through the supplied OS color scheme; an unrecognised name falls
- * through to the slate-emerald default rather than throwing — the terminal
+ * through to the default terminal theme rather than throwing — the terminal
  * is rendered every frame, we never want it to crash on a stale persisted
  * value.
  */
@@ -243,7 +272,7 @@ export function resolveTerminalTheme(
     return { name: resolvedName, entry: themes[resolvedName] };
   }
   if (!isKnownTheme(themeName)) {
-    return { name: "slate-emerald", entry: themes["slate-emerald"] };
+    return { name: DEFAULT_TERMINAL_THEME, entry: themes[DEFAULT_TERMINAL_THEME] };
   }
   return { name: themeName, entry: themes[themeName] };
 }
@@ -282,7 +311,7 @@ export function listTerminalThemeOptions(): TerminalThemeOption[] {
     };
   });
 
-  // The "auto" option leads the list because it is the recommended default.
+  // List the system appearance option before the fixed palettes.
   const autoLight = themes[AUTO_DEFAULTS.light];
   const autoDark = themes[AUTO_DEFAULTS.dark];
   const autoOption: TerminalThemeOption = {

@@ -252,7 +252,7 @@ export function HostsPage() {
             event.preventDefault();
             void handleQuickConnect();
           }}
-          className="flex items-center gap-2 rounded-surface border border-slate-800/80 bg-slate-950/45 px-3 py-2"
+          className="flex items-center gap-2 rounded-control border border-slate-700 bg-slate-950/35 px-2 py-1.5"
         >
           <span aria-hidden="true" className="shrink-0 font-mono text-[13px] text-slate-500">
             ssh
@@ -273,7 +273,7 @@ export function HostsPage() {
           <button
             type="submit"
             disabled={!quickConnectTarget || quickConnectNeedsUsername}
-            className="shrink-0 rounded-control bg-emerald-400 px-3 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+            className="tw-workspace-action tw-workspace-action-primary shrink-0"
           >
             Connect
           </button>

@@ -1,1 +1,0 @@
-- [FIX] Preserve a quoted message's closing quote when its embedded credential is masked.

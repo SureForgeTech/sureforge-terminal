@@ -1,1 +1,0 @@
-- [INTERNAL] Warm the cargo-audit cache when validation changes and follow the repository's default branch. (#657)

@@ -1,1 +1,0 @@
-- [SECURITY] Reject malformed Vault sync envelope count summaries.

@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { launchHostSession } from "../../lib/launch-host-session";
 import { navigationItems } from "../../lib/navigation";
 import { selectMostRecentlyConnectedHosts } from "../../lib/recents";
-import { cn, formatDurationSince } from "../../lib/utils";
+import { cn } from "../../lib/utils";
 import { useAppStore } from "../../store/app-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useSessionsStore } from "../../store/sessions-store";
@@ -17,7 +17,7 @@ import { SidebarSection } from "./SidebarSection";
 // active row tints with the selection. Keyed by route path.
 const NAV_ICONS: Record<string, ReactNode> = {
   "/hosts": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <rect x="2.5" y="2.75" width="11" height="4" rx="1.1" />
       <rect x="2.5" y="9.25" width="11" height="4" rx="1.1" />
       <circle cx="5" cy="4.75" r="0.55" fill="currentColor" stroke="none" />
@@ -25,28 +25,28 @@ const NAV_ICONS: Record<string, ReactNode> = {
     </svg>
   ),
   "/sessions": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <rect x="2" y="3" width="12" height="10" rx="1.6" />
       <path d="M4.6 6.8l2 1.6-2 1.6" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M8.4 10h3.1" strokeLinecap="round" />
     </svg>
   ),
   "/snippets": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <path d="M3 4.5h10" strokeLinecap="round" />
       <path d="M3 8h7" strokeLinecap="round" />
       <path d="M3 11.5h9" strokeLinecap="round" />
     </svg>
   ),
   "/keys": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <circle cx="5.75" cy="5.75" r="3" />
       <path d="M7.9 7.9l5 5" strokeLinecap="round" />
       <path d="M10.8 10.8l1.6-1.6" strokeLinecap="round" />
     </svg>
   ),
   "/runbooks": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <circle cx="3.6" cy="4.4" r="0.85" fill="currentColor" stroke="none" />
       <circle cx="3.6" cy="8" r="0.85" fill="currentColor" stroke="none" />
       <circle cx="3.6" cy="11.6" r="0.85" fill="currentColor" stroke="none" />
@@ -56,7 +56,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
     </svg>
   ),
   "/transfers": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <path d="M5 10.5V3" strokeLinecap="round" />
       <path d="M3 5l2-2 2 2" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M11 5.5V13" strokeLinecap="round" />
@@ -64,14 +64,14 @@ const NAV_ICONS: Record<string, ReactNode> = {
     </svg>
   ),
   "/tunnels": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <path d="M2.5 8h8" strokeLinecap="round" />
       <path d="M7.5 5l3 3-3 3" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx="13" cy="8" r="0.9" fill="currentColor" stroke="none" />
     </svg>
   ),
   "/settings": (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
       <path d="M3 5h5.2" strokeLinecap="round" />
       <path d="M11.2 5H13" strokeLinecap="round" />
       <circle cx="9.7" cy="5" r="1.4" />
@@ -132,13 +132,12 @@ export function Sidebar() {
       sessionTabs.map((tab) => {
         const host = hosts.find((entry) => entry.id === tab.hostId);
         const activePane = sessionPanes[tab.activePaneId];
-        const anchorPane = sessionPanes[tab.paneIds[0] ?? tab.activePaneId];
 
         return {
           tabId: tab.id,
-          hostname: host?.hostname ?? "Unknown host",
+          title: tab.title,
+          hostname: host?.hostname,
           status: formatSessionConnectionState(activePane?.connectionState ?? "disconnected"),
-          duration: formatDurationSince(anchorPane?.createdAt),
           active: tab.id === activeSessionTabId,
         };
       }),
@@ -148,15 +147,12 @@ export function Sidebar() {
   return (
     <aside
       data-density={workspaceDensity}
-      className="tw-sidebar flex w-[var(--sidebar-w)] shrink-0 flex-col border-r border-slate-800/80 bg-slate-950/85 px-[var(--space-shell)] py-[var(--space-shell)] backdrop-blur-xl"
+      className="tw-sidebar flex w-[var(--sidebar-w)] shrink-0 flex-col px-[var(--space-shell)] py-[var(--space-shell)]"
     >
       {/* Header — pinned above the single scroll region. `sidebar-aux` marks
           it for the narrow-window icon-rail collapse (globals.css). */}
       <div className="sidebar-aux px-1.5">
-        <p className="text-caption font-semibold uppercase tracking-brand text-emerald-300 shell-light:text-emerald-800">
-          Terminal Workspace
-        </p>
-        <h1 className="mt-0.5 text-title font-semibold text-slate-50">Local Vault</h1>
+        <p className="tw-sidebar-title">Local Vault</p>
       </div>
 
       <div className="sidebar-aux mt-2">
@@ -172,14 +168,14 @@ export function Sidebar() {
         onClick={openLocalTerminal}
         aria-label="Open local terminal"
         title="Open local terminal"
-        className="mt-2 flex items-center justify-between rounded-control border border-emerald-400/40 bg-emerald-400/10 px-3 py-[var(--space-row-y)] text-left transition hover:border-emerald-400/70 hover:bg-emerald-400/15"
+        className="tw-sidebar-launch mt-2 flex items-center justify-between gap-1 px-2 py-[var(--space-row-y)] text-left"
       >
         {/* `sidebar-icon-only` renders only in the collapsed icon rail. */}
-        <span aria-hidden="true" className="sidebar-icon-only hidden font-medium text-emerald-300 shell-light:text-emerald-800">
+        <span aria-hidden="true" className="sidebar-icon-only hidden font-medium">
           ❯
         </span>
-        <span className="sidebar-aux text-callout font-medium text-emerald-100 shell-light:text-emerald-900">Local terminal</span>
-        <span aria-hidden="true" className="sidebar-aux text-emerald-300 shell-light:text-emerald-800">
+        <span className="sidebar-aux text-callout font-medium">Local terminal</span>
+        <span aria-hidden="true" className="sidebar-aux text-[var(--chrome-muted)]">
           ⌘
         </span>
       </button>
@@ -197,9 +193,7 @@ export function Sidebar() {
               className={({ isActive }) =>
                 cn(
                   "flex items-center gap-2.5 rounded-control px-2.5 py-[var(--space-row-y)] text-callout transition",
-                  isActive
-                    ? "bg-emerald-400/15 font-medium text-emerald-100 shell-light:text-emerald-900"
-                    : "text-slate-300 hover:bg-slate-800/60 hover:text-slate-100"
+                  isActive ? "tw-sidebar-selected font-medium" : "tw-sidebar-link"
                 )
               }
             >
@@ -215,12 +209,10 @@ export function Sidebar() {
           <SidebarSection
             title="Recent"
             count={recentHosts.length}
-            accentClass="text-sky-300/90 shell-light:text-sky-800"
             regionLabel="Recent connections"
           >
             {recentHosts.map((host) => {
               const existingTab = sessionTabs.find((tab) => tab.hostId === host.id);
-              const active = existingTab && existingTab.id === activeSessionTabId;
               return (
                 <button
                   key={`recent-${host.id}`}
@@ -243,16 +235,9 @@ export function Sidebar() {
                   }}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition",
-                    active ? "bg-emerald-400/10" : "hover:bg-slate-800/60"
+                    "tw-sidebar-link"
                   )}
                 >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "h-1.5 w-1.5 shrink-0 rounded-full",
-                      existingTab ? "bg-emerald-400" : "bg-sky-300/70"
-                    )}
-                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium text-slate-100">
                       {host.label}
@@ -269,10 +254,8 @@ export function Sidebar() {
         ) : null}
 
         {pinnedHosts.length > 0 ? (
-          <SidebarSection title="Pinned" count={pinnedHosts.length} accentClass="text-amber-300/90 shell-light:text-amber-800">
+          <SidebarSection title="Pinned" count={pinnedHosts.length}>
             {pinnedHosts.map((host) => {
-              const existingTab = sessionTabs.find((tab) => tab.hostId === host.id);
-              const active = existingTab && existingTab.id === activeSessionTabId;
               return (
                 <button
                   key={host.id}
@@ -290,16 +273,9 @@ export function Sidebar() {
                   }}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition",
-                    active ? "bg-emerald-400/10" : "hover:bg-slate-800/60"
+                    "tw-sidebar-link"
                   )}
                 >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "h-1.5 w-1.5 shrink-0 rounded-full",
-                      existingTab ? "bg-emerald-400" : "bg-amber-300"
-                    )}
-                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium text-slate-100">
                       {host.label}
@@ -331,21 +307,18 @@ export function Sidebar() {
                 }}
                 className={cn(
                   "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition",
-                  session.active ? "bg-emerald-400/10" : "hover:bg-slate-800/60"
+                  session.active && location.pathname === "/sessions" ? "tw-sidebar-selected" : "tw-sidebar-link"
                 )}
               >
-                <span className="min-w-0 flex-1 truncate text-body font-medium text-slate-100">
-                  {session.hostname}
-                </span>
-                <span className="shrink-0 text-footnote text-slate-400">{session.status}</span>
-                <span className="shrink-0 text-footnote tabular-nums text-slate-400">
-                  {session.duration}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium" title={session.hostname}>{session.title}</span>
+                  <span className="block text-footnote text-[var(--chrome-muted)]">{session.status}</span>
                 </span>
               </button>
             ))
           ) : (
             <p className="px-2 py-1.5 text-footnote text-slate-400">
-              Open a host to pin its session here for quick switching.
+              No open sessions
             </p>
           )}
         </SidebarSection>

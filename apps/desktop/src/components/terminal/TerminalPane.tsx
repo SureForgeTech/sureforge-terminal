@@ -128,8 +128,8 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
   return (
         <section
           className={cn(
-            "flex min-h-[280px] min-w-0 flex-col rounded-[28px] border bg-slate-950/70 transition",
-            active ? "border-emerald-400/50 shadow-lg shadow-emerald-950/20" : "border-slate-800/80"
+            "tw-terminal-pane flex h-full min-h-40 min-w-0 flex-col rounded-control border bg-slate-950/70 transition",
+            active ? "border-blue-300/50" : "border-slate-800/80"
           )}
           onClick={onActivate}
           // #510: keyboard and screen reader focus moving into a pane makes it
@@ -141,7 +141,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
             }
           }}
         >
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-4 py-3">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-2.5 py-2">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-slate-100">{host.label}</p>
               <p className="truncate text-xs text-slate-500">
@@ -151,7 +151,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={cn(
-                  "rounded-full border px-2.5 py-1 text-[11px] uppercase tracking-[0.18em]",
+                  "rounded-control border px-2 py-1 text-footnote",
                   terminalPaneStateStyles[pane.connectionState]
                 )}
               >
@@ -161,9 +161,9 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
               </span>
               <label
                 className={cn(
-                  "flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs transition",
+                  "flex items-center gap-2 rounded-control border px-2 py-1 text-xs transition",
                   pane.persistOutputPreview
-                    ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-100"
+                    ? "border-blue-300/40 bg-blue-300/10 text-blue-100"
                     : "border-slate-700 text-slate-300"
                 )}
                 onClick={(event) => {
@@ -177,7 +177,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                     event.stopPropagation();
                     setPanePersistOutputPreview(pane.id, event.target.checked);
                   }}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-emerald-400"
+                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-blue-300"
                 />
                 Save previews
               </label>
@@ -187,7 +187,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                   event.stopPropagation();
                   toggleConnectionRef.current();
                 }}
-                className="rounded-2xl border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+                className="rounded-control border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
               >
                 {pane.connectionState === "connected"
                   ? "Disconnect"
@@ -201,7 +201,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                   event.stopPropagation();
                   onSplit();
                 }}
-                className="rounded-2xl border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+                className="rounded-control border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
               >
                 Split
               </button>
@@ -211,7 +211,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                   event.stopPropagation();
                   onClose();
                 }}
-                className="rounded-2xl border border-rose-500/40 px-3 py-1.5 text-xs text-rose-200 transition hover:border-rose-400 hover:text-white"
+                className="rounded-control border border-rose-500/40 px-3 py-1.5 text-xs text-rose-200 transition hover:border-rose-400 hover:text-white"
               >
                 Close
               </button>
@@ -239,7 +239,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                   event.stopPropagation();
                   setDismissedError(pane.connectionError ?? null);
                 }}
-                className="rounded-2xl border border-rose-300/50 px-3 py-1 text-xs text-rose-50 transition hover:border-rose-200"
+                className="rounded-control border border-rose-300/50 px-3 py-1 text-xs text-rose-50 transition hover:border-rose-200"
               >
                 Dismiss
               </button>
@@ -254,7 +254,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                   event.stopPropagation();
                   toggleConnectionRef.current();
                 }}
-                className="rounded-2xl border border-amber-300/50 px-3 py-1 text-xs text-amber-50 transition hover:border-amber-200"
+                className="rounded-control border border-amber-300/50 px-3 py-1 text-xs text-amber-50 transition hover:border-amber-200"
               >
                 Retry
               </button>
@@ -269,7 +269,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
             </div>
           ) : null}
           <div className="relative min-h-0 flex-1">
-            <div ref={containerRef} className="absolute inset-0 px-3 py-3" />
+            <div ref={containerRef} className="absolute inset-3" />
             <TerminalContextMenu
               position={contextMenu?.position ?? null}
               hasSelection={contextMenu?.hasSelection ?? false}
@@ -294,7 +294,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
             </p>
             {searchOpen ? (
               <div
-                className="absolute right-3 top-3 z-10 flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-950/95 px-3 py-2 shadow-lg shadow-slate-950/40 backdrop-blur"
+                className="absolute inset-x-3 top-3 z-10 flex flex-wrap items-center gap-2 rounded-control border border-slate-700 bg-slate-950/95 px-3 py-2 shadow-lg shadow-slate-950/40 backdrop-blur"
                 onClick={(event) => event.stopPropagation()}
               >
                 <input
@@ -320,7 +320,7 @@ export function TerminalPane({ host, pane, active, onActivate, onSplit, onClose 
                   }}
                   placeholder="Find in scrollback"
                   aria-label="Find in terminal scrollback"
-                  className="w-56 rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60"
+                  className="min-w-0 flex-1 basis-32 rounded-control border border-slate-700 bg-slate-900/80 px-2 py-1 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60"
                 />
                 <span className="min-w-[60px] text-center text-[11px] tabular-nums text-slate-400">
                   {searchQuery

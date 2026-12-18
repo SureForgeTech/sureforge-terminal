@@ -12,49 +12,58 @@ test.describe("T20: app-shell theme toggle", () => {
     const group = page.getByRole("radiogroup", { name: "App shell theme" });
     await expect(group).toBeVisible();
     for (const option of ["system", "light", "dark"] as const) {
-      await expect(group.getByRole("radio", { name: `App shell theme ${option}` })).toBeVisible();
+      await expect(group.getByText(option, { exact: true })).toBeVisible();
     }
   });
 
   test("selecting Light updates the data-app-theme attribute on <html>", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("radio", { name: "App shell theme light" }).click();
+    await page.getByRole("radiogroup", { name: "App shell theme" }).getByText("light", { exact: true }).click();
     const theme = await page.evaluate(() => document.documentElement.dataset.appTheme);
     expect(theme).toBe("light");
   });
 
+  test("arrow keys change the selected app appearance", async ({ page }) => {
+    await page.goto("/settings");
+    const systemOption = page.getByRole("radio", { name: "App shell theme system" });
+    await systemOption.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("radio", { name: "App shell theme light" })).toBeChecked();
+    await expect(page.locator("html")).toHaveAttribute("data-app-theme", "light");
+  });
+
   test("selecting Dark updates the data-app-theme attribute on <html>", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("radio", { name: "App shell theme dark" }).click();
+    await page.getByRole("radiogroup", { name: "App shell theme" }).getByText("dark", { exact: true }).click();
     const theme = await page.evaluate(() => document.documentElement.dataset.appTheme);
     expect(theme).toBe("dark");
   });
 
   test("native light chrome keeps the sidebar and Settings opaque and readable", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("radio", { name: "App shell theme light" }).click();
+    await page.getByRole("radiogroup", { name: "App shell theme" }).getByText("light", { exact: true }).click();
     // Exercise the selectors used by the native transparent window; the
     // browser preview supplies the same markup without Tauri APIs.
     await page.locator("html").evaluate((element) => element.setAttribute("data-tauri", ""));
-    await expect(page.locator(".tw-sidebar")).toHaveCSS("background-color", "rgb(242, 246, 250)");
+    await expect(page.locator(".tw-sidebar")).toHaveCSS("background-color", "rgb(243, 244, 246)");
     await expect(page.locator(".tw-workspace-header")).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(page.locator(".tw-workspace-panel")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-    await expect(page.getByText("Workspace density", { exact: true })).toHaveCSS("color", "rgb(83, 101, 124)");
+    await expect(page.getByText("Workspace density", { exact: true })).toHaveCSS("color", "rgb(32, 36, 44)");
 
     await page.getByRole("link", { name: /^Hosts/ }).click();
-    await expect(page.locator(".tw-workspace-panel")).toHaveCSS("background-color", "rgb(13, 23, 36)");
+    await expect(page.locator(".tw-workspace-panel")).toHaveCSS("background-color", "rgb(27, 29, 33)");
   });
 
   test("the theme choice persists across reload", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("radio", { name: "App shell theme light" }).click();
+    await page.getByRole("radiogroup", { name: "App shell theme" }).getByText("light", { exact: true }).click();
     await page.reload();
     const theme = await page.evaluate(() => document.documentElement.dataset.appTheme);
     expect(theme).toBe("light");
     // The radio in Settings reflects the persisted choice.
     await expect(
       page.getByRole("radio", { name: "App shell theme light" })
-    ).toHaveAttribute("aria-checked", "true");
+    ).toBeChecked();
   });
 });
 

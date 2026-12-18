@@ -100,7 +100,7 @@ describe("Modal", () => {
     const backdrop = screen.getByLabelText("Close dialog");
     expect(backdrop.getAttribute("tabindex")).toBe("-1");
 
-    const escButton = screen.getByRole("button", { name: "Esc" });
+    const escButton = screen.getByRole("button", { name: "Dismiss dialog" });
     const actionB = screen.getByRole("button", { name: "Action B" });
 
     // Focus last focusable element and press Tab -> should wrap to first focusable element

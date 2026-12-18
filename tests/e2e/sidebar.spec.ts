@@ -6,14 +6,22 @@ import { expect, test  } from "./helpers";
 // See docs/parity-and-hardening-review.md §4.1 for context.
 
 test.describe("sidebar", () => {
-  test("renders header counts derived from seeded hosts", async ({ page }) => {
+  test("shows the host inventory and the vault label", async ({ page }) => {
     await page.goto("/hosts");
-    // The header lists "N hosts • N favorites • N groups" — the seeded
-    // sample fixture has at least one of each.
-    await expect(page.getByText(/hosts/i).first()).toBeVisible();
-    // Sidebar shows the workspace title and dense byline.
-    await expect(page.getByText("Terminal Workspace", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hosts" })).toBeVisible();
     await expect(page.getByText("Local Vault")).toBeVisible();
+  });
+
+  test("narrow sidebar keeps a visible icon and accessible name for every route", async ({ page }) => {
+    await page.setViewportSize({width: 850, height: 680});
+    await page.goto("/hosts");
+    const links = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
+    await expect(links).toHaveCount(8);
+    for (const link of await links.all()) {
+      await expect(link).toHaveAccessibleName(/\S/);
+      await expect(link.locator("svg")).toBeVisible();
+      await expect(link.locator("svg")).toHaveCSS("width", "16px");
+    }
   });
 
   test("search input filters the host inventory text on the active page", async ({ page }) => {

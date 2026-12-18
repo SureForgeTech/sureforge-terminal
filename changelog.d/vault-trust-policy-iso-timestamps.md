@@ -1,1 +1,0 @@
-- [SECURITY] Require ISO-8601 UTC timestamps in Vault sync trust policies.

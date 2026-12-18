@@ -40,8 +40,8 @@ export function GroupSettingsSection({ className }: GroupSettingsSectionProps) {
   }
 
   return (
-    <div className={cn("rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4", className)}>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
+    <div className={cn("settings-section", className)}>
+      <p className="settings-subtitle">
         Group settings
       </p>
       <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -106,10 +106,10 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
   }
 
   return (
-    <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-3">
+    <div className="border-t border-[var(--chrome-line)] py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium text-slate-100">{group}</p>
-        <p className="text-[11px] uppercase tracking-[0.14em] text-slate-500">
+        <p className="text-footnote text-[var(--chrome-muted)]">
           {hostCount} {hostCount === 1 ? "host" : "hosts"}
         </p>
       </div>
@@ -122,7 +122,7 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
             value={username}
             placeholder="leave empty to use the host's own"
             onChange={(event) => setUsername(event.target.value)}
-            className="rounded-[10px] border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100"
+            className="rounded-control border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100"
           />
         </label>
 
@@ -131,7 +131,7 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
           <select
             value={jumpHostId}
             onChange={(event) => setJumpHostId(event.target.value)}
-            className="rounded-[10px] border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100"
+            className="rounded-control border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100"
           >
             <option value="">leave empty to use the host's own</option>
             {hosts
@@ -151,7 +151,7 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
             value={sftpRoot}
             placeholder="leave empty to use the host's own"
             onChange={(event) => setSftpRoot(event.target.value)}
-            className="rounded-[10px] border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100"
+            className="rounded-control border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-sm text-slate-100"
           />
         </label>
 
@@ -162,7 +162,7 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
             rows={3}
             placeholder={"REGION=eu-west-1\nTIER=web"}
             onChange={(event) => setEnvironment(event.target.value)}
-            className="rounded-[10px] border border-slate-800 bg-slate-950/70 px-2 py-1.5 font-mono text-xs text-slate-100"
+            className="rounded-control border border-slate-800 bg-slate-950/70 px-2 py-1.5 font-mono text-xs text-slate-100"
           />
         </label>
       </div>
@@ -170,7 +170,7 @@ function GroupSettingsCard({ group, settings, hostCount, onSave }: GroupSettings
       <button
         type="button"
         onClick={save}
-        className="mt-3 rounded-[12px] border border-emerald-400/40 bg-emerald-400/10 px-3 py-1.5 text-sm text-emerald-100 shell-light:text-emerald-900 transition hover:border-emerald-300/60"
+        className="settings-button mt-3"
       >
         Save group settings
       </button>

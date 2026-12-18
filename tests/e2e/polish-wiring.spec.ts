@@ -34,12 +34,6 @@ test.describe("Audit: Round 6 helpers are wired", () => {
     const button = page.getByRole("button", { name: "Check for updates" });
     await expect(button).toBeVisible();
     await button.click();
-    // Browser-preview path: checkForUpdates returns null, status
-    // copy includes "browser preview".
-    // Multiple regions contain "browser preview" copy — use the
-    // exact status string the button writes.
-    await expect(
-      page.getByText(/Not available in browser preview/i)
-    ).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Update checks are available in the Mac app." })).toBeVisible();
   });
 });

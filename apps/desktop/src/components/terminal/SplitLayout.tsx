@@ -17,8 +17,8 @@ interface SplitLayoutProps {
 }
 
 const DEFAULT_RATIO = 0.5;
+const SPLITTER_PX = 6;
 const MIN_RATIO = 0.1;
-const MAX_RATIO = 0.9;
 
 /**
  * #UX-1 (Phase 1): hard pixel floor for a pane along the split axis. A ratio
@@ -30,27 +30,23 @@ const MIN_PANE_PX = {
   horizontal: 200,
 } as const;
 
-function clampRatio(value: number): number {
-  return Math.min(MAX_RATIO, Math.max(MIN_RATIO, value));
-}
-
 /**
- * Clamp a split ratio so that, given the container's measured size along the
+ * Compute the smallest allowed ratio for either pane along the
  * split axis, neither pane drops below `minPx`. Without a measurement (first
  * render, jsdom) falls back to the legacy ratio-only clamp. When the
- * container is smaller than two minimums, split evenly so both panes
+ * remaining space is smaller than two minimums, split evenly so both panes
  * undershoot equally rather than one being crushed to nothing.
  */
-function clampRatioForSize(value: number, size: number | null, minPx: number): number {
-  if (!size || size <= 0) {
-    return clampRatio(value);
-  }
-  const floor = clampRatio(minPx / size);
-  const ceil = 1 - floor;
-  if (ceil < floor) {
-    return DEFAULT_RATIO;
-  }
-  return Math.min(ceil, Math.max(floor, value));
+function getRatioFloor(size: number | null, minPx: number): number {
+  if (size === null) return MIN_RATIO;
+  const usableSize = size - SPLITTER_PX;
+  return usableSize > 0
+    ? Math.min(DEFAULT_RATIO, Math.max(MIN_RATIO, minPx / usableSize))
+    : DEFAULT_RATIO;
+}
+
+function clampToFloor(value: number, floor: number): number {
+  return Math.min(1 - floor, Math.max(floor, value));
 }
 
 /**
@@ -79,6 +75,7 @@ export function SplitLayout({
   const [dragRatio, setDragRatio] = useState<number | null>(null);
   const [containerSize, setContainerSize] = useState<number | null>(null);
   const isVertical = direction === "vertical";
+  const resizable = panes.length === 2;
   const minPanePx = isVertical ? MIN_PANE_PX.vertical : MIN_PANE_PX.horizontal;
 
   // #UX-1: track the container's size along the split axis (window resizes,
@@ -101,19 +98,19 @@ export function SplitLayout({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [isVertical]);
+  }, [isVertical, resizable]);
 
   if (panes.length === 0) {
     return null;
   }
   if (panes.length === 1) {
-    return <div className="grid min-h-[440px] grid-cols-1 gap-3">{panes[0]}</div>;
+    return <div className="grid min-h-48 flex-1 grid-cols-1">{panes[0]}</div>;
   }
   if (panes.length >= 3) {
     return (
       <div
         className={cn(
-          "grid min-h-[440px] gap-3",
+          "grid min-h-80 flex-1 gap-2",
           direction === "vertical" ? "grid-cols-2" : "grid-cols-1 lg:grid-cols-2"
         )}
       >
@@ -123,17 +120,10 @@ export function SplitLayout({
   }
 
   // 2-pane case — resizable, clamped to a pixel floor per pane (#UX-1).
-  const ratio = clampRatioForSize(
-    dragRatio ?? splitRatio ?? DEFAULT_RATIO,
-    containerSize,
-    minPanePx
-  );
-  const gridTemplate = `${ratio}fr 6px ${1 - ratio}fr`;
-  // The pixel floor, expressed as a ratio for the separator's ARIA bounds.
-  const ariaFloor =
-    containerSize && containerSize > 0
-      ? Math.round(clampRatio(minPanePx / containerSize) * 100)
-      : Math.round(MIN_RATIO * 100);
+  const ratioFloor = getRatioFloor(containerSize, minPanePx);
+  const ratio = clampToFloor(dragRatio ?? splitRatio ?? DEFAULT_RATIO, ratioFloor);
+  const gridTemplate = `${ratio}fr ${SPLITTER_PX}px ${1 - ratio}fr`;
+  const ariaFloor = Math.round(ratioFloor * 100);
 
   const startDrag = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -142,16 +132,18 @@ export function SplitLayout({
       return;
     }
     const rect = container.getBoundingClientRect();
+    const dragSize = isVertical ? rect.width : rect.height;
+    const dragFloor = getRatioFloor(dragSize, minPanePx);
     let latestRatio = ratio;
     const handleMove = (moveEvent: MouseEvent) => {
       const offset = isVertical
         ? moveEvent.clientX - rect.left
         : moveEvent.clientY - rect.top;
-      const total = isVertical ? rect.width : rect.height;
+      const total = dragSize - SPLITTER_PX;
       if (total <= 0) {
         return;
       }
-      const next = clampRatioForSize(offset / total, total, minPanePx);
+      const next = clampToFloor((offset - SPLITTER_PX / 2) / total, dragFloor);
       latestRatio = next;
       setDragRatio(next);
     };
@@ -170,11 +162,11 @@ export function SplitLayout({
   return (
     <div
       ref={containerRef}
-      className="grid min-h-[440px]"
+      className={cn("grid flex-1", isVertical && "min-h-48")}
       style={{
         ...(isVertical
           ? { gridTemplateColumns: gridTemplate }
-          : { gridTemplateRows: gridTemplate }),
+          : { gridTemplateRows: gridTemplate, minHeight: 2 * minPanePx + SPLITTER_PX }),
       }}
     >
       <div className="min-h-0 min-w-0 overflow-hidden">{panes[0]}</div>
@@ -196,12 +188,12 @@ export function SplitLayout({
             event.preventDefault();
             const delta =
               event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.02 : 0.02;
-            const next = clampRatioForSize(ratio + delta, containerSize, minPanePx);
+            const next = clampToFloor(ratio + delta, ratioFloor);
             onSplitRatioChange?.(next);
           }
         }}
         className={cn(
-          "z-10 self-stretch bg-slate-800 transition hover:bg-emerald-400/40",
+          "z-10 self-stretch bg-slate-800 transition hover:bg-blue-300/40",
           isVertical
             ? "cursor-col-resize w-[6px]"
             : "cursor-row-resize h-[6px]"
