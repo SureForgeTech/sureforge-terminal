@@ -216,6 +216,18 @@ func require(_ condition: Bool, _ message: String) {
     print("PASS: \(message)")
 }
 
+func verifyCursor(_ stage: String) {
+    let log = "cursor-" + stage
+    typeCommand("terminalcursor " + log)
+    require(waitFor(log + "-started"), "the shell starts Cursor Agent " + stage)
+    require(waitFor(log + ".log", containing: "Press any key to log in", seconds: 45), "Cursor Agent renders the login screen " + stage)
+    Thread.sleep(forTimeInterval: 1.5)
+    key(8, flags: .maskControl)
+    require(waitFor(log + "-returned"), "Cursor Agent returns to the parent shell " + stage)
+    Thread.sleep(forTimeInterval: 0.6)
+}
+
+verifyCursor("before")
 if ProcessInfo.processInfo.environment["TERMINAL_TEST_BASELINE"] != "1" {
     typeCommand("terminalkeys")
     require(waitFor("key-ready"), "local shell exposes xterm-256color and truecolor")
@@ -232,9 +244,4 @@ if !waitFor("opencode-returned", seconds: 4) {
     key(8, flags: .maskControl)
 }
 require(waitFor("opencode-returned"), "OpenCode returns to the parent shell")
-Thread.sleep(forTimeInterval: 0.7)
-typeCommand("terminalcursor")
-require(waitFor("cursor-started"), "the shell starts the Cursor Agent fixture command")
-require(waitFor("cursor.log", containing: "Press any key to log in", seconds: 45), "Cursor Agent renders the login screen")
-key(8, flags: .maskControl)
-require(waitFor("cursor-returned"), "Cursor Agent returns to the parent shell")
+verifyCursor("after")

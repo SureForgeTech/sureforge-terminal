@@ -12,7 +12,7 @@ export TERMINAL_FIXTURE
 export ZDOTDIR="$TERMINAL_FIXTURE"
 export OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1
 export AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1
-mkdir -p "$TERMINAL_FIXTURE/bin" "$TERMINAL_FIXTURE/cursor-home" "$TERMINAL_FIXTURE/project"
+mkdir -p "$TERMINAL_FIXTURE/bin" "$TERMINAL_FIXTURE/project"
 
 npm install --prefix "$TERMINAL_FIXTURE/opencode" --no-audit --no-fund @opencode/cli@2.5.1
 mkdir "$TERMINAL_FIXTURE/cursor-dist"
@@ -55,12 +55,16 @@ cat > "$TERMINAL_FIXTURE/bin/terminalcursor" <<'COMMAND'
 #!/bin/bash
 set -euo pipefail
 cd "$TERMINAL_FIXTURE/project"
-export HOME="$TERMINAL_FIXTURE/cursor-home"
-export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
-export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
-touch "$TERMINAL_FIXTURE/cursor-started"
-/usr/bin/script -qF "$TERMINAL_FIXTURE/cursor.log" "$TERMINAL_CURSOR"
-touch "$TERMINAL_FIXTURE/cursor-returned"
+run_name=${1:-cursor}
+cursor_home=$(mktemp -d "$TERMINAL_FIXTURE/cursor-home.XXXXXXXX")
+log="$TERMINAL_FIXTURE/$run_name.log"
+stty size > "$TERMINAL_FIXTURE/$run_name-size"
+touch "$TERMINAL_FIXTURE/$run_name-started"
+/usr/bin/env -i HOME="$cursor_home" TMPDIR="$cursor_home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  SHELL=/bin/zsh LANG=en_US.UTF-8 TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-truecolor}" \
+  AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1 \
+  /usr/bin/script -qF "$log" "$TERMINAL_CURSOR"
+touch "$TERMINAL_FIXTURE/$run_name-returned"
 COMMAND
 cat > "$TERMINAL_FIXTURE/bin/terminalkeys" <<'COMMAND'
 #!/bin/bash
@@ -83,18 +87,16 @@ COMMAND
 chmod +x "$TERMINAL_FIXTURE/bin/"*
 xcrun swiftc -target arm64-apple-macosx15.0 "$fixtures/driver.swift" -o "$TERMINAL_FIXTURE/driver"
 if ! "$TERMINAL_FIXTURE/driver" "$app" "$TERMINAL_FIXTURE"; then
-  python3 - "$TERMINAL_FIXTURE/cursor.log" <<'PYLOG'
+  python3 - "$TERMINAL_FIXTURE" <<'PYLOG'
 from pathlib import Path
 import re
 import sys
 
-path = Path(sys.argv[1])
-if not path.exists():
-    print("Cursor transcript was never created.")
-else:
-    raw = path.read_bytes()
-    visible = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", b"", raw)
-    print("Last visible Cursor output:", repr(visible[-1800:].decode("utf-8", "replace")))
+root = Path(sys.argv[1])
+for log in sorted(root.glob("cursor*.log")):
+    size = (root / f"{log.stem}-size").read_text().strip()
+    visible = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", b"", log.read_bytes())
+    print(f"{log.name}, rows and columns: {size}. Last visible output:", repr(visible[-1800:].decode("utf-8", "replace")))
 PYLOG
   exit 1
 fi
