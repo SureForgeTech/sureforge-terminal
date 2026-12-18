@@ -1,1 +1,0 @@
-- [FIX] Keep host inventory rows and session tabs steady, with readable group names and more terminal space at the minimum window size. (#688)
