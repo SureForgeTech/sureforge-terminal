@@ -220,6 +220,9 @@ export function useTerminalPaneLifecycle({
       pendingSecretsNoticeShownRef.current = true;
     };
 
+    const resizeSessionToTerminal = (sessionId: string) =>
+      resizeBackendSession(sessionId, { cols: terminal.cols, rows: terminal.rows });
+
     const scheduleFit = () => {
       if (disposed) {
         return;
@@ -242,10 +245,7 @@ export function useTerminalPaneLifecycle({
             transportRef.current !== "unsupported" &&
             backendSessionIdRef.current
           ) {
-            void resizeBackendSession(backendSessionIdRef.current, {
-              cols: terminal.cols,
-              rows: terminal.rows,
-            }).catch(() => {
+            void resizeSessionToTerminal(backendSessionIdRef.current).catch(() => {
               clearBackendSession();
             });
           }
@@ -270,6 +270,11 @@ export function useTerminalPaneLifecycle({
       intentionalDisconnectRef,
       isDisposed: () => disposed,
       label,
+      onSessionConnected: (sessionId) => {
+        // A replacement PTY starts at its default size. The existing xterm
+        // still knows its dimensions even while its tab has no layout.
+        void resizeSessionToTerminal(sessionId).catch(() => {});
+      },
       pane,
       pendingSecretsNoticeShownRef,
       port,

@@ -65,6 +65,7 @@ function makeController(setPaneState = vi.fn(), overrides: Partial<ControllerOpt
     intentionalDisconnectRef: ref(false),
     isDisposed: () => false,
     label: "Example",
+    onSessionConnected: vi.fn(),
     pane: {
       id: "pane-1",
       hostId: "host-1",
@@ -564,7 +565,7 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(createBackendSession).toHaveBeenCalledTimes(12);
   });
 
-  it("#513: a successful connect resets the attempt counter", async () => {
+  it("resets the attempt counter and sizes a reconnected session once", async () => {
     const sockets: FakeSocket[] = [];
     createBackendSession
       .mockResolvedValueOnce({ sessionId: "session-1" })
@@ -576,7 +577,8 @@ describe("createTerminalPaneNativeSessionController", () => {
       return socket;
     });
     const reconnectAttemptRef = ref(0);
-    const controller = makeController(vi.fn(), { reconnectAttemptRef });
+    const onSessionConnected = vi.fn();
+    const controller = makeController(vi.fn(), { reconnectAttemptRef, onSessionConnected });
     await controller.connectNativeSession();
     sockets[0]!.dispatch("message", { data: JSON.stringify({ type: "status", state: "connected" }) });
     sockets[0]!.dispatch("close");
@@ -584,7 +586,9 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(reconnectAttemptRef.current).toBe(2);
     await vi.advanceTimersByTimeAsync(8_000);
     sockets[1]!.dispatch("message", { data: JSON.stringify({ type: "status", state: "connected" }) });
+    sockets[1]!.dispatch("message", { data: JSON.stringify({ type: "status", state: "connected" }) });
     expect(reconnectAttemptRef.current).toBe(0);
+    expect(onSessionConnected.mock.calls).toEqual([["session-1"], ["session-3"]]);
   });
 
   it("#513: Retry works when the give-up came from an error frame on an open socket", async () => {
@@ -670,6 +674,7 @@ describe("createTerminalPaneNativeSessionController", () => {
       intentionalDisconnectRef: ref(false),
       isDisposed: () => false,
       label: "Example",
+      onSessionConnected: vi.fn(),
       pane: {
         id: "pane-1",
         hostId: "host-1",
