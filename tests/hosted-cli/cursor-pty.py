@@ -66,12 +66,24 @@ def probe(executable, recorder):
                 if waited:
                     break
                 child_exit = None
-                time.sleep(0.1)
-            if child_exit is None:
-                os.kill(pid, signal.SIGKILL)
-                os.waitpid(pid, 0)
+                if select.select([fd], [], [], 0.1)[0]:
+                    try:
+                        transcript.extend(os.read(fd, 65536))
+                    except OSError as error:
+                        if error.errno != errno.EIO:
+                            raise
         finally:
+            # Close the PTY before reaping a child that can be flushing tty output.
             os.close(fd)
+            if child_exit is None:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                for _ in range(20):
+                    if os.waitpid(pid, os.WNOHANG)[0]:
+                        break
+                    time.sleep(0.1)
         visible = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", transcript)
         print(f"Cursor screen with BSD script={recorder}:", repr(visible[-900:]))
         return b"Press any key to log in" in visible and child_exit is not None and os.waitstatus_to_exitcode(child_exit) == 0
