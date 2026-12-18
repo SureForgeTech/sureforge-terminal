@@ -80,7 +80,7 @@ test.describe("hosts list keyboard navigation", () => {
         document.activeElement.blur();
       }
     });
-    await page.getByRole("button", { name: "Esc" }).focus();
+    await page.getByRole("button", { name: "Dismiss dialog" }).focus();
     const beforeUrl = page.url();
     await page.keyboard.press("j");
     expect(page.url()).toBe(beforeUrl);
