@@ -31,6 +31,12 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
   const [showDetails, setShowDetails] = useState(false);
+  const [visitedTabIds, setVisitedTabIds] = useState<string[]>([]);
+  // Mount a tab only after its first visit, then retain its xterm buffer and stream
+  // while another tab is visible. Closing the tab still unmounts its panes.
+  if (activeTab && !visitedTabIds.includes(activeTab.id)) {
+    setVisitedTabIds([...visitedTabIds.filter((id) => tabs.some((tab) => tab.id === id)), activeTab.id]);
+  }
   const detailsId = useId();
   const tabIdPrefix = useId();
   const panelId = useId();
@@ -60,9 +66,12 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
       if (senderCount === 0) {
         return [];
       }
-      return selectLiveBroadcastPanes(sessionPanes, hasBroadcastSender);
+      return selectLiveBroadcastPanes(
+        sessionPanes,
+        (paneId) => Boolean(activeTab?.paneIds.includes(paneId)) && hasBroadcastSender(paneId)
+      );
     },
-    [sessionPanes, senderCount]
+    [activeTab?.paneIds, sessionPanes, senderCount]
   );
   // The membership follows the live panes: a session that opens joins the
   // broadcast, and a session that closes leaves it. Without this the banner
@@ -272,39 +281,43 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
             </div>
           </div>
 
-          <SplitLayout
-            direction={activeTab.splitDirection}
-            splitRatio={activeTab.splitRatio}
-            onSplitRatioChange={(next) => setSplitRatio(activeTab.id, next)}
-            panes={activePanes
-              .map((pane) => {
-                const host = hosts[pane.hostId];
-                if (!host) {
-                  return null;
-                }
-                return (
-                  // #UX-3: one crashing pane is contained by its own
-                  // boundary — the sibling panes in the split (and their
-                  // live sessions) keep running.
-                  <ErrorBoundary
-                    key={pane.id}
-                    fallback={(error, retry) => (
-                      <ScopedErrorFallback error={error} onRetry={retry} />
-                    )}
-                  >
-                    <TerminalPane
-                      host={host}
-                      pane={pane}
-                      active={activeTab.activePaneId === pane.id}
-                      onActivate={() => selectPane(activeTab.id, pane.id)}
-                      onSplit={() => splitTab(activeTab.id, host)}
-                      onClose={() => closePane(activeTab.id, pane.id)}
-                    />
-                  </ErrorBoundary>
-                );
-              })
-              .filter((node): node is NonNullable<typeof node> => node !== null)}
-          />
+          {tabs.filter((tab) => visitedTabIds.includes(tab.id)).map((tab) => {
+            const visible = tab.id === activeTab.id;
+            return (
+              <div
+                key={tab.id}
+                hidden={!visible}
+                className={visible ? "flex min-h-0 min-w-0 flex-1 flex-col" : undefined}
+              >
+                <SplitLayout
+                  direction={tab.splitDirection}
+                  splitRatio={tab.splitRatio}
+                  onSplitRatioChange={(next) => setSplitRatio(tab.id, next)}
+                  panes={tab.paneIds.flatMap((paneId) => {
+                    const pane = panes[paneId];
+                    const host = pane && hosts[pane.hostId];
+                    if (!host) return [];
+                    return (
+                      <ErrorBoundary
+                        key={pane.id}
+                        fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                      >
+                        <TerminalPane
+                          host={host}
+                          pane={pane}
+                          active={visible && tab.activePaneId === pane.id}
+                          visible={visible}
+                          onActivate={() => selectPane(tab.id, pane.id)}
+                          onSplit={() => splitTab(tab.id, host)}
+                          onClose={() => closePane(tab.id, pane.id)}
+                        />
+                      </ErrorBoundary>
+                    );
+                  })}
+                />
+              </div>
+            );
+          })}
         </div>
 
         <aside

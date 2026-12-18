@@ -230,7 +230,7 @@ export function useTerminalPaneLifecycle({
       }
 
       fitFrameId = window.requestAnimationFrame(() => {
-        if (disposed) {
+        if (disposed || container.clientWidth === 0 || container.clientHeight === 0) {
           return;
         }
 
