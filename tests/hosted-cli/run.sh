@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-python3 -u "$fixtures/model-fixture.py" "$TERMINAL_FIXTURE/model.json" &
+python3 -u "$fixtures/model-fixture.py" "$TERMINAL_FIXTURE" &
 model_pid=$!
 for _ in {1..30}; do
   [[ -s "$TERMINAL_FIXTURE/model.json" ]] && break
@@ -90,6 +90,13 @@ cat > "$TERMINAL_FIXTURE/bin/terminalsecond" <<'COMMAND'
 #!/bin/bash
 printf '%s\n' second-tab-scrollback
 touch "$TERMINAL_FIXTURE/second-ready"
+COMMAND
+cat > "$TERMINAL_FIXTURE/bin/terminalcheckedit" <<'COMMAND'
+#!/bin/bash
+set -euo pipefail
+output=$(python3 "$TERMINAL_FIXTURE/project/result.py")
+[[ "$output" == terminal-coding-workflow-ok ]]
+touch "$TERMINAL_FIXTURE/edit-ran"
 COMMAND
 chmod +x "$TERMINAL_FIXTURE/bin/"*
 xcrun swiftc -target arm64-apple-macosx15.0 "$fixtures/driver.swift" -o "$TERMINAL_FIXTURE/driver"

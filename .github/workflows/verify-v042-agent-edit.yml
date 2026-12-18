@@ -1,0 +1,40 @@
+name: Verify OpenCode editing in the macOS preview
+
+on:
+  push:
+    branches: [codex/terminal-v042-agent-edit]
+
+permissions:
+  contents: read
+
+jobs:
+  packaged-clis:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: smoke
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 53cd85950352382a393546ba2396ea1d6c87c165
+          path: terminal
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the unsigned app from the reviewed PR commit
+        working-directory: terminal
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = 53cd85950352382a393546ba2396ea1d6c87c165
+          corepack enable
+          npm run setup
+          npm run native:bundle:preview
+      - name: Edit a project through OpenCode while another tab runs Cursor
+        shell: bash
+        run: bash smoke/tests/hosted-cli/run.sh terminal/src-tauri/target/release/bundle/macos
+
