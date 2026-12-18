@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/utils";
-import type { HostRecord } from "../../types/host";
-import type { SessionPane, SessionTab } from "../../types/session";
+import { formatSessionConnectionState, type SessionPane, type SessionTab } from "../../types/session";
 
 interface TerminalTabViewProps {
   tabs: SessionTab[];
   panes: Record<string, SessionPane>;
-  hosts: Record<string, HostRecord>;
+  idPrefix: string;
+  panelId: string;
   activeTabId?: string;
   onSelect: (tabId: string) => void;
   onClose: (tabId: string) => void;
@@ -30,7 +30,8 @@ const DRAG_DATA_KEY = "application/x-terminal-workspace-tab-index";
 export function TerminalTabView({
   tabs,
   panes,
-  hosts,
+  idPrefix,
+  panelId,
   activeTabId,
   onSelect,
   onClose,
@@ -40,6 +41,22 @@ export function TerminalTabView({
   const [dragSourceIndex, setDragSourceIndex] = useState<number | null>(null);
   const [dragTargetIndex, setDragTargetIndex] = useState<number | null>(null);
   const draggable = Boolean(onReorder);
+  const tabButtons = useRef(new Map<string, HTMLButtonElement>());
+  const focusTab = (tabId: string) => tabButtons.current.get(tabId)?.focus();
+
+  const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const targetIndex = {
+      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (targetIndex === undefined) return;
+    event.preventDefault();
+    const nextTab = tabs[targetIndex];
+    onSelect(nextTab.id);
+    focusTab(nextTab.id);
+  };
 
   const handleDragStart = (event: React.DragEvent, index: number) => {
     if (!draggable) {
@@ -84,11 +101,14 @@ export function TerminalTabView({
   return (
     <div
       data-testid="terminal-tab-strip"
-      className="flex gap-1.5 overflow-x-auto pb-0.5"
+      role="tablist"
+      aria-label="Terminal sessions"
+      className="tw-session-tabs"
     >
       {tabs.map((tab, index) => {
         const activePane = panes[tab.activePaneId];
-        const host = hosts[tab.hostId];
+        const selected = tab.id === activeTabId;
+        const status = activePane?.connectionState ?? "disconnected";
         const isDragSource = dragSourceIndex === index;
         const isDragTarget =
           dragTargetIndex === index && dragSourceIndex !== null && dragSourceIndex !== index;
@@ -96,9 +116,9 @@ export function TerminalTabView({
           activePane?.connectionState === "error" ? activePane.connectionError : undefined;
 
         return (
-          <button
+          <div
             key={tab.id}
-            type="button"
+            role="presentation"
             title={connectionError ? `Connection error: ${connectionError}` : undefined}
             draggable={draggable}
             onDragStart={(event) => handleDragStart(event, index)}
@@ -113,52 +133,46 @@ export function TerminalTabView({
                   }
                 : undefined
             }
-            onClick={() => onSelect(tab.id)}
             className={cn(
-              "group flex shrink-0 items-center gap-2 rounded-control border px-2 py-1 text-left transition",
-              tab.id === activeTabId
+              "tw-session-tab",
+              selected
                 ? "border-blue-300/45 bg-blue-300/10"
                 : "border-slate-800 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-900/80",
               isDragSource && "opacity-40",
               isDragTarget && "border-blue-300 ring-2 ring-blue-300/40"
             )}
           >
-            <span
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                activePane?.connectionState === "connected" && "bg-emerald-300",
-                activePane?.connectionState === "connecting" && "bg-amber-300",
-                activePane?.connectionState === "pendingSecrets" && "bg-cyan-300",
-                activePane?.connectionState === "disconnected" && "bg-slate-500",
-                activePane?.connectionState === "error" && "bg-rose-300"
-              )}
-            />
-            <span className="min-w-0">
-              <span className="block truncate text-[13px] font-medium text-slate-100">{tab.title}</span>
-              <span className="mt-0.5 block truncate text-[11px] text-slate-500">
-                {connectionError
-                  ? `error: ${connectionError}`
-                  : `${tab.paneIds.length} pane${tab.paneIds.length === 1 ? "" : "s"} • ${host?.hostname}`}
-              </span>
-            </span>
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={(event) => {
-                event.stopPropagation();
-                onClose(tab.id);
+            <button
+              ref={(button) => {
+                if (button) tabButtons.current.set(tab.id, button);
+                else tabButtons.current.delete(tab.id);
               }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onClose(tab.id);
-                }
-              }}
-              className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400 transition group-hover:border-slate-500 group-hover:text-white"
+              type="button"
+              role="tab"
+              id={`${idPrefix}-${tab.id}`}
+              aria-controls={panelId}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onSelect(tab.id)}
+              onKeyDown={(event) => handleTabKey(event, index)}
+              className="min-w-0 flex-1 rounded-control px-2 py-1 text-left"
             >
-              Close
-            </span>
-          </button>
+              <span title={tab.title} className="block truncate text-[13px] font-medium text-slate-100">
+                {tab.title}
+              </span>
+              <span className="block truncate text-xs text-slate-400">
+                {formatSessionConnectionState(status)}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Close ${tab.title}`}
+              onClick={() => onClose(tab.id)}
+              className="h-7 w-7 shrink-0 rounded-control text-slate-400 hover:bg-slate-700 hover:text-white"
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
         );
       })}
     </div>

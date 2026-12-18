@@ -62,7 +62,7 @@ test.describe("sessions page", () => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
-    await expect(page.getByTestId("terminal-tab-strip").locator("button")).toHaveCount(1);
+    await expect(page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")).toHaveCount(1);
     await expect(page.getByText(/1 pane · .* split/)).toBeVisible();
     await expect(page.getByLabel("Search command history")).toBeHidden();
     const pane = page.locator(".tw-terminal-pane");

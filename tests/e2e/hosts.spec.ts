@@ -6,21 +6,22 @@ import { expect, test  } from "./helpers";
 // seeded text.
 
 test.describe("hosts page", () => {
-  test("seeded hosts render with their identity labels", async ({ page }) => {
+  test("seeded hosts render with names and addresses", async ({ page }) => {
     await page.goto("/hosts");
     await expect(page.getByText("Production Gateway").first()).toBeVisible();
     await expect(page.getByText("Billing API").first()).toBeVisible();
-    await expect(page.getByText("MacBook Pro ED25519").first()).toBeVisible();
+    const production = page.getByRole("list", { name: "Host inventory" })
+      .getByRole("button", { name: /Production Gateway.*bastion/ });
+    await expect(production).toContainText("bastion.acme.internal");
   });
 
   test("clicking the Billing API row reveals the trusted-key state", async ({ page }) => {
     await page.goto("/hosts");
-    // Scope to <main> — the sidebar Recent/Pinned panels also render
-    // buttons containing the host label, which would otherwise win
-    // .first(). The host row is what owns the trusted-key expansion.
-    await page.getByRole("main").getByRole("button", { name: /Billing API/ }).first().click();
-    await expect(page.getByText("Deploy Shared Key").first()).toBeVisible();
-    await expect(page.getByText(/ssh-ed25519 · trusted/i).first()).toBeVisible();
+    await page.getByRole("list", { name: "Host inventory" })
+      .getByRole("button", { name: /Billing API.*billing-api/ }).click();
+    const details = page.getByRole("dialog", { name: "Billing API" });
+    await expect(details.getByText("Deploy Shared Key")).toBeVisible();
+    await expect(details.getByText(/ssh-ed25519 · trusted/i)).toBeVisible();
   });
 
   test("toolbar exposes Add host, Import SSH config, Reset filters", async ({ page }) => {

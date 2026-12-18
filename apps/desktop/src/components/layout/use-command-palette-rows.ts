@@ -117,7 +117,7 @@ export function useCommandPaletteRows() {
   const focusHost = (hostId: string) => {
     setPaletteQuery("");
     setSidebarSearch("");
-    navigate(`/hosts?focus=${hostId}`);
+    navigate(`/hosts?details=${encodeURIComponent(hostId)}`);
     closeCommandPalette();
   };
 

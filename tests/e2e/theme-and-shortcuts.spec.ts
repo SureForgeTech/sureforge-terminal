@@ -45,6 +45,7 @@ test.describe("sidebar groups (P2-DM2)", () => {
     const row = rename.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' group ')][1]");
     const name = row.getByText("Acme / Production", { exact: true });
     await expect(name).toBeVisible();
+    expect(await name.evaluate((label) => label.scrollHeight <= label.clientHeight)).toBe(true);
     const before = await name.boundingBox();
     await row.hover();
     await expect(rename).toBeVisible();

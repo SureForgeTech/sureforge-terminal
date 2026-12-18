@@ -77,10 +77,17 @@ export function useListKeyboardNavigation<TId extends string>({
       if (currentItemIds.length === 0) {
         return;
       }
-      if (event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
       if (isTypingTarget(event.target)) {
+        return;
+      }
+
+      const target = event.target;
+      if (target instanceof Element && target.closest(
+        'button, a[href], summary, [role="button"], [role="dialog"], [role="alertdialog"]'
+      )) {
         return;
       }
 
@@ -95,8 +102,8 @@ export function useListKeyboardNavigation<TId extends string>({
       event.preventDefault();
 
       const currentSelectedId = selectedIdRef.current;
-      if (activate && currentSelectedId !== undefined) {
-        onActivate?.(currentSelectedId);
+      if (activate) {
+        if (currentSelectedId !== undefined) onActivate?.(currentSelectedId);
         return;
       }
 
