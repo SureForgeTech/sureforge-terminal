@@ -27,6 +27,13 @@ a dated version section at release time.
 
 - None.
 
+## 0.4.1 — 2026-12-18
+
+### [FIX]
+
+- Send real keystrokes to native shells and retain browser WebSocket framing. (#684)
+- Keep host inventory rows and session tabs steady, with readable group names and more terminal space at the minimum window size. (#688)
+
 ## 0.4.0 — 2026-12-18
 
 ### [FEATURE]
