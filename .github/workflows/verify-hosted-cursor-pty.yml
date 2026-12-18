@@ -1,0 +1,28 @@
+name: Compare Cursor Agent in a bare hosted macOS PTY
+
+on:
+  push:
+    branches: [codex/terminal-hosted-cursor-diagnostic]
+
+permissions:
+  contents: read
+
+jobs:
+  cursor:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the pinned Cursor CLI in a bare PTY
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          fixture=$(mktemp -d "$RUNNER_TEMP/cursor-pty.XXXXXXXX")
+          curl -fsSL --retry 2 https://downloads.cursor.com/lab/2026.12.15-99da7c2/darwin/arm64/agent-cli-package.tar.gz \
+            -o "$fixture/cursor.tar.gz"
+          printf '%s  %s\n' d2b3a158776ff32817672cce28e516bf9a0d0e589c7ee37e93ff5c7cf6f1a9dd "$fixture/cursor.tar.gz" | shasum -a 256 -c
+          tar -xzf "$fixture/cursor.tar.gz" --strip-components=1 -C "$fixture"
+          python3 -u tests/hosted-cli/cursor-pty.py "$fixture/cursor-agent"
