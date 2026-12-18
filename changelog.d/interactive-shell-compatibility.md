@@ -1,1 +1,1 @@
-- [FIX] Advertise local terminal capabilities to interactive tools and keep Control-F available to macOS shells. (#684)
+- [FIX] Advertise local terminal capabilities to interactive tools and keep Control-F available to macOS shells. (#696)
