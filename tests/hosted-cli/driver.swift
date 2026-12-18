@@ -216,11 +216,13 @@ func require(_ condition: Bool, _ message: String) {
     print("PASS: \(message)")
 }
 
-typeCommand("terminalkeys")
-require(waitFor("key-ready"), "local shell exposes xterm-256color and truecolor")
-key(3, flags: .maskControl)
-require(waitFor("key-passed"), "Control-F reaches the local shell as byte 0x06")
-Thread.sleep(forTimeInterval: 0.5)
+if ProcessInfo.processInfo.environment["TERMINAL_TEST_BASELINE"] != "1" {
+    typeCommand("terminalkeys")
+    require(waitFor("key-ready"), "local shell exposes xterm-256color and truecolor")
+    key(3, flags: .maskControl)
+    require(waitFor("key-passed"), "Control-F reaches the local shell as byte 0x06")
+    Thread.sleep(forTimeInterval: 0.5)
+}
 typeCommand("terminalopencode")
 require(waitFor("opencode.log", containing: "Loopback fixture", seconds: 45), "OpenCode opens the loopback model in its screen")
 typeCommand("terminal-loopback-request")
