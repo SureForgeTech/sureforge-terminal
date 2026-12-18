@@ -58,6 +58,7 @@ def probe(executable, recorder):
                     break
                 transcript.extend(data)
                 if b"Press any key to log in" in transcript:
+                    time.sleep(1.5)
                     os.write(fd, b"\x03")
                     break
             deadline = time.monotonic() + 4
