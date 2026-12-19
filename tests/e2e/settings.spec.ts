@@ -8,10 +8,10 @@ test.describe("settings page", () => {
   test("page heading + every panel header renders", async ({ page }) => {
     await page.goto("/settings");
     await expect(page.getByRole("heading", { name: "Settings" }).first()).toBeVisible();
-    await expect(page.getByText("Workspace preferences", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "App appearance", exact: true })).toBeVisible();
     await expect(page.getByText("Terminal theme", { exact: true })).toBeVisible();
     await expect(page.getByText("Reusable identities", { exact: true })).toBeVisible();
-    await expect(page.getByText("Local config bundle", { exact: true })).toBeVisible();
+    await expect(page.getByText("Back up or restore your workspace", { exact: true })).toBeVisible();
     await expect(page.getByText("Remote sync trust policy", { exact: true })).toBeVisible();
   });
 
@@ -64,7 +64,14 @@ test.describe("settings page", () => {
 
   test("Settings section links focus their destination", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("link", { name: "Backup & trust" }).click();
+    await page.setViewportSize({ width: 960, height: 600 });
+    const appearance = page.getByRole("link", { name: "Terminal appearance" });
+    await appearance.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Terminal appearance" })).toBeFocused();
+    const backup = page.getByRole("link", { name: "Backup & trust" });
+    await backup.focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Backup & trust" })).toBeFocused();
   });
 
@@ -93,10 +100,10 @@ test.describe("settings page", () => {
     await expect(page.getByText(/MacBook Pro ED25519/).first()).toBeVisible();
   });
 
-  test("Local config bundle: Export + Import buttons present", async ({ page }) => {
+  test("Back up or restore your workspace: Export + Import buttons present", async ({ page }) => {
     await page.goto("/settings");
-    await expect(page.getByRole("button", { name: "Export config" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Import config" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Export backup" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import backup" })).toBeVisible();
   });
 
   test("Remote sync trust policy: Export + Import + toggle visible", async ({ page }) => {

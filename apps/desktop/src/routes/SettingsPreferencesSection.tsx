@@ -63,7 +63,7 @@ export function SettingsPreferencesSection() {
   return (
     <>
       <section className="settings-section" aria-labelledby="settings-appearance">
-        <h2 id="settings-appearance" tabIndex={-1}>Workspace preferences</h2>
+        <h2 id="settings-appearance" tabIndex={-1}>App appearance</h2>
         <PreferenceRow title="App appearance">
           <div role="radiogroup" aria-label="App shell theme" className="settings-segments">
             {(["system", "light", "dark"] as const).map((option) => (
@@ -99,7 +99,7 @@ export function SettingsPreferencesSection() {
       </section>
 
       <section className="settings-section" aria-labelledby="settings-terminal">
-        <h2 id="settings-terminal" tabIndex={-1}>Terminal</h2>
+        <h2 id="settings-terminal" tabIndex={-1}>Terminal appearance</h2>
         <PreferenceRow title="Terminal font">
           <select aria-label="Terminal font" value={terminalFont} onChange={(event) => {
             const option = terminalFontOptions.find(({ name }) => name === event.currentTarget.value);
@@ -143,7 +143,7 @@ export function SettingsPreferencesSection() {
           checked={sectionShortcutsEnabled} onChange={setSectionShortcutsEnabled} />
         <PreferenceSwitch title="Terminal screen reader support" description="Read terminal output through assistive technology."
           checked={terminalScreenReaderMode} onChange={setTerminalScreenReaderMode} />
-        <PreferenceSwitch title="Redact secrets in command output" description="Mask passwords and tokens in saved session history."
+        <PreferenceSwitch title="Mask secrets in saved output previews" description="Looks for passwords and tokens while saving new output previews. Commands are saved as entered."
           checked={redactCommandOutput} onChange={setRedactCommandOutput} />
         <PreferenceSwitch title="Native notifications" label="Enable native notifications" description="Notify me about disconnects and completed snippets in background tabs."
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
