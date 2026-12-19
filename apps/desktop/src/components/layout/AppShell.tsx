@@ -65,7 +65,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
   // dock badge helpers to their actual triggers. Both internally
   // short-circuit when the user has the corresponding opt-in toggle
   // off, so unmounting them isn't needed when disabled.
-  useDockBadgeSync();
+  const dockBadgeCount = useDockBadgeSync();
   useDisconnectNotifications();
   // T19 audit fix: one-shot auto-check on launch when the user
   // opted in. Result banner is surfaced from the Settings page on
@@ -506,6 +506,11 @@ export function AppShell({ renderSessions }: AppShellProps) {
                   </button>
                 ) : null}
                 <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
+                {dockBadgeCount > 0 ? (
+                  <span className="shrink-0 text-xs text-[color:var(--chrome-muted)]">
+                    Dock badge · {dockBadgeCount} open {dockBadgeCount === 1 ? "tab" : "tabs"}
+                  </span>
+                ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {sessionsVisible && hasSessions ? (

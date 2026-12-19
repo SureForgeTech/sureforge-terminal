@@ -9,6 +9,8 @@ test.describe("sessions page", () => {
   test("on Mac shell input and scrollback search work after returning to Sessions", async ({ page }) => {
     // Keep the real xterm and session adapter connected to a disposable IPC stub.
     const inputBytes: string[] = [];
+    const dockBadgeCounts: number[] = [];
+    await page.exposeFunction("recordDockBadge", (count: number) => dockBadgeCounts.push(count));
     await page.exposeFunction("recordTerminalInput", (data: string) => inputBytes.push(data));
     await page.addInitScript((streamEventName) => {
       Object.defineProperty(navigator, "platform", { value: "MacIntel" });
@@ -35,11 +37,14 @@ test.describe("sessions page", () => {
             callbacks.set(id, callback);
             return id;
           },
-          async invoke(command: string, args?: { event?: string; handler?: number; request?: { data: string } }) {
+          async invoke(command: string, args?: { event?: string; handler?: number; request?: { data?: string; count?: number } }) {
             switch (command) {
               case "plugin:event|listen":
                 if (args?.event === streamEventName) streamCallback = args.handler;
                 return args?.handler;
+              case "terminal_workspace_set_dock_badge":
+                await Reflect.get(window, "recordDockBadge")(args?.request?.count);
+                return { ok: true };
               case "terminal_workspace_protocol_runtime_status":
                 return { available: true, protocol: "localShell", message: "Local shell available." };
               case "terminal_workspace_create_backend_session":
@@ -83,6 +88,25 @@ test.describe("sessions page", () => {
     await find.fill(marker);
     await expect(page.getByText("1/1", { exact: true })).toBeVisible();
     expect(inputBytes).toEqual(["\x06"]);
+    await find.press("Escape");
+
+    const badgeLabel = page.getByText("Dock badge · 1 open tab", { exact: true });
+    await page.getByRole("link", { name: /^Settings —/ }).click();
+    const badgeSetting = page.getByLabel("Enable dock badge");
+    await expect(page.getByText("Show the number of open session tabs on the Dock icon.")).toBeVisible();
+    await badgeSetting.check();
+    await expect(badgeLabel).toBeVisible();
+    await expect.poll(() => dockBadgeCounts.at(-1)).toBe(1);
+    await badgeSetting.uncheck();
+    await expect(badgeLabel).toHaveCount(0);
+    await expect.poll(() => dockBadgeCounts.at(-1)).toBe(0);
+    await badgeSetting.check();
+
+    await page.getByRole("link", { name: /^Sessions —/ }).click();
+    await expect(badgeLabel).toBeVisible();
+    await page.getByRole("tablist").getByRole("button", { name: "Close Local Shell" }).click();
+    await expect(badgeLabel).toHaveCount(0);
+    await expect.poll(() => dockBadgeCounts.at(-1)).toBe(0);
   });
 
   test("opens a mock session from the hosts inventory", async ({ page }) => {

@@ -37,7 +37,7 @@ vi.mock("../../hooks/useAutoUpdateCheck", () => ({
   useAutoUpdateCheck: () => undefined,
 }));
 vi.mock("../../hooks/useDockBadgeSync", () => ({
-  useDockBadgeSync: () => undefined,
+  useDockBadgeSync: () => 0,
 }));
 
 async function renderAppShell() {
