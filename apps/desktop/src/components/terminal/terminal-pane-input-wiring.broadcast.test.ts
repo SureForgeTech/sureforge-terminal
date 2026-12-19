@@ -58,7 +58,7 @@ describe("broadcasting input to several sessions", () => {
     useSessionsStore.setState({ activeTabId: undefined, tabs: [] });
   });
 
-  function wire(paneId: string, socketSend: (payload: string) => void) {
+  function wire(paneId: string, socketSend: (payload: string) => void, allowBroadcast = true) {
     const { terminal, emitData } = createTerminal();
     const socketRef = ref({
       addEventListener: vi.fn(),
@@ -70,6 +70,7 @@ describe("broadcasting input to several sessions", () => {
 
     attachTerminalPaneInputWiring({
       paneId,
+      allowBroadcast,
       commandBufferRef: ref(""),
       connectionStateRef: ref<"connected" | "disconnected">("connected"),
       container,
@@ -101,6 +102,18 @@ describe("broadcasting input to several sessions", () => {
     // swallow what was typed.
     expect(ownSocket).toHaveBeenCalledWith("uptime\r");
 
+    unregister();
+  });
+
+  it("keeps input from a private Sandbox pane on its own stream", () => {
+    const otherPane = vi.fn();
+    const unregister = registerBroadcastSender("pane-2", otherPane);
+    useBroadcastStore.setState({ enabled: true, paneIds: ["pane-2"] });
+
+    const ownSocket = vi.fn();
+    wire("pane-1", ownSocket, false).emitData("fixture-sign-in-response");
+    expect(ownSocket).toHaveBeenCalledExactlyOnceWith("fixture-sign-in-response");
+    expect(otherPane).not.toHaveBeenCalled();
     unregister();
   });
 

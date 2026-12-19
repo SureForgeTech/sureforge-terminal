@@ -1,3 +1,4 @@
+import { sandboxProtocol } from "./sandbox-targets";
 import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 
@@ -20,7 +21,7 @@ export function dispatchCommandToActivePane(command: string, label?: string): bo
 
   const pane = sessions.panes[activeTab.activePaneId];
 
-  if (!pane) {
+  if (!pane || sandboxProtocol(pane.hostId)) {
     return false;
   }
 

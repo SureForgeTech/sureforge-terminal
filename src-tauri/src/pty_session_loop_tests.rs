@@ -173,6 +173,7 @@ fn new_state() -> Arc<Mutex<NativeSessionState>> {
         buffered_messages: Vec::new(),
         connection_state: "connecting".to_string(),
         stream_id: Some("stream-1".to_string()),
+        sandbox_start: SandboxStart::Unmanaged,
     }))
 }
 
@@ -359,6 +360,7 @@ fn opening_a_session_replays_buffered_events_before_live_pty_output() {
         )],
         connection_state: "connecting".to_string(),
         stream_id: None,
+        sandbox_start: SandboxStart::Unmanaged,
     }));
     insert_native_session(
         &registry,
@@ -386,6 +388,106 @@ fn opening_a_session_replays_buffered_events_before_live_pty_output() {
         ["status:connecting", "data", "status:connected"]
     );
     assert_eq!(sink.recording.output(), "prompt> ");
+}
+
+#[test]
+fn short_sandbox_process_waits_for_attachment_then_reports_its_output() {
+    let registry = NativeSessionRegistry::default();
+    let id = next_session_id("sandbox-check");
+    let host = local_host("sandbox-check");
+    let (command_sender, _receiver) = channel(NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY);
+    let signal = Arc::new(Condvar::new());
+    let state = Arc::new(Mutex::new(NativeSessionState {
+        connection_state: "connecting".to_string(),
+        sandbox_start: SandboxStart::Waiting(signal.clone()),
+        ..NativeSessionState::default()
+    }));
+    insert_native_session(
+        &registry,
+        &id,
+        NativeSessionHandle {
+            command_sender,
+            host: host.clone(),
+            state: state.clone(),
+        },
+    );
+    assert!(matches!(
+        state.lock_recover().sandbox_start,
+        SandboxStart::Waiting(_)
+    ));
+    let sink = RecordingSink::new(None);
+    open_native_session_stream(&sink, &registry, &id).expect("attach opens the gate");
+    assert!(wait_for_sandbox_stream(
+        &registry,
+        &id,
+        &state,
+        &signal,
+        Duration::ZERO
+    ));
+
+    let (_commands, receiver) = mpsc::channel();
+    run_external_command_session_loop_with_spec(
+        sink.clone(),
+        registry.clone(),
+        NativeForwardRegistry::default(),
+        id.clone(),
+        state,
+        host,
+        receiver,
+        |_, _| {
+            Ok(shell_spec(
+                "printf 'Sandbox ready'",
+                "Sandbox check",
+                Vec::new(),
+                None,
+            ))
+        },
+    );
+    assert_eq!(sink.output(), "Sandbox ready");
+    assert_eq!(
+        sink.timeline(),
+        [
+            "status:connecting",
+            "status:connected",
+            "data",
+            "status:disconnected",
+            "close"
+        ]
+    );
+    assert!(get_native_session(&registry, &id).is_none());
+}
+
+#[test]
+fn expired_sandbox_attachment_removes_the_unstarted_session() {
+    let registry = NativeSessionRegistry::default();
+    let id = next_session_id("sandbox-abandoned");
+    let (command_sender, _receiver) = channel(NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY);
+    let signal = Arc::new(Condvar::new());
+    insert_native_session(
+        &registry,
+        &id,
+        NativeSessionHandle {
+            command_sender,
+            host: local_host("sandbox-open"),
+            state: Arc::new(Mutex::new(NativeSessionState {
+                sandbox_start: SandboxStart::Waiting(signal.clone()),
+                ..NativeSessionState::default()
+            })),
+        },
+    );
+    // Model an opener that fetched its handle immediately before timeout.
+    let stale = get_native_session(&registry, &id).expect("registered session");
+    assert!(!wait_for_sandbox_stream(
+        &registry,
+        &id,
+        &stale.state,
+        &signal,
+        Duration::ZERO
+    ));
+    assert!(get_native_session(&registry, &id).is_none());
+    let sink = RecordingSink::new(None);
+    assert!(attach_native_session_stream(&sink, &stale, &id).is_err());
+    assert!(sink.timeline().is_empty());
 }
 
 #[test]

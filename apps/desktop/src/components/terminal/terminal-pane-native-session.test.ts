@@ -151,6 +151,47 @@ describe("createTerminalPaneNativeSessionController", () => {
     useGroupSettingsStore.getState().clearGroupSettings("Acme / Production");
   });
 
+  it("launches only the fixed Sandbox target and requires a manual restart after exit", async () => {
+    const setPaneState = vi.fn();
+    const socket = new FakeSocket();
+    createBackendSession.mockResolvedValue({ sessionId: "sandbox-session" });
+    openBackendSessionSocket.mockResolvedValue(socket);
+    const controller = makeController(setPaneState, {
+      id: "sandbox-cursor-login",
+      protocol: "localShell",
+      stableEnvironment: { OSS_LANE_TEST: "1" },
+      runtimeStatusRef: ref(null),
+    });
+
+    await Promise.all([
+      controller.connectNativeSession(),
+      controller.connectNativeSession({ announce: true }),
+    ]);
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    expect(createBackendSession).toHaveBeenCalledWith({
+      agentForwarding: false,
+      authMethod: "none",
+      hostname: "",
+      password: "",
+      passphrase: "",
+      port: 0,
+      privateKeyPath: "",
+      protocol: "sandbox-cursor-login",
+      username: "",
+    });
+    socket.dispatch("message", {
+      data: JSON.stringify({ type: "status", state: "connected" }),
+    });
+    socket.dispatch("close");
+    expect(setPaneState).toHaveBeenLastCalledWith("pane-1", "disconnected");
+    await vi.runAllTimersAsync();
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    await controller.connectNativeSession({ automatic: true });
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    await controller.connectNativeSession({ announce: true });
+    expect(createBackendSession).toHaveBeenCalledTimes(2);
+  });
+
   it("schedules a reconnect end to end when a connected socket closes", async () => {
     const sockets: FakeSocket[] = [];
     createBackendSession
