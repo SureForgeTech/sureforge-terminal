@@ -4696,6 +4696,7 @@ const WINDOW_CLOSE_ACK_TIMEOUT_MS: u64 = 2_000;
 fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let about = AboutMetadataBuilder::new()
         .name(Some("Terminal Workspace".to_string()))
+        .copyright(app.config().bundle.copyright.clone())
         .build();
 
     let app_submenu = SubmenuBuilder::new(app, "Terminal Workspace")

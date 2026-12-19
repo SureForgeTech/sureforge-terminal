@@ -30,6 +30,7 @@
     }
   },
   "bundle": {
+    "copyright": "© 2026 SureForgeTech",
     "createUpdaterArtifacts": true
   },
   "plugins": {
