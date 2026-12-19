@@ -215,33 +215,45 @@ test.describe("sessions page", () => {
     await expect(page.getByRole("tabpanel").getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   });
 
-  test("Command history toolbar renders the search field and Clear button", async ({ page }) => {
+  test("empty command history explains what it records", async ({ page }) => {
     await page.goto("/sessions");
-    await expect(page.getByLabel("Search command history")).toBeHidden();
-    await page.getByText("Command history", { exact: true }).click();
-    const search = page.getByLabel("Search command history");
-    await expect(search).toBeVisible();
-    const clear = page.getByLabel("Clear saved command history");
-    await expect(clear).toBeVisible();
-    // With no history yet, Clear is disabled.
-    await expect(clear).toBeDisabled();
+    const history = page.getByRole("button", { name: "Command history" });
+    await history.click();
+    const dialog = page.getByRole("dialog", { name: "Command history" });
+    await expect(dialog.getByText("No commands have been recorded yet.")).toBeVisible();
+    await expect(dialog.getByRole("searchbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(history).toBeFocused();
   });
 
-  test("Search command history takes input without crashing", async ({ page }) => {
-    await page.goto("/sessions");
-    await expect(page.getByLabel("Search command history")).toBeHidden();
-    await page.getByText("Command history", { exact: true }).click();
-    const search = page.getByLabel("Search command history");
+  test("filters a recorded command and saves it as a snippet for reuse", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("link", { name: /^Snippets —/ }).click();
+    await page.getByRole("button", { name: "Run in active pane" }).click();
+    await expect(page).toHaveURL(/\/sessions/);
+    const history = page.getByRole("button", { name: "Command history" });
+    await history.click();
+    const dialog = page.getByRole("dialog", { name: "Command history" });
+    const search = dialog.getByRole("searchbox", { name: "Search command history" });
+    const save = dialog.getByRole("button", { name: "Save as snippet" });
+    await expect(save).toBeVisible();
     await search.fill("nothing-matches");
-    await expect(search).toHaveValue("nothing-matches");
-  });
-
-  test("Empty state copy renders when no command history exists", async ({ page }) => {
-    await page.goto("/sessions");
-    await page.getByText("Command history", { exact: true }).click();
-    await expect(
-      page.getByText(/No saved commands yet/i)
-    ).toBeVisible();
+    await expect(dialog.getByText("No commands match your search.")).toBeVisible();
+    await expect(save).toHaveCount(0);
+    await search.clear();
+    await save.click();
+    const editor = page.getByRole("dialog", { name: "Create snippet" });
+    await expect(editor.getByRole("textbox", { name: "Command" })).not.toHaveValue("");
+    await editor.getByRole("textbox", { name: "Title" }).fill("Saved from history");
+    await editor.getByRole("button", { name: "Create snippet" }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByText("Snippet saved", { exact: true })).toBeVisible();
+    await expect(history).toBeFocused();
+    await page.getByRole("link", { name: /^Snippets —/ }).click();
+    await expect(page.getByText("Saved from history", { exact: true }).first()).toBeVisible();
   });
 
   test("at the minimum desktop size history leaves room for the terminal", async ({ page }) => {
@@ -251,11 +263,12 @@ test.describe("sessions page", () => {
     await expect(page.getByTestId("terminal-tab-strip")).toBeVisible();
     const details = page.getByRole("complementary", { name: "Session details" });
     await expect(details).toBeHidden();
-    await page.getByText("Command history", { exact: true }).click();
-    await expect(page.getByLabel("Search command history")).toBeVisible();
+    await page.getByRole("button", { name: "Command history" }).click();
+    await expect(page.getByRole("dialog", { name: "Command history" })).toBeVisible();
     await expect.poll(async () => {
       return page.locator(".tw-terminal-main").evaluate((element) => element.clientHeight);
     }).toBeGreaterThan(180);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Show session details" }).click();
     await expect(details).toBeVisible();
   });
