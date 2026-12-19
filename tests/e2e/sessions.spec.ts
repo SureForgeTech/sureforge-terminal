@@ -177,6 +177,25 @@ test.describe("sessions page", () => {
     await expect(page).toHaveURL(/\/sessions/);
   });
 
+  test("closing the keyboard shortcuts dialog restores the returning terminal", async ({ page }) => {
+    await page.goto("/hosts");
+    const open = page.getByRole("button", { name: "Open", exact: true }).first();
+    await open.click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await open.focus();
+    await page.keyboard.press("?");
+    const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(dialog).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/sessions/);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+  });
+
   test("browser history focuses the tab named in the Sessions URL", async ({ page }) => {
     await page.goto("/hosts");
     const open = (name: string) => page.getByRole("listitem").filter({ hasText: name })

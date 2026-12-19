@@ -63,7 +63,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
   );
   const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize });
 
-  const paletteOpen = useAppStore((state) => state.commandPaletteOpen);
+  const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
   const workspaceFocus = useRef<{ wasVisible: boolean; pending: "return" | "dialog" | null }>({
     wasVisible: workspaceVisible,
     pending: null,
@@ -79,7 +79,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     if (returned) focus.pending = "return";
     if (!focus.pending) return;
     // Returning through history can leave a dialog open over Sessions.
-    if (paletteOpen || document.querySelector('[aria-modal="true"]')) {
+    if (keyboardDialogOpen || document.querySelector('[aria-modal="true"]')) {
       focus.pending = "dialog";
       return;
     }
@@ -87,7 +87,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     const canFocus = focus.pending === "return" || document.activeElement === document.body;
     focus.pending = null;
     if (canFocus) terminalRef.current?.focus();
-  }, [active, paletteOpen, restoreFocusOnReturn, terminalRef, workspaceVisible]);
+  }, [active, keyboardDialogOpen, restoreFocusOnReturn, terminalRef, workspaceVisible]);
 
   // #510: screen reader support. The setting reaches open terminals, and
   // connection changes in the active pane are announced once each.
