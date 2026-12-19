@@ -6,7 +6,7 @@ import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-even
 // (the headless xterm in CI is slow + brittle for keystroke-level tests).
 
 test.describe("sessions page", () => {
-  test("on Mac Control-F stays in the shell and Command-F opens scrollback search", async ({ page }) => {
+  test("on Mac shell input and scrollback search work after returning to Sessions", async ({ page }) => {
     // Keep the real xterm and session adapter connected to a disposable IPC stub.
     const inputBytes: string[] = [];
     await page.exposeFunction("recordTerminalInput", (data: string) => inputBytes.push(data));
@@ -14,7 +14,19 @@ test.describe("sessions page", () => {
       Object.defineProperty(navigator, "platform", { value: "MacIntel" });
       const callbacks = new Map<number, (event: unknown) => void>();
       let streamCallback: number | undefined;
+      const emitStreamFrame = (frame: { type: "status"; state: string } | { type: "data"; data: string }) => {
+        if (streamCallback === undefined) throw new Error("Missing terminal stream listener");
+        callbacks.get(streamCallback)?.({
+          payload: {
+            kind: "message",
+            sessionId: "session-fixture",
+            streamId: "stream-fixture",
+            data: JSON.stringify(frame),
+          },
+        });
+      };
       Object.assign(window, {
+        emitTerminalOutput: (data: string) => emitStreamFrame({ type: "data", data }),
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
         __TAURI_INTERNALS__: {
           metadata: { currentWindow: { label: "main" } },
@@ -35,15 +47,7 @@ test.describe("sessions page", () => {
               case "terminal_workspace_list_session_forwards":
                 return { forwards: [] };
               case "terminal_workspace_open_backend_session_stream":
-                if (streamCallback === undefined) throw new Error("Missing terminal stream listener");
-                callbacks.get(streamCallback)?.({
-                  payload: {
-                    kind: "message",
-                    sessionId: "session-fixture",
-                    streamId: "stream-fixture",
-                    data: JSON.stringify({ type: "status", state: "connected" }),
-                  },
-                });
+                emitStreamFrame({ type: "status", state: "connected" });
                 return { ok: true, streamId: "stream-fixture" };
               case "terminal_workspace_send_backend_session_stream":
                 await Reflect.get(window, "recordTerminalInput")(args?.request?.data);
@@ -60,7 +64,15 @@ test.describe("sessions page", () => {
     await expect(page.getByText("localShell · connected")).toBeVisible();
     const input = page.locator(".xterm-helper-textarea");
     const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await expect(input).toBeHidden();
+    const marker = "local-shell-output-while-away";
+    await page.evaluate((data) => Reflect.get(window, "emitTerminalOutput")(data), marker);
+    await page.getByRole("link", { name: /^Sessions —/ }).click();
+
+    await expect(input).toBeVisible();
     await input.focus();
+    await expect(input).toBeFocused();
     await input.press("Control+f");
     await expect.poll(() => inputBytes).toEqual(["\x06"]);
     await expect(find).toBeHidden();
@@ -68,6 +80,8 @@ test.describe("sessions page", () => {
 
     await input.press("Meta+f");
     await expect(find).toBeFocused();
+    await find.fill(marker);
+    await expect(page.getByText("1/1", { exact: true })).toBeVisible();
     expect(inputBytes).toEqual(["\x06"]);
   });
 
@@ -109,6 +123,33 @@ test.describe("sessions page", () => {
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await expect(tabs).toHaveCount(1);
     await expect(page.locator(".xterm-helper-textarea")).toHaveCount(1);
+  });
+
+  test("leaving Sessions preserves the running terminal and its screen", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+
+    const input = page.locator(".xterm-helper-textarea");
+    const original = await input.elementHandle();
+    const draft = "draft-before-leaving-sessions";
+    await input.pressSequentially(draft);
+
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await expect(page.getByRole("heading", { name: "Hosts", exact: true })).toBeVisible();
+    await expect(input).toBeHidden();
+    expect(await original?.evaluate((element) => element.isConnected)).toBe(true);
+    await page.getByRole("link", { name: /^Settings —/ }).click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    await expect(input).toBeHidden();
+
+    await page.getByRole("link", { name: /^Sessions —/ }).click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true);
+    await input.press(primaryShortcut("f"));
+    const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
+    await find.fill(draft);
+    await expect(page.getByText("1/1", { exact: true })).toBeVisible();
   });
 
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {

@@ -5,11 +5,11 @@ import { formatHostProtocol } from "../types/host";
 import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 
-export function SessionsPage() {
+export function SessionsPage({ visible }: { visible: boolean }) {
   const [searchParams] = useSearchParams();
   const [historyQuery, setHistoryQuery] = useState("");
-  const hostId = searchParams.get("hostId");
-  const tabId = searchParams.get("tabId");
+  const hostId = visible ? searchParams.get("hostId") : null;
+  const tabId = visible ? searchParams.get("tabId") : null;
   const hosts = useHostsStore((state) => state.hosts);
   const selectedHost = useHostsStore((state) =>
     state.hosts.find((host) => host.id === hostId)
@@ -149,7 +149,7 @@ export function SessionsPage() {
         </div>
       </details>
       <div className="min-h-0 flex-1">
-        <TerminalWorkspace launchHost={selectedHost} />
+        <TerminalWorkspace launchHost={selectedHost} visible={visible} />
       </div>
     </section>
   );
