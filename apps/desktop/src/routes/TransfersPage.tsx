@@ -89,7 +89,7 @@ export function TransfersPage() {
 
       <div className="grid min-h-0 flex-1 gap-3">
         <div className="min-h-0 flex-1">
-          <FileBrowser host={activeHost} />
+          <FileBrowser key={activeHost.id} host={activeHost} />
         </div>
         <div className="min-h-[220px] max-h-[300px]">
           <TransferQueue items={queue} onClearCompleted={clearCompleted} />

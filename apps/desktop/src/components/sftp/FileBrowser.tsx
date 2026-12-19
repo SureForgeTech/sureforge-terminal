@@ -140,6 +140,7 @@ export function FileBrowser({ host }: FileBrowserProps) {
       }
       setErrorMessage(formatBackendFailure(error));
       setEntries([]);
+      setSelectedEntry(undefined);
     } finally {
       // Also guarded: a stale load clearing `loading` would hide the spinner
       // for the request that is still genuinely in flight.
@@ -178,6 +179,9 @@ export function FileBrowser({ host }: FileBrowserProps) {
   if (currentPath !== previousCurrentPath) {
     setPreviousCurrentPath(currentPath);
     setDraftPath(currentPath);
+    setSelectedEntry(undefined);
+    setDeleteTarget(undefined);
+    setDraftAction(null);
   }
 
   useEffect(() => {
