@@ -7,6 +7,7 @@ TAURI_CONFIG="$ROOT_DIR/src-tauri/tauri.conf.json"
 PRODUCT_NAME="${MACOS_PRODUCT_NAME:-$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).productName" "$TAURI_CONFIG")}"
 APP_VERSION="${MACOS_APP_VERSION:-$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).version" "$TAURI_CONFIG")}"
 APP_IDENTIFIER="${MACOS_APP_IDENTIFIER:-$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).identifier" "$TAURI_CONFIG")}"
+APP_COPYRIGHT="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).bundle?.copyright ?? ''" "$TAURI_CONFIG")"
 # The updater public key is compiled into the app, and the update feed is
 # signed with its private key. Recording the key the bundle was built with
 # lets the release path refuse a bundle that no longer trusts the key it is
@@ -145,6 +146,10 @@ cat >"$PLIST_PATH" <<PLIST
 </dict>
 </plist>
 PLIST
+
+if [[ -n "$APP_COPYRIGHT" ]]; then
+  plutil -insert NSHumanReadableCopyright -string "$APP_COPYRIGHT" "$PLIST_PATH"
+fi
 
 CODESIGN_STATUS="skipped"
 SPCTL_STATUS="skipped"
