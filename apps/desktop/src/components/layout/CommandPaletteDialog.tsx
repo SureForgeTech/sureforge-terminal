@@ -65,7 +65,7 @@ export function CommandPaletteDialog({
                 'input:not([disabled]), button:not([disabled]):not([tabindex="-1"])',
               )).filter((control) => control.getClientRects().length > 0);
               const first = controls[0];
-              const last = controls.at(-1);
+              const last = controls[controls.length - 1];
               if (event.shiftKey ? event.target === first : event.target === last) {
                 event.preventDefault();
                 (event.shiftKey ? last : first)?.focus();
