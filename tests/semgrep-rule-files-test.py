@@ -1,6 +1,7 @@
 """Exercise YAML selection against a disposable upstream Git repository."""
 
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,9 +19,11 @@ class RuleFiles(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             upstream = Path(tmp) / "upstream"
             upstream.mkdir()
+            git_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
 
             def git(*args):
-                return subprocess.check_output(["git", "-C", str(upstream), *args]).decode().strip()
+                return subprocess.check_output(["git", "-C", str(upstream), *args], env=git_env).decode().strip()
 
             git("init", "-q")
             git("config", "uploadpack.allowFilter", "true")
@@ -30,7 +33,7 @@ class RuleFiles(TestCase):
             (upstream / "fixture.py").write_text("# harmless test fixture\n")
             (upstream / "link.yaml").symlink_to("fixture.py")
             git("add", ".")
-            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            git("-c", "commit.gpgsign=false", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                 "commit", "-qm", "fixture tree")
             commit = git("rev-parse", "HEAD")
 
