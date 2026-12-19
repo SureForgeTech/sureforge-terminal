@@ -21,6 +21,7 @@ export function AutomationHistory() {
   const [query, setQuery] = useState("");
   const [snippetSource, setSnippetSource] = useState<SessionCommandHistoryEntry | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const emptyMessage = useRef<HTMLParagraphElement>(null);
   const normalizedQuery = query.trim().toLowerCase();
   const filteredHistory = history.filter((entry) => {
     const host = hostsById.get(entry.hostId);
@@ -82,6 +83,7 @@ export function AutomationHistory() {
                 onClick={() => {
                   clearHistory();
                   setQuery("");
+                  requestAnimationFrame(() => emptyMessage.current?.focus());
                 }}
               >
                 Clear
@@ -128,7 +130,8 @@ export function AutomationHistory() {
                       className="tw-workspace-action"
                       onClick={() => {
                         setOpen(false);
-                        setSnippetSource(entry);
+                        // Let the history dialog finish restoring focus before the editor opens.
+                        requestAnimationFrame(() => setSnippetSource(entry));
                       }}
                     >
                       Save as snippet
@@ -139,7 +142,7 @@ export function AutomationHistory() {
             })}
           </div>
         ) : (
-          <p className="text-sm text-slate-300">No commands have been recorded yet.</p>
+          <p ref={emptyMessage} tabIndex={-1} className="text-sm text-slate-300">No commands have been recorded yet.</p>
         )}
       </Modal>
       {snippetSource ? (
