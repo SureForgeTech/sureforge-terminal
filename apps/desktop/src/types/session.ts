@@ -1,3 +1,4 @@
+import { sandboxProtocol } from "../lib/sandbox-targets";
 import type { HostRecord } from "./host";
 
 export type SessionConnectionState =
@@ -95,7 +96,7 @@ export function createSessionPane(host: HostRecord, title = host.label): Session
     transport,
     queuedCommands: [],
     reconnectOnRestore: false,
-    persistOutputPreview: true,
+    persistOutputPreview: !sandboxProtocol(host.id),
     createdAt: now,
     updatedAt: now,
   };

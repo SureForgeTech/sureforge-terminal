@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
 import { buildHostSearchText } from "../../lib/utils";
@@ -398,11 +399,11 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
             </button>
           </div>
           <p className="mt-0.5 text-sm text-slate-400">
-            {activeHost ? formatHostAddress(activeHost) : "No active host"}
+            {activeHost ? (sandboxProtocol(activeHost.id) ? "SureForge Sandbox" : formatHostAddress(activeHost)) : "No active host"}
           </p>
 
           {activeHost ? (
-            <p className="mt-1 text-footnote text-slate-400">{describeHostRuntime(activeHost)}</p>
+            <p className="mt-1 text-footnote text-slate-400">{sandboxProtocol(activeHost.id) ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>
           ) : null}
 
           <div className="mt-3 border-t border-slate-700/70 pt-2">

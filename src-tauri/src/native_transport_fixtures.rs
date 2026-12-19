@@ -954,6 +954,7 @@ fn insert_fixture_session(
                 buffered_messages: Vec::new(),
                 connection_state: "connected".to_string(),
                 stream_id: None,
+                ..NativeSessionState::default()
             })),
         },
     );
