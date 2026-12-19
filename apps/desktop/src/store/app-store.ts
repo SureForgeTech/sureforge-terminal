@@ -247,6 +247,10 @@ export function migrateAppState(
   return baseline;
 }
 
+function hasOpenModal(): boolean {
+  return typeof document !== "undefined" && document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
@@ -279,11 +283,12 @@ export const useAppStore = create<AppState>()(
       dismissedUpdateVersion: null,
       setSidebarSearch: (sidebarSearch) => set({ sidebarSearch }),
       openCommandPalette: () => {
-        if (typeof document !== "undefined" && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-        set({ commandPaletteOpen: true });
+        if (!hasOpenModal()) set({ commandPaletteOpen: true });
       },
       closeCommandPalette: () => set({ commandPaletteOpen: false }),
-      openCheatsheet: () => set({ cheatsheetOpen: true }),
+      openCheatsheet: () => {
+        if (!hasOpenModal()) set({ cheatsheetOpen: true });
+      },
       closeCheatsheet: () => set({ cheatsheetOpen: false }),
       setWorkspaceDensity: (workspaceDensity) => set({ workspaceDensity }),
       setTerminalFocus: (terminalFocus) => set({ terminalFocus }),

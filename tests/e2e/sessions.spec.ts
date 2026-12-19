@@ -226,6 +226,8 @@ test.describe("sessions page", () => {
     await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Dismiss dialog" })).toBeFocused();
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(history).toBeFocused();
