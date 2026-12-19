@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useNavigate } from "react-router-dom";
 import { useSessions } from "../../hooks/useSessions";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
@@ -14,10 +15,11 @@ import {
   subscribeBroadcastSenders,
   useBroadcastStore,
 } from "../../store/broadcast-store";
-import { useSessionsStore } from "../../store/sessions-store";
+import { SESSION_TAB_TITLE_LIMIT, useSessionsStore } from "../../store/sessions-store";
 import { hostSupportsPortForwarding, type HostRecord } from "../../types/host";
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
 import { EmptyState } from "../common/EmptyState";
+import { Modal } from "../common/Modal";
 import { PortForwardPanel } from "./PortForwardPanel";
 import { isBroadcastButtonDisabled, useBroadcastMembership } from "./broadcast-membership";
 import { selectLiveBroadcastPanes } from "./broadcast-participants";
@@ -47,6 +49,7 @@ interface TerminalWorkspaceProps {
 
 export function TerminalWorkspace({ launchHost, requestedTabId, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
+  const navigate = useNavigate();
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
   const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
   const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
@@ -72,11 +75,21 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   // clicked tab id + cursor coordinates so the menu renders at the
   // press point. null = closed.
   const [tabMenu, setTabMenu] = useState<TabContextMenuPayload | null>(null);
+  const [tabRename, setTabRename] = useState<{ id: string; title: string } | null>(null);
   if (!visible && tabMenu) {
     setTabMenu(null);
   }
+  if (!visible && tabRename) {
+    setTabRename(null);
+  }
   const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
+  const renameTab = useSessionsStore((state) => state.renameTab);
+  const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
+  const openLocalTab = () => {
+    const tabId = duplicateSession(ensureLocalShellHost());
+    navigate(`/sessions?tabId=${tabId}`, { replace: true });
+  };
   // Broadcast: what you type goes to every pane taking part, so the same
   // command can be run on several hosts at once. It is off by default.
   const setBroadcastEnabled = useBroadcastStore((state) => state.setEnabled);
@@ -147,7 +160,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
     return (
       <EmptyState
         title="No active terminal sessions"
-        description="Open a host from the inventory to create a session tab. Session tabs and split panes are now persisted locally and will restore on the next launch."
+        description="Open a local terminal or connect to a host from the inventory."
+        action={<button type="button" className="tw-workspace-action" onClick={openLocalTab}>Open local terminal</button>}
       />
     );
   }
@@ -175,6 +189,10 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
     }
     requestTabClose(snapshot.slice(anchorIndex + 1).map((tab) => tab.id));
   };
+  const beginRename = (id: string) => {
+    const tab = tabs.find((entry) => entry.id === id);
+    if (tab) setTabRename({ id, title: tab.title });
+  };
   const duplicateByTabId = (tabId: string) => {
     const tab = tabs.find((entry) => entry.id === tabId);
     if (!tab) {
@@ -188,7 +206,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-2.5">
-      <div className="rounded-control border border-slate-700/80 bg-slate-950/30 p-2">
+      <div className="flex items-center gap-2 rounded-control border border-slate-700/80 bg-slate-950/30 p-2">
         <TerminalTabView
           tabs={tabs}
           panes={panes}
@@ -197,9 +215,19 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
           activeTabId={activeTab.id}
           onSelect={selectTab}
           onClose={closeSingleTab}
+          onRename={beginRename}
           onReorder={reorderTab}
           onContextMenu={(tabId, x, y) => setTabMenu({ tabId, x, y })}
         />
+        <button
+          type="button"
+          aria-label="New local tab"
+          title="New local tab"
+          className="tw-workspace-action shrink-0"
+          onClick={openLocalTab}
+        >
+          <span aria-hidden="true" className="text-lg leading-none">+</span>
+        </button>
       </div>
       <TabContextMenu
         payload={tabMenu}
@@ -208,7 +236,39 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
         onCloseOthers={closeOthers}
         onCloseToRight={closeToRight}
         onDuplicate={duplicateByTabId}
+        onRename={beginRename}
       />
+      <Modal open={visible && tabRename !== null} title="Rename tab" onClose={() => setTabRename(null)}>
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!tabRename?.title.trim()) return;
+            renameTab(tabRename.id, tabRename.title);
+            setTabRename(null);
+          }}
+        >
+          <label className="grid gap-1">
+            Tab name
+            <input
+              autoFocus
+              required
+              maxLength={SESSION_TAB_TITLE_LIMIT}
+              value={tabRename?.title ?? ""}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => {
+                const title = event.target.value;
+                setTabRename((current) => current ? { ...current, title } : current);
+              }}
+              className="rounded-control border border-slate-700 bg-slate-950/80 px-3 py-2 text-slate-100"
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="tw-workspace-action" onClick={() => setTabRename(null)}>Cancel</button>
+            <button type="submit" className="tw-workspace-action tw-workspace-action-primary">Save name</button>
+          </div>
+        </form>
+      </Modal>
 
       {broadcastEnabled ? (
         <div

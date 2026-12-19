@@ -10,6 +10,7 @@ interface TerminalTabViewProps {
   activeTabId?: string;
   onSelect: (tabId: string) => void;
   onClose: (tabId: string) => void;
+  onRename?: (tabId: string) => void;
   /**
    * Bonus parity round: drag-and-drop tab reorder. Wired through to
    * `useSessionsStore.reorderTab` (which is a no-op for out-of-range or
@@ -35,6 +36,7 @@ export function TerminalTabView({
   activeTabId,
   onSelect,
   onClose,
+  onRename,
   onReorder,
   onContextMenu,
 }: TerminalTabViewProps) {
@@ -45,6 +47,11 @@ export function TerminalTabView({
   const focusTab = (tabId: string) => tabButtons.current.get(tabId)?.focus();
 
   const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key === "F2" && onRename) {
+      event.preventDefault();
+      onRename(tabs[index].id);
+      return;
+    }
     const targetIndex = {
       ArrowLeft: (index + tabs.length - 1) % tabs.length,
       ArrowRight: (index + 1) % tabs.length,
@@ -153,7 +160,9 @@ export function TerminalTabView({
               aria-controls={panelId}
               aria-selected={selected}
               tabIndex={selected ? 0 : -1}
+              aria-keyshortcuts={onRename ? "F2" : undefined}
               onClick={() => onSelect(tab.id)}
+              onDoubleClick={onRename ? () => onRename(tab.id) : undefined}
               onKeyDown={(event) => handleTabKey(event, index)}
               className="min-w-0 flex-1 rounded-control px-2 py-1 text-left"
             >

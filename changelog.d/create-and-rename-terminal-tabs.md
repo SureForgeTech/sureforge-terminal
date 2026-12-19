@@ -1,0 +1,1 @@
+- [FEATURE] Open a local shell from the tab strip and rename session tabs without changing their shells. (#710)

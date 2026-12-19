@@ -1,11 +1,12 @@
 // Floating right-click menu for terminal tabs. T08.
 //
-// Positioned at the cursor on right-click. Four actions:
+// Positioned at the cursor on right-click. Available actions:
 //   - Close              — close the clicked tab
 //   - Close others       — close every other tab, keep the clicked one
 //   - Close to the right — close tabs after the clicked one in display
 //                          order
 //   - Duplicate          — open a new session for the same host
+//   - Rename tab         — change the clicked tab label
 //
 // Closes on Esc and on outside-click. The parent owns the open state
 // + the {tabId, x, y} payload; this component is just the menu UI.
@@ -25,6 +26,7 @@ interface TabContextMenuProps {
   onCloseOthers: (tabId: string) => void;
   onCloseToRight: (tabId: string) => void;
   onDuplicate: (tabId: string) => void;
+  onRename: (tabId: string) => void;
 }
 
 export function TabContextMenu({
@@ -34,6 +36,7 @@ export function TabContextMenu({
   onCloseOthers,
   onCloseToRight,
   onDuplicate,
+  onRename,
 }: TabContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -80,6 +83,13 @@ export function TabContextMenu({
   }
 
   const items: Array<{ label: string; onClick: () => void }> = [
+    {
+      label: "Rename tab",
+      onClick: () => {
+        onRename(payload.tabId);
+        onClose();
+      },
+    },
     {
       label: "Close",
       onClick: () => {

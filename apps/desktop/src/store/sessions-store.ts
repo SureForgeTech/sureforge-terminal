@@ -748,11 +748,14 @@ export function setPaneCommandHistoryOutput(
   };
 }
 
+export const SESSION_TAB_TITLE_LIMIT = 80;
+
 interface SessionsState extends SessionWorkspaceState {
   commandHistory: SessionCommandHistoryEntry[];
   openSession: (host: HostRecord) => string;
   duplicateSession: (host: HostRecord, baseTitle?: string) => string;
   selectTab: (tabId: string) => void;
+  renameTab: (tabId: string, title: string) => void;
   cycleTab: (direction?: 1 | -1) => void;
   closeTab: (tabId: string) => void;
   splitTab: (tabId: string, host: HostRecord) => void;
@@ -813,6 +816,15 @@ export const useSessionsStore = create<SessionsState>()(
         return nextState.activeTabId ?? "";
       },
       selectTab: (tabId) => set((state) => setActiveSessionTab(state, tabId)),
+      renameTab: (tabId, value) => {
+        const title = value.trim().slice(0, SESSION_TAB_TITLE_LIMIT);
+        if (!title) return;
+        set((state) => {
+          const tab = state.tabs.find((entry) => entry.id === tabId);
+          if (!tab || tab.title === title) return state;
+          return { tabs: state.tabs.map((entry) => entry.id === tabId ? touchTab(entry, { title }) : entry) };
+        });
+      },
       cycleTab: (direction = 1) => set((state) => cycleSessionTab(state, direction)),
       closeTab: (tabId) => {
         const { tabs, panes } = get();
