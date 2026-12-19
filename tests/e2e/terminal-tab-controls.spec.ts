@@ -85,4 +85,7 @@ test("20 tabs stay in one row with keyboard access and a searchable list", async
   await expect(tabs.first()).toBeFocused();
   await page.reload();
   await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  await tabs.first().press("Delete");
+  await expect(tabs).toHaveCount(19);
+  await expect(tabList.getByRole("tab", { selected: true })).toBeFocused();
 });

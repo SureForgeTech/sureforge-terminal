@@ -163,12 +163,26 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
     openSession(launchHost);
   }, [launchHost, openSession, selectTab, tabs]);
 
+  const closingFocusedTab = useRef<string | null>(null);
+  const emptyLocalButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const closedId = closingFocusedTab.current;
+    if (!closedId || tabs.some((tab) => tab.id === closedId)) return;
+    closingFocusedTab.current = null;
+    // A transfer dialog can keep focus while deciding whether to close.
+    if (!visible || document.activeElement !== document.body) return;
+    const nextFocus = activeTab
+      ? document.getElementById(`${tabIdPrefix}-${activeTab.id}`)
+      : emptyLocalButton.current;
+    nextFocus?.focus();
+  }, [activeTab, tabIdPrefix, tabs, visible]);
+
   if (!activeTab) {
     return (
       <EmptyState
         title="No active terminal sessions"
         description="Open a local terminal or connect to a host from the inventory."
-        action={<button type="button" className="tw-workspace-action" onClick={openLocalTab}>Open local terminal</button>}
+        action={<button ref={emptyLocalButton} type="button" className="tw-workspace-action" onClick={openLocalTab}>Open local terminal</button>}
       />
     );
   }
@@ -184,7 +198,11 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   // on each call). All paths route through the transfer close guard:
   // tabs with active transfers park behind a confirmation dialog instead
   // of closing silently.
-  const closeSingleTab = (tabId: string) => requestTabClose([tabId]);
+  const closeSingleTab = (tabId: string) => {
+    const tabButton = document.getElementById(`${tabIdPrefix}-${tabId}`);
+    if (tabButton?.parentElement?.contains(document.activeElement)) closingFocusedTab.current = tabId;
+    requestTabClose([tabId]);
+  };
   const closeOthers = (keepTabId: string) => {
     requestTabClose(tabs.filter((tab) => tab.id !== keepTabId).map((tab) => tab.id));
   };
