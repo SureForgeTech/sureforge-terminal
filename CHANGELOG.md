@@ -27,6 +27,14 @@ a dated version section at release time.
 
 - None.
 
+## 0.5.1 — 2026-12-19
+
+### [FIX]
+
+- Start live workspaces empty and isolate browser demo data (#685)
+- Give Terminal a new app icon for macOS and the browser. (#706)
+- Make both workspace panels resizable, put hide controls inside them, and add a terminal focus view. (#707)
+
 ## 0.5.0 — 2026-12-19
 
 ### [FEATURE]
