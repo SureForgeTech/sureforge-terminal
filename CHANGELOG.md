@@ -27,6 +27,26 @@ a dated version section at release time.
 
 - None.
 
+## 0.5.2 — 2026-12-19
+
+### [FEATURE]
+
+- Open Sandbox OpenCode, Cursor, sign-in, and health checks from Terminal. (#716)
+
+### [FIX]
+
+- Move Automation history into Runbooks and let users save a recorded command as a reusable snippet. (#711)
+- Use the Dock badge only for tabs that need sign-in, with an in-app link to the waiting session. (#715)
+- Show only eligible hosts for SSH key actions and explain what each key action changes. (#720)
+- Match search, shared dialogs, keyboard help, and terminal menus to the app appearance. (#734)
+- Show where snippets will run and review targets before broadcasting to multiple hosts. (#718)
+- Fetch only the pinned Semgrep YAML rules during validation so Terminal worktrees and build checkouts stay free of upstream scanner test fixtures. (#712)
+- Keep section shortcuts from interrupting terminal input and return keyboard focus to the running shell when reopening Sessions. (#709)
+
+### [SECURITY]
+
+- Update vite to 8.4.2 to remediate GHSA-p4f5-76q4-ffq7. (#697)
+
 ## 0.5.1 — 2026-12-19
 
 ### [FIX]

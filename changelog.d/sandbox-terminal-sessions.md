@@ -1,1 +1,0 @@
-- [FEATURE] Open Sandbox OpenCode, Cursor, sign-in, and health checks from Terminal. (#716)
