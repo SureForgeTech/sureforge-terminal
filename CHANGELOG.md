@@ -27,6 +27,12 @@ a dated version section at release time.
 
 - None.
 
+## 0.5.3 — 2026-12-19
+
+### [FIX]
+
+- Restore moving the Mac window by dragging its title bar. (#739)
+
 ## 0.5.2 — 2026-12-19
 
 ### [FEATURE]

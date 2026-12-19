@@ -454,25 +454,8 @@ export function AppShell({ renderSessions }: AppShellProps) {
     setPaletteQuery,
   ]);
 
-  // #112: mark the document for the native shell so macOS-only chrome
-  // (the traffic-light inset and drag region) is applied
-  // via CSS only under Tauri — the browser build stays visually identical.
-  useEffect(() => {
-    if (isTauriRuntime()) {
-      document.documentElement.setAttribute("data-tauri", "");
-    }
-  }, []);
-
   return (
     <div className="tw-shell flex h-screen w-screen overflow-hidden text-slate-100">
-      {/*
-        #112: native title bar. Zero-height in the browser build (so the
-        e2e/web layout is unchanged); on macOS the `data-tauri` marker gives
-        it the title-bar height, making a full-width drag region that clears
-        the overlaid traffic lights. `data-tauri-drag-region` lets the user
-        drag the window from this strip since titleBarStyle is Overlay.
-      */}
-      <div data-tauri-drag-region className="tw-titlebar" />
       <SessionRestoreManager />
       <Sidebar hidden={sidebarCollapsed || terminalFocused} onHide={() => toggleSidebar(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -482,7 +465,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
         <UpdateAvailableBanner />
         <main className="min-h-0 flex-1">
           <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
-            <header data-tauri-drag-region="deep" className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
+            <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-center gap-2">
                 {sidebarCollapsed && !terminalFocused ? (
                   <button
