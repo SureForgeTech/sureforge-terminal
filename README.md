@@ -18,6 +18,19 @@ The native macOS shell owns sessions, SFTP, snippets, forwards, trust, and key t
 also includes portable notarization contracts, GitHub release publishing workflow support, fixture
 preflight, and sync-ready vault snapshot metadata.
 
+## Use SureForge Sandbox in Terminal
+
+If SureForge Sandbox is installed for your macOS account, the Terminal sidebar
+has a **Sandbox** section. Open **OpenCode** or **Cursor** in its own terminal tab.
+Use **Sign in to Cursor** for the guest's sign-in instructions and **Check Sandbox**
+for the readiness result. These actions use your installed `oss-lane` launcher.
+If the workspace is stopped, start it through Sandbox and reconnect in Terminal.
+
+Selecting a running action focuses its tab. After an action exits, use the tab's
+reconnect or run-again control. Terminal restores the tab layout without
+restarting Sandbox actions. Sandbox panes keep their output in the open tab and
+are excluded from saved command history and keystroke broadcast.
+
 ## Quick Start
 
 1. `npm run setup`

@@ -9,6 +9,7 @@ import {
 } from "../store/group-settings-store";
 import { useIdentitiesStore } from "../store/identities-store";
 import { resolveIdentityForHost } from "./host-identity-resolver";
+import { sandboxProtocol } from "./sandbox-targets";
 import type { KnownHostRecord } from "../types/known-host";
 
 /**
@@ -50,6 +51,21 @@ function buildBackendConnectionRecursive(
   knownHosts: KnownHostRecord[],
   chainHostIds = new Set<string>()
 ): BackendHostConnection {
+  const sandbox = sandboxProtocol(host.id);
+  if (sandbox) {
+    return {
+      agentForwarding: false,
+      authMethod: "none",
+      hostname: "",
+      password: "",
+      passphrase: "",
+      port: 0,
+      privateKeyPath: "",
+      protocol: sandbox,
+      username: "",
+    };
+  }
+
   if (chainHostIds.has(host.id)) {
     throw new Error(`Jump host cycle detected for ${host.label}.`);
   }

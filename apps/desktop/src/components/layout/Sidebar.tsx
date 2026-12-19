@@ -1,5 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { isTauriRuntime } from "../../lib/backend-runtime";
+import { sandboxTargets } from "../../lib/sandbox-targets";
 import { launchHostSession } from "../../lib/launch-host-session";
 import { SIDEBAR_WIDTH } from "../../lib/panel-widths";
 import { PanelResizeHandle } from "./PanelResizeHandle";
@@ -89,6 +91,8 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
   const navigate = useNavigate();
   const hosts = useHostsStore((state) => state.hosts);
   const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
+  const demoMode = useAppStore((state) => state.demoModeEnabled);
+  const openSession = useSessionsStore((state) => state.openSession);
   const sidebarSearch = useAppStore((state) => state.sidebarSearch);
   const setSidebarSearch = useAppStore((state) => state.setSidebarSearch);
   const sidebarWidth = useAppStore((state) => state.sidebarWidth);
@@ -226,6 +230,21 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
             </NavLink>
           ))}
         </nav>
+
+        {isTauriRuntime() && !demoMode ? (
+          <SidebarSection title="Sandbox" regionLabel="SureForge Sandbox">
+            {sandboxTargets.map(({ host, button }) => (
+              <button
+                type="button"
+                key={host.id}
+                onClick={() => navigate(`/sessions?tabId=${openSession(host)}`)}
+                className="tw-sidebar-link flex w-full rounded-control px-2 py-1.5 text-left text-body"
+              >
+                {button}
+              </button>
+            ))}
+          </SidebarSection>
+        ) : null}
 
         {recentHosts.length > 0 ? (
           <SidebarSection

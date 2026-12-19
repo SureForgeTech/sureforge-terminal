@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sandboxTargets } from "../lib/sandbox-targets";
 import { sampleHosts } from "../types/host";
 import { formatSessionConnectionState, type SessionPane, type SessionWorkspaceState } from "../types/session";
 
@@ -47,6 +48,22 @@ describe("sessions store helpers", () => {
     const openedAgain = openSessionWorkspace(opened, sampleHosts[0]);
     expect(openedAgain.tabs).toHaveLength(1);
     expect(openedAgain.activeTabId).toBe(opened.tabs[0]?.id);
+  });
+
+  it("keeps Sandbox panes out of saved history, queued commands and automatic restore", () => {
+    const host = sandboxTargets[0]!.host;
+    const opened = {
+      ...openSessionWorkspace({ tabs: [], panes: {} }, host),
+      commandHistory: [],
+    };
+    const paneId = opened.tabs[0]!.activePaneId;
+    const connected = updatePaneConnectionState(opened, paneId, "connected");
+    expect(connected.panes[paneId]?.reconnectOnRestore).toBe(false);
+    expect(updatePaneReconnectPreference(connected, paneId, true).panes[paneId]?.reconnectOnRestore)
+      .toBe(false);
+    expect(updatePanePreviewPersistence(opened, paneId, true)).toBe(opened);
+    expect(queuePaneCommand(opened, paneId, "a runbook step")).toBe(opened);
+    expect(recordPaneCommandHistory(opened, paneId, "a runbook step", "queued")).toBe(opened);
   });
 
   it("duplicates a session into a new tab with a distinct title", () => {

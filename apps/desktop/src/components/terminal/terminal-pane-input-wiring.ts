@@ -52,6 +52,7 @@ export function pasteIntoTerminal(terminal: ClipboardTerminal, notify: (message:
 interface TerminalPaneInputWiringOptions {
   /** This pane's id, so a broadcast always includes the pane being typed in. */
   paneId: string;
+  allowBroadcast?: boolean;
   commandBufferRef: MutableRefObject<string>;
   connectionStateRef: MutableRefObject<SessionConnectionState>;
   container: HTMLDivElement;
@@ -74,6 +75,7 @@ interface TerminalPaneInputWiring {
 
 export function attachTerminalPaneInputWiring({
   paneId,
+  allowBroadcast = true,
   commandBufferRef,
   connectionStateRef,
   container,
@@ -116,7 +118,7 @@ export function attachTerminalPaneInputWiring({
       // same command can be run on several hosts at once. It is off by
       // default and says so on screen while it is on.
       const broadcast = useBroadcastStore.getState();
-      if (broadcast.enabled) {
+      if (allowBroadcast && broadcast.enabled) {
         // Hidden terminals can still generate protocol replies. Keep those on
         // their own stream, and check tab membership before sending so a
         // stale broadcast list cannot send input to the previous tab.
