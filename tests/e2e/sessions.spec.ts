@@ -229,6 +229,16 @@ test.describe("sessions page", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(history).toBeFocused();
+
+    await page.keyboard.press(primaryShortcut("k"));
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const query = palette.getByRole("textbox", { name: "Command palette query" });
+    await expect(query).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(palette.locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Tab");
+    await expect(query).toBeFocused();
+    await expect(dialog).toBeHidden();
   });
 
   test("filters a recorded command and saves it as a snippet for reuse", async ({ page }) => {
