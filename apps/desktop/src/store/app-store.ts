@@ -28,6 +28,8 @@ interface AppState {
   commandPaletteOpen: boolean;
   cheatsheetOpen: boolean;
   workspaceDensity: WorkspaceDensity;
+  sidebarCollapsed: boolean;
+  sessionDetailsOpen: boolean | null;
   sectionShortcutsEnabled: boolean;
   demoModeEnabled: boolean;
   terminalTheme: TerminalThemeName;
@@ -82,6 +84,8 @@ interface AppState {
   openCheatsheet: () => void;
   closeCheatsheet: () => void;
   setWorkspaceDensity: (density: WorkspaceDensity) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  setSessionDetailsOpen: (open: boolean) => void;
   setSectionShortcutsEnabled: (enabled: boolean) => void;
   setDemoModeEnabled: (enabled: boolean) => void;
   setTerminalTheme: (theme: TerminalThemeName) => void;
@@ -117,6 +121,8 @@ interface PersistedAppState {
   demoModeEnabled: boolean;
   sectionShortcutsEnabled: boolean;
   workspaceDensity: WorkspaceDensity;
+  sidebarCollapsed: boolean;
+  sessionDetailsOpen: boolean | null;
   terminalTheme: TerminalThemeName;
   /**
    * The terminal's font family and size. The parity matrix named the font
@@ -170,6 +176,8 @@ export function buildBaselineDefaults(state: Partial<PersistedAppState>): Persis
     : DEFAULT_TERMINAL_THEME;
   return {
     workspaceDensity: state.workspaceDensity ?? "compact",
+    sidebarCollapsed: state.sidebarCollapsed ?? false,
+    sessionDetailsOpen: state.sessionDetailsOpen ?? null,
     sectionShortcutsEnabled: state.sectionShortcutsEnabled ?? true,
     demoModeEnabled: state.demoModeEnabled ?? getDefaultDemoModeEnabled(),
     terminalTheme: safeTerminalTheme,
@@ -244,6 +252,8 @@ export const useAppStore = create<AppState>()(
       commandPaletteOpen: false,
       cheatsheetOpen: false,
       workspaceDensity: "compact",
+      sidebarCollapsed: false,
+      sessionDetailsOpen: null,
       sectionShortcutsEnabled: true,
       demoModeEnabled: getDefaultDemoModeEnabled(),
       terminalTheme: DEFAULT_TERMINAL_THEME,
@@ -268,6 +278,8 @@ export const useAppStore = create<AppState>()(
       openCheatsheet: () => set({ cheatsheetOpen: true }),
       closeCheatsheet: () => set({ cheatsheetOpen: false }),
       setWorkspaceDensity: (workspaceDensity) => set({ workspaceDensity }),
+      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      setSessionDetailsOpen: (sessionDetailsOpen) => set({ sessionDetailsOpen }),
       setSectionShortcutsEnabled: (sectionShortcutsEnabled) => set({ sectionShortcutsEnabled }),
       setDemoModeEnabled: (demoModeEnabled) => set({ demoModeEnabled }),
       setTerminalTheme: (terminalTheme) =>
@@ -305,6 +317,8 @@ export const useAppStore = create<AppState>()(
       ),
       partialize: (state): PersistedAppState => ({
         workspaceDensity: state.workspaceDensity,
+        sidebarCollapsed: state.sidebarCollapsed,
+        sessionDetailsOpen: state.sessionDetailsOpen,
         sectionShortcutsEnabled: state.sectionShortcutsEnabled,
         demoModeEnabled: state.demoModeEnabled,
         terminalTheme: state.terminalTheme,

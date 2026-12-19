@@ -91,3 +91,47 @@ for (const size of sizes) {
     });
   });
 }
+
+test("the left and right rails collapse independently and keep the terminal mounted", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/hosts");
+  await page.getByRole("listitem").filter({ hasText: "Billing API" })
+    .getByRole("button", { name: "Open", exact: true }).click();
+
+  const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+  const sidebarToggle = page.getByRole("button", { name: "Sidebar", exact: true });
+  const details = page.getByRole("complementary", { name: "Session details" });
+  const detailsToggle = page.getByRole("button", { name: "Session details", exact: true });
+  const terminal = page.getByRole("tabpanel");
+  const before = (await terminal.boundingBox())!.width;
+  const terminalInput = terminal.locator(".xterm-helper-textarea");
+  await expect(page.getByText("mock · connected")).toBeVisible();
+  const originalTerminal = await terminalInput.elementHandle();
+  await expect(sidebarToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
+
+  await sidebarToggle.click();
+  await expect(sidebar).toBeHidden();
+  await expect(details).toBeVisible();
+  const withLeftCollapsed = (await terminal.boundingBox())!.width;
+  expect(withLeftCollapsed).toBeGreaterThan(before);
+
+  await detailsToggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(details).toBeHidden();
+  expect((await terminal.boundingBox())!.width).toBeGreaterThan(withLeftCollapsed);
+  expect(await terminalInput.evaluate((element, original) => element === original, originalTerminal)).toBe(true);
+
+  await page.reload();
+  await expect(sidebarToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(sidebar).toBeHidden();
+  await expect(details).toBeHidden();
+
+  await sidebarToggle.click();
+  await detailsToggle.click();
+  await expect(sidebar).toBeVisible();
+  await expect(details).toBeVisible();
+  await expect(page.getByText("mock · connected")).toBeVisible();
+});
