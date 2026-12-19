@@ -15,9 +15,8 @@ test.describe("T14: Tunnels page", () => {
   test("with no active forwards, empty state explains how to add one", async ({ page }) => {
     await page.goto("/tunnels");
     await expect(page.getByRole("heading", { name: "No active tunnels" })).toBeVisible();
-    // Empty state has an inline link to /sessions (exact, to avoid
-    // colliding with the sidebar nav link of the same name).
-    await expect(page.getByRole("link", { name: "Sessions", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Connect an SSH host" })).toHaveAttribute("href", "/hosts");
+    await expect(page.getByRole("button", { name: "Add tunnel" })).toHaveCount(0);
   });
 
   test("Refresh button is present and clickable", async ({ page }) => {

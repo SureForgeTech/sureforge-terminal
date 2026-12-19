@@ -15,6 +15,9 @@ import { useSessionsStore } from "../store/sessions-store";
 import type { PortForwardRecord } from "../types/forward";
 import { errorMessageFromUnknown } from "../lib/error-message";
 import { collectForwardSessions } from "../lib/forward-sessions";
+import { Modal } from "../components/common/Modal";
+import { PortForwardPanel } from "../components/terminal/PortForwardPanel";
+import { hostSupportsPortForwarding } from "../types/host";
 
 interface ForwardRow {
   forward: PortForwardRecord;
@@ -29,6 +32,8 @@ export function TunnelsPage() {
   const [rows, setRows] = useState<ForwardRow[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
 
   // Every pane's live backend session is a candidate for forward
   // enumeration (see collectForwardSessions).
@@ -36,6 +41,19 @@ export function TunnelsPage() {
     () => collectForwardSessions(sessionTabs, sessionPanes),
     [sessionPanes, sessionTabs]
   );
+  const tunnelTargets = sessionTabs.flatMap((tab, tabIndex) =>
+    tab.paneIds.flatMap((paneId, index) => {
+      const pane = sessionPanes[paneId];
+      const host = hosts.find((entry) => entry.id === pane?.hostId);
+      if (!pane?.backendSessionId || pane.connectionState !== "connected" ||
+          !host || !hostSupportsPortForwarding(host.protocol)) {
+        return [];
+      }
+      const paneLabel = tab.paneIds.length > 1 ? ` · Pane ${index + 1}` : "";
+      return [{ id: pane.backendSessionId, label: `${tab.title} · Tab ${tabIndex + 1}${paneLabel}` }];
+    })
+  );
+  const selectedTarget = tunnelTargets.find((target) => target.id === selectedSessionId);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -101,16 +119,63 @@ export function TunnelsPage() {
               {activeSessions.length === 1 ? "" : "s"}.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={busy}
-            className="rounded-xl border border-slate-700 px-3 py-1.5 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {busy ? "Refreshing…" : "Refresh"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {tunnelTargets.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSessionId(tunnelTargets.length === 1 ? tunnelTargets[0].id : "");
+                setAddOpen(true);
+              }}
+              className="rounded-xl bg-emerald-400 px-3 py-1.5 text-sm font-medium text-slate-950 hover:bg-emerald-300"
+            >
+              Add tunnel
+            </button>
+          ) : (
+            <Link to="/hosts" className="rounded-xl px-3 py-1.5 text-sm text-emerald-300 hover:underline">
+              Connect an SSH host
+            </Link>
+          )}
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              disabled={busy}
+              className="rounded-xl border border-slate-700 px-3 py-1.5 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
         </div>
       </header>
+
+      <Modal open={addOpen} title="Add tunnel" onClose={() => setAddOpen(false)}>
+        {tunnelTargets.length > 0 ? (
+          <>
+            <label className="grid gap-1.5 text-sm text-slate-200">
+              Connected SSH session
+              <select
+                value={selectedTarget?.id ?? ""}
+                onChange={(event) => setSelectedSessionId(event.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+              >
+                <option value="">Choose a session</option>
+                {tunnelTargets.map((target) => (
+                  <option key={target.id} value={target.id}>{target.label}</option>
+                ))}
+              </select>
+            </label>
+            {selectedTarget ? (
+              <PortForwardPanel
+                key={selectedTarget.id}
+                sessionId={selectedTarget.id}
+                onChange={() => void refresh()}
+              />
+            ) : null}
+          </>
+        ) : (
+          <p className="text-sm text-slate-400">Connect an SSH host to add a tunnel.</p>
+        )}
+      </Modal>
 
       {errorMessage ? (
         <div
@@ -125,11 +190,9 @@ export function TunnelsPage() {
         <div className="rounded-[24px] border border-dashed border-slate-700/80 bg-slate-950/40 px-6 py-10 text-center">
           <h2 className="text-base font-semibold text-slate-100">No active tunnels</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-400">
-            Port forwarding lives on a host. Open a host in{" "}
-            <Link to="/sessions" className="text-emerald-300 underline-offset-2 hover:underline">
-              Sessions
-            </Link>{" "}
-            and use the Port Forward panel in the right rail to add one.
+            {tunnelTargets.length > 0
+              ? "Add a tunnel to forward a port through a connected SSH session."
+              : "Tunnels forward ports through an active SSH connection."}
           </p>
         </div>
       ) : (
