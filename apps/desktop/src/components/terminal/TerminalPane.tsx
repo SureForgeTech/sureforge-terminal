@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "xterm/css/xterm.css";
 import { detectSystemColorScheme, resolveTerminalTheme, type TerminalThemeMode } from "../../lib/terminal-themes";
 import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/terminal-fonts";
@@ -20,12 +20,13 @@ interface TerminalPaneProps {
   pane: SessionPane;
   active: boolean;
   visible?: boolean;
+  workspaceVisible?: boolean;
   onActivate: () => void;
   onSplit: () => void;
   onClose: () => void;
 }
 
-export function TerminalPane({ host, pane, active, visible = true, onActivate, onSplit, onClose }: TerminalPaneProps) {
+export function TerminalPane({ host, pane, active, visible = true, workspaceVisible = true, onActivate, onSplit, onClose }: TerminalPaneProps) {
   const terminalThemeName = useAppStore((state) => state.terminalTheme);
   // The font picker: the terminal's family and size are a preference, not a
   // constant, so a person whose font is not on this machine — or whose
@@ -60,6 +61,14 @@ export function TerminalPane({ host, pane, active, visible = true, onActivate, o
     [terminalThemeName, systemColorScheme]
   );
   const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize });
+
+  const workspaceWasVisible = useRef(workspaceVisible);
+  useEffect(() => {
+    if (workspaceVisible && !workspaceWasVisible.current && active) {
+      terminalRef.current?.focus();
+    }
+    workspaceWasVisible.current = workspaceVisible;
+  }, [active, terminalRef, workspaceVisible]);
 
   // #510: screen reader support. The setting reaches open terminals, and
   // connection changes in the active pane are announced once each.

@@ -346,6 +346,7 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
                           pane={pane}
                           active={paneVisible && tab.activePaneId === pane.id}
                           visible={paneVisible}
+                          workspaceVisible={visible}
                           onActivate={() => selectPane(tab.id, pane.id)}
                           onSplit={() => splitTab(tab.id, host)}
                           onClose={() => closePane(tab.id, pane.id)}

@@ -146,7 +146,10 @@ test.describe("sessions page", () => {
     await page.getByRole("link", { name: /^Sessions —/ }).click();
     await expect(page.getByText("mock · connected")).toBeVisible();
     expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true);
-    await input.press(primaryShortcut("f"));
+    await expect(input).toBeFocused();
+    await page.keyboard.press(primaryShortcut("3"));
+    await expect(page).toHaveURL(/\/sessions/);
+    await page.keyboard.press(primaryShortcut("f"));
     const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
     await find.fill(draft);
     await expect(page.getByText("1/1", { exact: true })).toBeVisible();

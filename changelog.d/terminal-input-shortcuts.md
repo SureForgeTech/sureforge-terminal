@@ -1,0 +1,1 @@
+- [FIX] Keep section shortcuts from interrupting terminal input and return keyboard focus to the running shell when reopening Sessions. (#709)
