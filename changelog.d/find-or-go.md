@@ -1,0 +1,1 @@
+- [FEATURE] Use Find or go to… to open hosts, tabs, pages, and snippets, with a separate Run action for snippets. (#714)

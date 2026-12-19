@@ -160,8 +160,8 @@ test.describe("sessions page", () => {
     await page.getByRole("button", { name: "Open", exact: true }).first().click();
     await expect(page.getByText("mock · connected")).toBeVisible();
     await page.getByRole("link", { name: /^Hosts —/ }).click();
-    await page.getByRole("button", { name: /Command Palette/ }).click();
-    const query = page.getByPlaceholder(/Search hosts, sessions, snippets/i);
+    await page.getByRole("button", { name: /Find or go to/ }).click();
+    const query = page.getByPlaceholder(/Search hosts, tabs, pages, or snippets/i);
     await expect(query).toBeFocused();
 
     await page.goBack();
@@ -225,7 +225,7 @@ test.describe("sessions page", () => {
     await expect(dialog.getByText("No commands have been recorded yet.")).toBeVisible();
     await expect(dialog.getByRole("searchbox")).toHaveCount(0);
     await page.keyboard.press(primaryShortcut("k"));
-    await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Find or go to…" })).toBeHidden();
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Dismiss dialog" })).toBeFocused();
     await page.keyboard.press("?");
@@ -235,8 +235,8 @@ test.describe("sessions page", () => {
     await expect(history).toBeFocused();
 
     await page.keyboard.press(primaryShortcut("k"));
-    const palette = page.getByRole("dialog", { name: "Command palette" });
-    const query = palette.getByRole("textbox", { name: "Command palette query" });
+    const palette = page.getByRole("dialog", { name: "Find or go to…" });
+    const query = palette.getByRole("textbox", { name: "Search destinations" });
     await expect(query).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(palette.locator(":focus")).toHaveCount(1);

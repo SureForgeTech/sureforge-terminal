@@ -4761,7 +4761,7 @@ fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&MenuItemBuilder::with_id("menu:nav-settings", "Settings").build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("menu:command-palette", "Command Palette")
+            &MenuItemBuilder::with_id("menu:command-palette", "Find or Go To…")
                 .accelerator("CmdOrCtrl+K")
                 .build(app)?,
         )

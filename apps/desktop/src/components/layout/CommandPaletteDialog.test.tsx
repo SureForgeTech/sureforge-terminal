@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandPaletteDialog } from "./CommandPaletteDialog";
-import type { useCommandPaletteRows } from "./use-command-palette-rows";
 
 describe("CommandPaletteDialog", () => {
   afterEach(() => {
@@ -18,25 +18,7 @@ describe("CommandPaletteDialog", () => {
       paletteSelectedIndex: 0,
       setPaletteSelectedIndex: vi.fn(),
       inputRef: { current: null },
-      activeSessionTab: undefined,
-      activeSessionPane: undefined,
-      matchingSections: [],
-      matchingHosts: [],
-      matchingSessionTabs: [],
-      matchingSnippets: [],
-      matchingActiveCommands: [],
-      matchingRecent: [],
-      selectedRowKey: "",
-      isRowSelected: () => false,
-      handleRowEnter: vi.fn(),
-      focusHost: vi.fn(),
-      launchHostSession: vi.fn(),
-      openHostTransfers: vi.fn(),
-      manageHostTrust: vi.fn(),
-      focusSection: vi.fn(),
-      focusSession: vi.fn(),
-      runSnippetInActivePane: vi.fn(),
-    } as unknown as ReturnType<typeof useCommandPaletteRows>;
+    } satisfies ComponentProps<typeof CommandPaletteDialog>;
 
     render(
       <MemoryRouter>
@@ -44,7 +26,7 @@ describe("CommandPaletteDialog", () => {
       </MemoryRouter>
     );
 
-    const dialog = screen.getByRole("dialog", { name: "Command palette" });
+    const dialog = screen.getByRole("dialog", { name: "Find or go to…" });
     expect(dialog).toBeDefined();
     expect(dialog.getAttribute("aria-modal")).toBe("true");
   });
