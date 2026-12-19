@@ -1,0 +1,1 @@
+- [INTERNAL] Cover Sandbox OpenCode paste, resize, and return-to-session behavior in browser tests. (#726)
