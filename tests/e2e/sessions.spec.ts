@@ -169,6 +169,12 @@ test.describe("sessions page", () => {
     await expect(query).toBeFocused();
     await page.keyboard.type("hosts");
     await expect(query).toHaveValue("hosts");
+
+    await page.keyboard.press("Escape");
+    await expect(query).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await page.keyboard.press(primaryShortcut("3"));
+    await expect(page).toHaveURL(/\/sessions/);
   });
 
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {

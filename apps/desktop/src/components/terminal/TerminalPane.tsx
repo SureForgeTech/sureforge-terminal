@@ -62,14 +62,28 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
   );
   const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize });
 
-  const workspaceWasVisible = useRef(workspaceVisible);
+  const paletteOpen = useAppStore((state) => state.commandPaletteOpen);
+  const workspaceFocus = useRef({ wasVisible: workspaceVisible, pending: false });
   useEffect(() => {
-    if (workspaceVisible && !workspaceWasVisible.current && active &&
-        !document.querySelector('[aria-modal="true"]')) {
+    const focus = workspaceFocus.current;
+    const returned = workspaceVisible && !focus.wasVisible;
+    focus.wasVisible = workspaceVisible;
+    if (!workspaceVisible || !active) {
+      focus.pending = false;
+      return;
+    }
+    if (returned) {
+      focus.pending = true;
+    }
+    // Returning through history can leave a dialog open over Sessions.
+    if (!focus.pending || paletteOpen || document.querySelector('[aria-modal="true"]')) {
+      return;
+    }
+    focus.pending = false;
+    if (returned || document.activeElement === document.body) {
       terminalRef.current?.focus();
     }
-    workspaceWasVisible.current = workspaceVisible;
-  }, [active, terminalRef, workspaceVisible]);
+  }, [active, paletteOpen, terminalRef, workspaceVisible]);
 
   // #510: screen reader support. The setting reaches open terminals, and
   // connection changes in the active pane are announced once each.
