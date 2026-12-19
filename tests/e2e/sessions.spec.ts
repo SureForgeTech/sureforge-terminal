@@ -284,7 +284,10 @@ test.describe("sessions page", () => {
     await history.click();
     await expect(dialog.getByRole("button", { name: "Save as snippet" })).toHaveCount(2);
     await dialog.getByRole("button", { name: "Clear automation history" }).click();
-    await expect(dialog.getByText("No commands have been recorded yet.")).toBeFocused();
+    const dismiss = dialog.getByRole("button", { name: "Dismiss dialog" });
+    await expect(dismiss).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dismiss).toBeFocused();
   });
 
   test("at the minimum desktop size Sessions leaves room for the terminal", async ({ page }) => {
