@@ -1,20 +1,14 @@
 # Pinned semgrep ruleset (#284)
 
-#149 pinned the semgrep *image* by tag and digest. This directory pins the
-*ruleset*, so the CI/local gate no longer fetches rules at scan time and a PR can
-no longer go red with no commit here.
+The validation gate pins both its Semgrep image and the upstream rules. The
+generated `rules.tsv` records the upstream commit and the registry IDs mapped
+to YAML files. It carries only IDs and paths: upstream rules are licensed
+separately and are never committed to this repository.
 
-Two pieces, and neither is a copy of the rules:
-
-- `rules/` — a git submodule of [semgrep/semgrep-rules](https://github.com/semgrep/semgrep-rules)
-  held at one commit. A submodule is a reference, not vendored content: this repo
-  is public and Apache-2.0, the rules are under the *Semgrep Rules License v1.0*
-  (internal use only; no redistribution), so they must never be committed here.
-- `rules.tsv` — a generated manifest of the registry rule ids that made up the
-  `https://semgrep.dev/c/auto` response at the snapshot, each resolved to its file
-  in the submodule. Ids and paths only. `scripts/validate.sh` passes exactly these
-  files as `--config` and fails hard if any is missing — there is no fallback to
-  the registry (`--metrics=off` makes `--config=auto` impossible in semgrep).
+The validator fetches the pinned Git tree without blobs, then requests just the
+YAML objects listed in the manifest. It mounts those temporary files read-only
+at the same container paths used by the previous setup. Upstream test fixtures
+never enter a Terminal checkout or the scan's rule directory.
 
 | Field | Value |
 |---|---|
@@ -41,9 +35,8 @@ count and findings are identical either way: the pin changes nothing about
 what the gate catches, only where the rules come from.
 
 The 18 registry ids without an upstream file are all `trailofbits.*` (AGPL-3.0)
-Go/Python rules that live in a different repository. Nothing in this repo is Go or
-Python, so they never ran here, and dropping them keeps the AGPL text out of the
-tree.
+Go/Python rules that live in a different repository. They did not execute in the
+initial parity scan. The manifest excludes their separately licensed rules.
 
 ## Rule ids
 
@@ -58,21 +51,16 @@ The refresh needs Ruby (standard-library YAML) and Python 3. The parity scan
 uses the pinned Docker image.
 
 ```bash
-bash scripts/semgrep-refresh-rules.sh              # upstream default-branch head
-bash scripts/semgrep-refresh-rules.sh <commit>     # a specific semgrep-rules commit
-git add .semgrep/rules .semgrep/rules.tsv .semgrep/README.md
+bash scripts/semgrep-refresh-rules.sh             # upstream default-branch head
+bash scripts/semgrep-refresh-rules.sh <commit>     # a specific upstream commit
+git add .semgrep/rules.tsv .semgrep/README.md
+npm run validate
 ```
 
-The script moves the submodule, re-reads the registry's current `c/auto` ids,
-prints the added/removed ids and the ids it could not resolve, and rewrites the
-manifest and the table above. Then run the parity scan and put the numbers in the
-PR that bumps the pin (together with the image tag + digest):
-
-```bash
-docker run --rm -v "$PWD":/src -w /src semgrep/semgrep:1.172.0@sha256:65dcd4408adda7c183a6b4550cb1e9b19f7f627a6fbb7e0559bd466bedc44d7b \
-  semgrep scan $(grep -v '^#' .semgrep/rules.tsv | cut -f2 | sed 's#^#--config=.semgrep/rules/#') \
-  --metrics=off --disable-version-check --error .
-```
+The refresh reads the registry's current `c/auto` IDs, fetches matching YAML from
+the chosen commit, and reports added, removed, and unresolved IDs. Because the
+manifest changes, validation runs the pinned scanner against the whole repo.
+Record its rule count and findings in the refresh PR.
 
 A difference in what the gate catches is the thing to look at, not something to
 normalise away.
@@ -81,12 +69,13 @@ normalise away.
 
 `scripts/validate.sh` refuses to run a scan that only looks pinned:
 
-- the manifest header's submodule SHA must equal the committed gitlink;
+- the manifest header must contain an exact upstream commit, and Git resolves
+  every selected regular YAML blob from that commit;
 - the snapshot date must not be in the future; older than 90 days warns, older
   than 120 fails;
 - every row's file must be the file its registry id denotes (an id is the rule
   file's path with dots for slashes, plus the rule's own id), must exist in the
-  submodule, and must declare that id; ids are unique; a file holding several
+  pinned tree, and must declare that id; ids are unique; a file holding several
   rules is passed to semgrep once;
 - at least 900 rules and 850 distinct files must resolve, so a shrunken manifest
   fails rather than quietly running less;
@@ -96,8 +85,7 @@ normalise away.
 
 ## Fresh clones and CI
 
-`actions/checkout` does not fetch submodules, so `scripts/validate.sh` runs
-`git submodule update --init --depth 1 -- .semgrep/rules` when the directory is
-empty. That is one pinned git commit, not rules from the registry; it is fetched
-from GitHub like the repository itself. A checkout that drifts from the pinned
-commit fails the gate.
+No rules submodule is declared. The validation gate needs Python 3 and GitHub
+access to the pinned upstream tree, and fails if retrieval or YAML validation
+fails. Old worktrees can still contain an earlier submodule checkout. After
+checking ownership, remove those worktrees through the usual cleanup process.

@@ -25,6 +25,7 @@ playwright-report/
 test-results/
 artifacts/e2e/
 artifacts/validation/
+/.semgrep/rules/
 # `orc add-evidence` rejects every path outside this directory, so local
 # validation logs have nowhere else to land. They carry the absolute paths and
 # hostnames of the machine that ran the gate, which is exactly the local detail
