@@ -1,0 +1,1 @@
+- [FIX] Show where snippets will run and review targets before broadcasting to multiple hosts. (#718)

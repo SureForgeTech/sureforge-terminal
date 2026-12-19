@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Modal } from "../components/common/Modal";
 import { SearchInput } from "../components/common/SearchInput";
 import { SnippetEditor } from "../components/snippets/SnippetEditor";
 import { SnippetList } from "../components/snippets/SnippetList";
@@ -15,8 +16,11 @@ import { useKnownHostsStore } from "../store/known-hosts-store";
 import { useRunbooksStore } from "../store/runbooks-store";
 import { useSessionsStore } from "../store/sessions-store";
 import { useSnippetsStore } from "../store/snippets-store";
+import type { HostRecord } from "../types/host";
 import { emptySnippetFormValues, type SnippetRecord } from "../types/snippet";
 import { errorMessageFromUnknown } from "../lib/error-message";
+
+type BroadcastRequest = { snippet: SnippetRecord; targets: HostRecord[] };
 
 export function SnippetsPage() {
   const navigate = useNavigate();
@@ -39,6 +43,7 @@ export function SnippetsPage() {
   const [editorTarget, setEditorTarget] = useState<SnippetRecord | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedHostIdsOverride, setSelectedHostIdsOverride] = useState<string[] | null>(null);
+  const [broadcastReview, setBroadcastReview] = useState<BroadcastRequest | null>(null);
   const [broadcastBusy, setBroadcastBusy] = useState(false);
   const [broadcastResults, setBroadcastResults] = useState<SnippetExecutionResult[]>([]);
   const [broadcastError, setBroadcastError] = useState<string>();
@@ -74,6 +79,12 @@ export function SnippetsPage() {
     filteredSnippets[0] ??
     snippets[0];
   const selectedHostIds = selectedHostIdsOverride ?? selectedSnippet?.targetHostIds ?? [];
+  const targetHosts = snippetHosts.filter((host) => selectedHostIds.includes(host.id));
+  const activeDestination = activeTab && activePane
+    ? activeTab.paneIds.length > 1
+      ? `${activeTab.title} · pane ${activeTab.paneIds.indexOf(activePane.id) + 1}`
+      : activeTab.title
+    : undefined;
 
   // UX-13: undoable delete. Deleting is immediate; an Undo toast offers a
   // 5-second window before the record's removal becomes permanent.
@@ -105,13 +116,15 @@ export function SnippetsPage() {
     setSnippetCounts(counts);
   }, [setSnippetCounts, snippets]);
   const runInActivePane = () => {
-    if (!selectedSnippet || !activePane) {
+    const workspace = useSessionsStore.getState();
+    const currentTab = workspace.tabs.find((tab) => tab.id === workspace.activeTabId);
+    if (!selectedSnippet || !activePane || currentTab?.id !== activeTabId || currentTab?.activePaneId !== activePane.id) {
       return;
     }
 
     // #454: the shared helper owns "which pane is active", so the palette,
     // the snippets page and the runbooks page all queue into the same pane.
-    dispatchCommandToActivePane(selectedSnippet.command, selectedSnippet.title);
+    if (!dispatchCommandToActivePane(selectedSnippet.command, selectedSnippet.title)) return;
     markSnippetRun(selectedSnippet.id);
     navigate(activeTabId ? `/sessions?tabId=${activeTabId}` : "/sessions");
   };
@@ -132,19 +145,20 @@ export function SnippetsPage() {
     navigate(`/runbooks?id=${runbookId}`);
   };
 
-  const broadcastToHosts = async () => {
-    if (!selectedSnippet || !selectedHostIds.length) {
+  const broadcastToHosts = async ({ snippet, targets }: BroadcastRequest) => {
+    const currentHosts = useHostsStore.getState().hosts;
+    if (targets.some((host) => !currentHosts.includes(host))) {
+      setBroadcastError("A target changed. Check the selected hosts and try again.");
       return;
     }
 
-    const targetHosts = snippetHosts.filter((host) => selectedHostIds.includes(host.id));
     setBroadcastBusy(true);
     setBroadcastError(undefined);
 
     try {
       const preparedTargets = [];
 
-      for (const host of targetHosts) {
+      for (const host of targets) {
         const readyForConnection = await ensureRuntimeSecrets(host, "Run snippet");
         if (!readyForConnection) {
           setBroadcastError(`Credentials not provided for host "${host.label}".`);
@@ -159,18 +173,24 @@ export function SnippetsPage() {
       }
 
       const result = await executeSnippetOnHosts(
-        selectedSnippet.command,
+        snippet.command,
         preparedTargets
       );
 
-      targetHosts.forEach((host) => markConnected(host.id));
+      targets.forEach((host) => markConnected(host.id));
       setBroadcastResults(result.results);
-      markSnippetRun(selectedSnippet.id);
+      markSnippetRun(snippet.id);
     } catch (error) {
       setBroadcastError(errorMessageFromUnknown(error));
     } finally {
       setBroadcastBusy(false);
     }
+  };
+
+  const reviewBroadcast = (snippet: SnippetRecord) => {
+    const request = { snippet, targets: targetHosts };
+    if (targetHosts.length > 1) setBroadcastReview(request);
+    else if (targetHosts.length === 1) void broadcastToHosts(request);
   };
 
   return (
@@ -267,27 +287,11 @@ export function SnippetsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={!activePane}
-                      onClick={runInActivePane}
-                      className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Run in active pane
-                    </button>
-                    <button
-                      type="button"
                       disabled={!selectedSnippet}
                       onClick={createRunbookFromSelectedCommand}
                       className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Create runbook from command
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!selectedHostIds.length}
-                      onClick={() => void broadcastToHosts()}
-                      className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {broadcastBusy ? "Broadcasting…" : "Broadcast"}
                     </button>
                   </div>
                 </div>
@@ -335,14 +339,14 @@ export function SnippetsPage() {
                             type="button"
                             onClick={() =>
                               setSelectedHostIdsOverride(
-                                selectedHostIds.length === snippetHosts.length
+                                targetHosts.length === snippetHosts.length
                                   ? []
                                   : snippetHosts.map((host) => host.id)
                               )
                             }
                             className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-slate-500 hover:text-white"
                           >
-                            {selectedHostIds.length === snippetHosts.length ? "Clear all" : "Select all"}
+                            {targetHosts.length === snippetHosts.length ? "Clear all" : "Select all"}
                           </button>
                         </div>
                       </div>
@@ -387,6 +391,25 @@ export function SnippetsPage() {
                         })}
                       </div>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!activeDestination}
+                      onClick={runInActivePane}
+                      className="tw-workspace-action"
+                    >
+                      {activeDestination ? `Run in ${activeDestination}` : "Run in a terminal session"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={broadcastBusy || targetHosts.length === 0}
+                      onClick={() => reviewBroadcast(snippet)}
+                      className="tw-workspace-action"
+                    >
+                      {broadcastBusy ? "Broadcasting…" : `Broadcast to ${targetHosts.length} ${targetHosts.length === 1 ? "host" : "hosts"}`}
+                    </button>
                   </div>
 
                   {broadcastError ? (
@@ -440,6 +463,41 @@ export function SnippetsPage() {
           />
         </div>
       </section>
+
+      <Modal
+        open={broadcastReview !== null}
+        title="Review broadcast"
+        description="This command will run on each host listed below."
+        onClose={() => setBroadcastReview(null)}
+        footer={broadcastReview && (
+          <div className="flex justify-end gap-2">
+            <button type="button" autoFocus className="tw-workspace-action" onClick={() => setBroadcastReview(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="tw-workspace-action"
+              onClick={() => {
+                setBroadcastReview(null);
+                void broadcastToHosts(broadcastReview);
+              }}
+            >
+              Run on {broadcastReview.targets.length} hosts
+            </button>
+          </div>
+        )}
+      >
+        {broadcastReview && (
+          <>
+            <pre className="whitespace-pre-wrap break-words rounded-control bg-slate-950 p-3 text-sm">{broadcastReview.snippet.command}</pre>
+            <ul className="mt-3 space-y-1" aria-label="Broadcast targets">
+              {broadcastReview.targets.map((host) => (
+                <li key={host.id}>{host.label} <span className="text-slate-400">· {formatHostAddress(host)}</span></li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Modal>
 
       <SnippetEditor
         key={editorTarget?.id ?? (editorOpen ? "new" : "closed")}
