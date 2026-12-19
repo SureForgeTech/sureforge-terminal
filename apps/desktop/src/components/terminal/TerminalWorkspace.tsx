@@ -524,7 +524,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
                   >
                     <button
                       type="button"
-                      onClick={() => openSession(host)}
+                      onClick={() => selectWorkspaceTab(openSession(host))}
                       className="min-w-0 flex-1 text-left transition hover:text-white"
                     >
                       <span className="block truncate text-[13px] font-medium text-slate-100">
@@ -536,7 +536,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
                     </button>
                     <button
                       type="button"
-                      onClick={() => duplicateSession(host)}
+                      onClick={() => selectWorkspaceTab(duplicateSession(host))}
                       className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-200 transition hover:border-slate-500 hover:text-white"
                     >
                       New

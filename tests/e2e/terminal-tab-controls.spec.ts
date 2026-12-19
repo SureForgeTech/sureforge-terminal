@@ -30,6 +30,16 @@ test("the plus opens another local shell and an inactive tab can be renamed", as
   await page.reload();
   await expect(tabs.getByRole("tab", { name: /Build notes/ })).toBeVisible();
   await expect(tabs.getByRole("tab", { name: /Working shell/ })).toHaveAttribute("aria-selected", "true");
+
+  const details = page.getByRole("complementary", { name: "Session details" });
+  if (!(await details.isVisible())) {
+    await page.getByRole("button", { name: "Show session details", exact: true }).click();
+  }
+  const newQuickConnectTab = tabs.getByRole("tab").nth(2);
+  await details.getByRole("button", { name: "New", exact: true }).last().click();
+  await expect(newQuickConnectTab).toHaveAttribute("aria-selected", "true");
+  await page.reload();
+  await expect(newQuickConnectTab).toHaveAttribute("aria-selected", "true");
 });
 
 test("20 tabs stay in one row with keyboard access and a searchable list", async ({ page }) => {

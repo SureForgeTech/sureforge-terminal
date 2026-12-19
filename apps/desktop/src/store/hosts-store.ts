@@ -603,9 +603,14 @@ export const useHostsStore = create<HostsState>()(
           created: false,
         };
         set((state) => {
+          const localShell = createLocalShellHostRecord();
+          const isPlainLocalShell = (host: HostRecord) =>
+            host.protocol === "localShell" &&
+            Object.entries(host.environment).every(([key, value]) => localShell.environment[key] === value);
           let id = LOCAL_SHELL_HOST_ID;
           let existing = state.hosts.find((host) => host.id === id);
-          for (let suffix = 2; existing && existing.protocol !== "localShell"; suffix += 1) {
+          // Keep any user-edited profile intact and use an unmodified shell for quick launch.
+          for (let suffix = 2; existing && !isPlainLocalShell(existing); suffix += 1) {
             id = `${LOCAL_SHELL_HOST_ID}-${suffix}`;
             existing = state.hosts.find((host) => host.id === id);
           }
@@ -613,7 +618,7 @@ export const useHostsStore = create<HostsState>()(
             slot.record = existing;
             return state;
           }
-          const fresh = { ...createLocalShellHostRecord(), id };
+          const fresh = { ...localShell, id };
           slot.record = fresh;
           slot.created = true;
           return {
