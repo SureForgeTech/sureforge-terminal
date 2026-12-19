@@ -1,0 +1,1 @@
+- [FIX] Restore moving the Mac window by dragging the title bar or empty workspace header. (#739)

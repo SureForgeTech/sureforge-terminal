@@ -482,7 +482,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
         <UpdateAvailableBanner />
         <main className="min-h-0 flex-1">
           <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
-            <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
+            <header data-tauri-drag-region="deep" className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-center gap-2">
                 {sidebarCollapsed && !terminalFocused ? (
                   <button

@@ -70,6 +70,16 @@ describe("src-tauri/capabilities/default.json", () => {
       callSite: "apps/desktop/src/components/layout/AppShell.tsx (Cmd+W with no tabs)",
     },
     {
+      command: "window.start_dragging",
+      permission: "core:window:allow-start-dragging",
+      callSite: "Tauri's data-tauri-drag-region handler for the title bar and workspace header in AppShell.tsx",
+    },
+    {
+      command: "window.internal_toggle_maximize",
+      permission: "core:window:allow-internal-toggle-maximize",
+      callSite: "Tauri's double-click handler for those same drag regions",
+    },
+    {
       command: "log.attachConsole",
       permission: "log:default",
       callSite: "apps/desktop/src/main.tsx",
