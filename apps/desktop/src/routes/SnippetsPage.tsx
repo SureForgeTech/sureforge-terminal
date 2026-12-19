@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { SearchInput } from "../components/common/SearchInput";
 import { SnippetEditor } from "../components/snippets/SnippetEditor";
@@ -23,6 +23,7 @@ export function SnippetsPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const requestedSnippetId = searchParams.get("id") ?? undefined;
+  const selectedHeading = useRef<HTMLHeadingElement>(null);
   const hosts = useHostsStore((state) => state.hosts);
   const markConnected = useHostsStore((state) => state.markConnected);
   const setSnippetCounts = useHostsStore((state) => state.setSnippetCounts);
@@ -87,6 +88,12 @@ export function SnippetsPage() {
     filteredSnippets[0] ??
     snippets[0];
   const selectedHostIds = selectedHostIdsOverride ?? selectedSnippet?.targetHostIds ?? [];
+
+  useEffect(() => {
+    if (requestedSnippetId && requestedSnippetId === selectedSnippet?.id) {
+      selectedHeading.current?.focus();
+    }
+  }, [location.key, requestedSnippetId, selectedSnippet?.id]);
 
   // UX-13: undoable delete. Deleting is immediate; an Undo toast offers a
   // 5-second window before the record's removal becomes permanent.
@@ -264,7 +271,7 @@ export function SnippetsPage() {
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
                       Snippet details
                     </p>
-                    <h3 className="mt-1.5 text-lg font-semibold text-slate-50">{snippet.title}</h3>
+                    <h3 ref={selectedHeading} tabIndex={-1} className="mt-1.5 text-lg font-semibold text-slate-50">{snippet.title}</h3>
                     <p className="mt-1 text-sm text-slate-400">{snippet.description}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">

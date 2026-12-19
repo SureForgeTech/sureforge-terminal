@@ -88,7 +88,7 @@ test.describe("Find or go to", () => {
     await search.fill("Disk usage scan");
     await search.press("Enter");
     await expect(page).toHaveURL(/\/snippets\?id=/);
-    await expect(page.getByRole("heading", { name: "Disk usage scan" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Disk usage scan" })).toBeFocused();
 
     const showHistory = async () => {
       await page.getByRole("link", { name: /^Runbooks —/ }).click();
