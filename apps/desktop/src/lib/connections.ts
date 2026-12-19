@@ -45,6 +45,21 @@ export function findKnownHostMatch(
   return knownHosts.find((knownHost) => knownHost.hostname === host.hostname && knownHost.port === host.port);
 }
 
+function resolveConnectionProfile(host: BackendConnectionHost) {
+  const groupSettings = groupSettingsFor(useGroupSettingsStore.getState().groupSettings, host.group);
+  const effectiveHost = applyGroupSettings(host, groupSettings);
+  const identity = resolveIdentityForHost(host, useIdentitiesStore.getState().identities);
+  return {
+    effectiveHost,
+    identity,
+    username: identity?.username?.trim() || effectiveHost.username,
+  };
+}
+
+export function resolveConnectionUsername(host: BackendConnectionHost) {
+  return resolveConnectionProfile(host).username;
+}
+
 function buildBackendConnectionRecursive(
   host: BackendConnectionHost,
   knownHosts: KnownHostRecord[],
@@ -60,11 +75,7 @@ function buildBackendConnectionRecursive(
   // A group's settings are defaults: the host keeps what it sets itself, and
   // takes the group's for what it does not. Nothing is overwritten, so a host
   // that needs its own bastion still has one.
-  const groupSettings = groupSettingsFor(
-    useGroupSettingsStore.getState().groupSettings,
-    host.group
-  );
-  const effectiveHost = applyGroupSettings(host, groupSettings);
+  const { effectiveHost, identity, username } = resolveConnectionProfile(host);
 
   if (hostSupportsTrustedKeys(host.protocol) && host.hostKeyPolicy === "requireTrusted" && !knownHost) {
     throw new Error(
@@ -76,8 +87,6 @@ function buildBackendConnectionRecursive(
   // is bound to a reusable identity. Falls back to the per-host fields when
   // there is no identity (transitional). The host-record fields stay
   // populated by the editor so a partially-migrated workspace keeps working.
-  const identity = resolveIdentityForHost(host, useIdentitiesStore.getState().identities);
-  const effectiveUsername = identity?.username?.trim() || effectiveHost.username;
   const effectiveAuthMethod = identity?.authMethod ?? host.authMethod;
   const effectivePrivateKeyPath = identity
     ? identity.authMethod === "privateKey"
@@ -116,7 +125,7 @@ function buildBackendConnectionRecursive(
     privateKeyPath: effectivePrivateKeyPath,
     protocol: host.protocol,
     sftpRoot: host.protocol === "ssh" ? effectiveHost.sftpRoot : undefined,
-    username: effectiveUsername,
+    username,
   };
 }
 

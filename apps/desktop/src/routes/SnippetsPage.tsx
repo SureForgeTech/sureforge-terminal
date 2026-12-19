@@ -7,7 +7,7 @@ import { SnippetList } from "../components/snippets/SnippetList";
 import { dispatchCommandToActivePane } from "../lib/active-pane-dispatch";
 import { executeSnippetOnHosts, type SnippetExecutionResult } from "../lib/api";
 import { formatSnippetExecutionFailure } from "../lib/backend-failure-messages";
-import { buildBackendConnection } from "../lib/connections";
+import { buildBackendConnection, resolveConnectionUsername } from "../lib/connections";
 import { ensureRuntimeSecrets } from "../lib/runtime-secrets";
 import { pushUndoToast } from "../lib/undo-toast";
 import { formatHostAddress } from "../lib/utils";
@@ -20,7 +20,10 @@ import type { HostRecord } from "../types/host";
 import { emptySnippetFormValues, type SnippetRecord } from "../types/snippet";
 import { errorMessageFromUnknown } from "../lib/error-message";
 
-type BroadcastRequest = { snippet: SnippetRecord; targets: HostRecord[] };
+type BroadcastRequest = {
+  snippet: SnippetRecord;
+  targets: { host: HostRecord; username: string }[];
+};
 
 export function SnippetsPage() {
   const navigate = useNavigate();
@@ -58,6 +61,8 @@ export function SnippetsPage() {
   // command really can be queued into that pane.
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const activePane = activeTab ? panes[activeTab.activePaneId] : undefined;
+  const activeHost = activePane ? hostsById[activePane.hostId] : undefined;
+  const activeAddress = activeHost ? formatHostAddress({ ...activeHost, username: "" }) : undefined;
 
   const filteredSnippets = useMemo(() => {
     const trimmedQuery = query.trim().toLowerCase();
@@ -147,7 +152,7 @@ export function SnippetsPage() {
 
   const broadcastToHosts = async ({ snippet, targets }: BroadcastRequest) => {
     const currentHosts = useHostsStore.getState().hosts;
-    if (targets.some((host) => !currentHosts.includes(host))) {
+    if (targets.some(({ host }) => !currentHosts.includes(host))) {
       setBroadcastError("A target changed. Check the selected hosts and try again.");
       return;
     }
@@ -158,17 +163,22 @@ export function SnippetsPage() {
     try {
       const preparedTargets = [];
 
-      for (const host of targets) {
+      for (const { host, username } of targets) {
         const readyForConnection = await ensureRuntimeSecrets(host, "Run snippet");
         if (!readyForConnection) {
           setBroadcastError(`Credentials not provided for host "${host.label}".`);
           return;
         }
 
+        const connection = buildBackendConnection(host, knownHosts);
+        if (connection.username !== username || !useHostsStore.getState().hosts.includes(host)) {
+          setBroadcastError("A target changed. Check the selected hosts and try again.");
+          return;
+        }
         preparedTargets.push({
           id: host.id,
           label: host.label,
-          host: buildBackendConnection(host, knownHosts),
+          host: connection,
         });
       }
 
@@ -177,7 +187,7 @@ export function SnippetsPage() {
         preparedTargets
       );
 
-      targets.forEach((host) => markConnected(host.id));
+      targets.forEach(({ host }) => markConnected(host.id));
       setBroadcastResults(result.results);
       markSnippetRun(snippet.id);
     } catch (error) {
@@ -188,7 +198,10 @@ export function SnippetsPage() {
   };
 
   const reviewBroadcast = (snippet: SnippetRecord) => {
-    const request = { snippet, targets: targetHosts };
+    const request = {
+      snippet,
+      targets: targetHosts.map((host) => ({ host, username: resolveConnectionUsername(host) })),
+    };
     if (targetHosts.length > 1) setBroadcastReview(request);
     else if (targetHosts.length === 1) void broadcastToHosts(request);
   };
@@ -383,7 +396,7 @@ export function SnippetsPage() {
                                   {host.label}
                                 </span>
                                 <span className="mt-0.5 block truncate text-[11px] text-slate-500">
-                                  {formatHostAddress(host)}
+                                  {formatHostAddress({ ...host, username: resolveConnectionUsername(host) })}
                                 </span>
                               </span>
                             </label>
@@ -402,6 +415,7 @@ export function SnippetsPage() {
                     >
                       {activeDestination ? `Run in ${activeDestination}` : "Run in a terminal session"}
                     </button>
+                    {activeAddress ? <span className="text-xs text-slate-400">{activeAddress}</span> : null}
                     <button
                       type="button"
                       disabled={broadcastBusy || targetHosts.length === 0}
@@ -491,8 +505,8 @@ export function SnippetsPage() {
           <>
             <pre className="whitespace-pre-wrap break-words rounded-control bg-slate-950 p-3 text-sm">{broadcastReview.snippet.command}</pre>
             <ul className="mt-3 space-y-1" aria-label="Broadcast targets">
-              {broadcastReview.targets.map((host) => (
-                <li key={host.id}>{host.label} <span className="text-slate-400">· {formatHostAddress(host)}</span></li>
+              {broadcastReview.targets.map(({ host, username }) => (
+                <li key={host.id}>{host.label} <span className="text-slate-400">· {formatHostAddress({ ...host, username })}</span></li>
               ))}
             </ul>
           </>
