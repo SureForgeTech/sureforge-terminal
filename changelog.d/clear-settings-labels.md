@@ -1,0 +1,1 @@
+- [FIX] Label terminal appearance, workspace backups, and saved output masking more clearly in Settings. (#690)
