@@ -58,6 +58,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
   const setSidebarCollapsed = useAppStore((state) => state.setSidebarCollapsed);
   const terminalFocus = useAppStore((state) => state.terminalFocus);
+  const setTerminalFocus = useAppStore((state) => state.setTerminalFocus);
   useCommandPalette();
   useKeyboardCheatsheet();
   // T18 + T17 audit fix: wire the previously-dead notification and
@@ -73,7 +74,6 @@ export function AppShell({ renderSessions }: AppShellProps) {
 
   const location = useLocation();
   const sessionsVisible = useMatch("/sessions") !== null;
-  const terminalFocused = sessionsVisible && terminalFocus;
   const toggleSidebar = (collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
     window.requestAnimationFrame(() => {
@@ -90,6 +90,11 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const hosts = useHostsStore((state) => state.hosts);
   const sessionTabs = useSessionsStore((state) => state.tabs);
+  const hasSessions = sessionTabs.length > 0;
+  const terminalFocused = sessionsVisible && terminalFocus && hasSessions;
+  useEffect(() => {
+    if (!hasSessions && terminalFocus) setTerminalFocus(false);
+  }, [hasSessions, terminalFocus, setTerminalFocus]);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
   const selectSessionTab = useSessionsStore((state) => state.selectTab);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);

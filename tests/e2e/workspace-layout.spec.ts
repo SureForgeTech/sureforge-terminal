@@ -204,3 +204,23 @@ test("both panels remain draggable at the minimum Mac window width", async ({ pa
     await expect.poll(async () => (await panel.boundingBox())!.width).toBe(before + 24);
   }
 });
+
+test("closing the last terminal in focus mode restores the sidebar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/hosts");
+  const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+  const openHost = page.getByRole("listitem").filter({ hasText: "Billing API" })
+    .getByRole("button", { name: "Open", exact: true });
+
+  await openHost.click();
+  await page.getByRole("button", { name: "Focus terminal" }).click();
+  await expect(sidebar).toBeHidden();
+  await page.getByRole("tabpanel").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("No active terminal sessions")).toBeVisible();
+  await expect(sidebar).toBeVisible();
+
+  await sidebar.getByRole("link", { name: /^Hosts/ }).click();
+  await openHost.click();
+  await expect(page.getByRole("button", { name: "Focus terminal" })).toBeVisible();
+  await expect(sidebar).toBeVisible();
+});
