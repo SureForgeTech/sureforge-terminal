@@ -21,7 +21,7 @@ export function AutomationHistory() {
   const [query, setQuery] = useState("");
   const [snippetSource, setSnippetSource] = useState<SessionCommandHistoryEntry | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const emptyMessage = useRef<HTMLParagraphElement>(null);
+  const dismissButton = useRef<HTMLButtonElement>(null);
   const normalizedQuery = query.trim().toLowerCase();
   const filteredHistory = history.filter((entry) => {
     const host = hostsById.get(entry.hostId);
@@ -60,6 +60,7 @@ export function AutomationHistory() {
       <Modal
         open={open}
         title="Automation history"
+        dismissButtonRef={dismissButton}
         description="Commands Terminal sends to a session, including runbook steps and snippets sent to a session, appear here. At a shell prompt, use the Up and Down keys to recall commands you typed."
         className="max-w-2xl"
         onClose={() => setOpen(false)}
@@ -83,7 +84,7 @@ export function AutomationHistory() {
                 onClick={() => {
                   clearHistory();
                   setQuery("");
-                  requestAnimationFrame(() => emptyMessage.current?.focus());
+                  dismissButton.current?.focus();
                 }}
               >
                 Clear
@@ -142,7 +143,7 @@ export function AutomationHistory() {
             })}
           </div>
         ) : (
-          <p ref={emptyMessage} tabIndex={-1} className="text-sm text-slate-300">No commands have been recorded yet.</p>
+          <p role="status" className="text-sm text-slate-300">No commands have been recorded yet.</p>
         )}
       </Modal>
       {snippetSource ? (
