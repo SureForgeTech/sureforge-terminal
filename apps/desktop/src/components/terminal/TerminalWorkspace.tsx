@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
 import { buildHostSearchText } from "../../lib/utils";
+import { useAppStore } from "../../store/app-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useCloseGuardStore } from "../../store/close-guard-store";
 import {
@@ -23,14 +24,32 @@ import { TerminalPane } from "./TerminalPane";
 import { TabContextMenu, type TabContextMenuPayload } from "./TabContextMenu";
 import { TerminalTabView } from "./TerminalTabView";
 
-interface TerminalWorkspaceProps {
-  launchHost?: HostRecord;
+// Keep this threshold in step with the overlay rule in globals.css.
+const narrowSessionWorkspace = "(max-width: 1199px)";
+
+function readNarrowSessionWorkspace() {
+  return window.matchMedia?.(narrowSessionWorkspace).matches ?? false;
 }
 
-export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
+function subscribeToSessionWidth(onChange: () => void) {
+  const media = window.matchMedia?.(narrowSessionWorkspace);
+  media?.addEventListener("change", onChange);
+  return () => media?.removeEventListener("change", onChange);
+}
+
+interface TerminalWorkspaceProps {
+  launchHost?: HostRecord;
+  visible: boolean;
+}
+
+export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
-  const [showDetails, setShowDetails] = useState(false);
+  const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
+  const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
+  const narrowWorkspace = useSyncExternalStore(subscribeToSessionWidth, readNarrowSessionWorkspace, () => false);
+  const showDetails = detailsPreference ?? !narrowWorkspace;
+  const detailsTriggerRef = useRef<HTMLButtonElement>(null);
   const [visitedTabIds, setVisitedTabIds] = useState<string[]>([]);
   // Mount a tab only after its first visit, then retain its xterm buffer and stream
   // while another tab is visible. Closing the tab still unmounts its panes.
@@ -44,6 +63,9 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
   // clicked tab id + cursor coordinates so the menu renders at the
   // press point. null = closed.
   const [tabMenu, setTabMenu] = useState<TabContextMenuPayload | null>(null);
+  if (!visible && tabMenu) {
+    setTabMenu(null);
+  }
   const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   // Broadcast: what you type goes to every pane taking part, so the same
@@ -63,7 +85,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
     () => {
       // Without a registered terminal there is nothing that can receive a
       // broadcast, whatever the sessions say.
-      if (senderCount === 0) {
+      if (!visible || senderCount === 0) {
         return [];
       }
       return selectLiveBroadcastPanes(
@@ -71,7 +93,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
         (paneId) => Boolean(activeTab?.paneIds.includes(paneId)) && hasBroadcastSender(paneId)
       );
     },
-    [activeTab?.paneIds, sessionPanes, senderCount]
+    [activeTab?.paneIds, sessionPanes, senderCount, visible]
   );
   // The membership follows the live panes: a session that opens joins the
   // broadcast, and a session that closes leaves it. Without this the banner
@@ -187,7 +209,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
         </div>
       ) : null}
 
-      <div className="tw-session-workspace">
+      <div className={cn("tw-session-workspace", !showDetails && "tw-session-workspace-wide")}>
         <div
           id={panelId}
           role="tabpanel"
@@ -271,6 +293,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
               </button>
               <button
                 type="button"
+                ref={detailsTriggerRef}
                 aria-expanded={showDetails}
                 aria-controls={detailsId}
                 onClick={() => setShowDetails(!showDetails)}
@@ -282,12 +305,12 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
           </div>
 
           {tabs.filter((tab) => visitedTabIds.includes(tab.id)).map((tab) => {
-            const visible = tab.id === activeTab.id;
+            const paneVisible = visible && tab.id === activeTab.id;
             return (
               <div
                 key={tab.id}
-                hidden={!visible}
-                className={visible ? "flex min-h-0 min-w-0 flex-1 flex-col" : undefined}
+                hidden={!paneVisible}
+                className={paneVisible ? "flex min-h-0 min-w-0 flex-1 flex-col" : undefined}
               >
                 <SplitLayout
                   direction={tab.splitDirection}
@@ -305,8 +328,8 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                         <TerminalPane
                           host={host}
                           pane={pane}
-                          active={visible && tab.activePaneId === pane.id}
-                          visible={visible}
+                          active={paneVisible && tab.activePaneId === pane.id}
+                          visible={paneVisible}
                           onActivate={() => selectPane(tab.id, pane.id)}
                           onSplit={() => splitTab(tab.id, host)}
                           onClose={() => closePane(tab.id, pane.id)}
@@ -323,12 +346,16 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
         <aside
           id={detailsId}
           aria-label="Session details"
-          className={cn("tw-session-details", showDetails && "tw-session-details-open")}
+          hidden={!showDetails}
+          className="tw-session-details"
         >
           <button
             type="button"
-            onClick={() => setShowDetails(false)}
-            className="tw-workspace-action tw-session-details-trigger"
+            onClick={() => {
+              setShowDetails(false);
+              detailsTriggerRef.current?.focus();
+            }}
+            className="tw-workspace-action tw-session-details-close"
           >
             Close details
           </button>

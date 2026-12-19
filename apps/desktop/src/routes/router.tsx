@@ -45,7 +45,18 @@ export function AppRouter() {
     <BrowserRouter>
       <>
         <Routes>
-          <Route path="/" element={<AppShell />}>
+          <Route
+            path="/"
+            element={
+              <AppShell
+                renderSessions={(visible) => (
+                  <LazyRoute>
+                    <SessionsPage visible={visible} />
+                  </LazyRoute>
+                )}
+              />
+            }
+          >
             <Route index element={<Navigate to="/hosts" replace />} />
             <Route
               path="/hosts"
@@ -55,14 +66,7 @@ export function AppRouter() {
                 </LazyRoute>
               }
             />
-            <Route
-              path="/sessions"
-              element={
-                <LazyRoute>
-                  <SessionsPage />
-                </LazyRoute>
-              }
-            />
+            <Route path="/sessions" element={null} />
             <Route
               path="/snippets"
               element={

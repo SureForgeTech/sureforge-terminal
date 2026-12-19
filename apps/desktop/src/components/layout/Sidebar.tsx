@@ -89,6 +89,7 @@ export function Sidebar() {
   const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
   const sidebarSearch = useAppStore((state) => state.sidebarSearch);
   const setSidebarSearch = useAppStore((state) => state.setSidebarSearch);
+  const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
   const workspaceDensity = useAppStore((state) => state.workspaceDensity);
   const sessionTabs = useSessionsStore((state) => state.tabs);
   const sessionPanes = useSessionsStore((state) => state.panes);
@@ -146,6 +147,9 @@ export function Sidebar() {
 
   return (
     <aside
+      id="workspace-navigation"
+      aria-label="Workspace sidebar"
+      hidden={sidebarCollapsed}
       data-density={workspaceDensity}
       className="tw-sidebar flex w-[var(--sidebar-w)] shrink-0 flex-col px-[var(--space-shell)] py-[var(--space-shell)]"
     >

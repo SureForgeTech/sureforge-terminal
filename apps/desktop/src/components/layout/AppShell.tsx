@@ -1,6 +1,6 @@
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
-import { useEffect } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, useEffect, useState } from "react";
+import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAppShellTheme } from "../../hooks/useAppShellTheme";
 import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
@@ -49,8 +49,14 @@ export function formatAppTitle(host: { label: string; protocol: HostProtocol } |
   return host ? `${APP_TITLE} — ${host.label} (${formatHostProtocol(host.protocol)})` : APP_TITLE;
 }
 
-export function AppShell() {
+interface AppShellProps {
+  renderSessions?: (visible: boolean) => ReactNode;
+}
+
+export function AppShell({ renderSessions }: AppShellProps) {
   useAppShellTheme();
+  const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
+  const setSidebarCollapsed = useAppStore((state) => state.setSidebarCollapsed);
   useCommandPalette();
   useKeyboardCheatsheet();
   // T18 + T17 audit fix: wire the previously-dead notification and
@@ -65,6 +71,11 @@ export function AppShell() {
   useAutoUpdateCheck();
 
   const location = useLocation();
+  const sessionsVisible = useMatch("/sessions") !== null;
+  const [sessionsVisited, setSessionsVisited] = useState(false);
+  if (sessionsVisible && !sessionsVisited) {
+    setSessionsVisited(true);
+  }
   const navigate = useNavigate();
   const palette = useCommandPaletteRows();
   const { setPaletteQuery, setPaletteSelectedIndex, inputRef, activeSessionTab } = palette;
@@ -463,7 +474,23 @@ export function AppShell() {
         <main className="min-h-0 flex-1">
           <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
             <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
-              <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Sidebar"
+                  aria-controls="workspace-navigation"
+                  aria-expanded={!sidebarCollapsed}
+                  title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+                  onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                  className="tw-workspace-action shrink-0"
+                >
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                    <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+                    <path d="M6 3v10" />
+                  </svg>
+                </button>
+                <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
+              </div>
               <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
                 <span>Command Palette</span>
                 <kbd>{formatPrimaryShortcut("k")}</kbd>
@@ -476,18 +503,25 @@ export function AppShell() {
                 workspaceDensity === "compact" ? "px-4 py-3" : "px-5 py-4"
               )}
             >
-              {/*
-                #UX-3: a render crash inside any single route view is caught
-                here and recovers in place, so a bad surface never white-screens
-                the whole shell (and never disturbs live terminal sessions in
-                other tabs).
-              */}
-              <ErrorBoundary
-                resetKey={location.pathname}
-                fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
-              >
-                <Outlet />
-              </ErrorBoundary>
+              {/* Keep the session views and their live streams attached while another module is open. */}
+              {renderSessions && (sessionsVisible || sessionsVisited) ? (
+                <div className="h-full min-h-0" hidden={!sessionsVisible}>
+                  <ErrorBoundary
+                    resetKey={sessionsVisible ? "sessions" : "hidden"}
+                    fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                  >
+                    {renderSessions(sessionsVisible)}
+                  </ErrorBoundary>
+                </div>
+              ) : null}
+              {!sessionsVisible || !renderSessions ? (
+                <ErrorBoundary
+                  resetKey={location.pathname}
+                  fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                >
+                  <Outlet />
+                </ErrorBoundary>
+              ) : null}
             </div>
           </div>
         </main>
