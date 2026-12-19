@@ -454,15 +454,6 @@ export function AppShell({ renderSessions }: AppShellProps) {
     setPaletteQuery,
   ]);
 
-  // #112: mark the document for the native shell so macOS-only chrome
-  // (the traffic-light inset and drag region) is applied
-  // via CSS only under Tauri — the browser build stays visually identical.
-  useEffect(() => {
-    if (isTauriRuntime()) {
-      document.documentElement.setAttribute("data-tauri", "");
-    }
-  }, []);
-
   return (
     <div className="tw-shell flex h-screen w-screen overflow-hidden text-slate-100">
       <SessionRestoreManager />
