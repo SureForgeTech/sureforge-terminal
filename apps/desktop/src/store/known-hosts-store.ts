@@ -2,6 +2,7 @@ import { demoKnownHostEntry } from "../lib/demo-backend";
 import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import type { KnownHostScanResult } from "../lib/api";
 import {
@@ -51,6 +52,7 @@ export const useKnownHostsStore = create<KnownHostsState>()(
     }),
     {
       name: "terminal-workspace-known-hosts",
+      skipHydration: isTauriRuntime(),
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-known-hosts", { requireNativeRead: true })),
       merge: (persisted, current) => {
         const saved = persisted as Partial<typeof current> | undefined;

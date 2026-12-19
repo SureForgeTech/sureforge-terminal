@@ -631,6 +631,7 @@ export const useHostsStore = create<HostsState>()(
     }),
     {
       name: "terminal-workspace-hosts",
+      skipHydration: isTauriRuntime(),
       version: 2,
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-hosts", { requireNativeRead: true })),
       migrate: (persistedState) => {

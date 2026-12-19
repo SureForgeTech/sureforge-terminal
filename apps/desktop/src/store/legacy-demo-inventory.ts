@@ -95,6 +95,8 @@ export function reconcileLegacyDemoInventory(
 }
 
 export async function prepareWorkspace() {
+  // Native inventory stores let startup own the initial read so the legacy
+  // browser-to-native copy cannot run twice against the same empty store.
   const stores = [
     useHostsStore, useIdentitiesStore, useSessionsStore, useKeysStore, useKnownHostsStore, useSnippetsStore,
   ];

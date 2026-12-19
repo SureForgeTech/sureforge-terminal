@@ -1,6 +1,7 @@
 import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import {
@@ -184,6 +185,7 @@ export const useSnippetsStore = create<SnippetsState>()(
     }),
     {
       name: "terminal-workspace-snippets",
+      skipHydration: isTauriRuntime(),
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-snippets", { requireNativeRead: true })),
       merge: (persisted, current) => {
         const saved = persisted as Partial<typeof current> | undefined;

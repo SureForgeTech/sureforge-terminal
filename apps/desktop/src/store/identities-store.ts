@@ -11,6 +11,7 @@ import {
   applyIdentityAssignments,
   migrateHostsToIdentities,
 } from "../lib/identity-migration";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import {
@@ -296,6 +297,7 @@ export const useIdentitiesStore = create<IdentitiesState>()(
     }),
     {
       name: "terminal-workspace-identities",
+      skipHydration: isTauriRuntime(),
       version: 1,
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-identities", { requireNativeRead: true })),
       partialize: (state): PersistedIdentitiesState => ({

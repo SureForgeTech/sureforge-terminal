@@ -1,6 +1,7 @@
 import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import { sampleKeys, type KeyMetadata, type KeyRecord, type KeySource } from "../types/key";
@@ -298,6 +299,7 @@ export const useKeysStore = create<KeysState>()(
     }),
     {
       name: "terminal-workspace-keys",
+      skipHydration: isTauriRuntime(),
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-keys", { requireNativeRead: true })),
       merge: (persisted, current) => {
         const saved = persisted as Partial<typeof current> | undefined;
