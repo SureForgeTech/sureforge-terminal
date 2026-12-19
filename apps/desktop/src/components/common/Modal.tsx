@@ -32,7 +32,11 @@ export function Modal({
   // When transitioning closed -> open, record document.activeElement before any child
   // component's autoFocus or mount effect can shift focus (#505).
   const [lastOpen, setLastOpen] = useState(open);
-  const [previouslyFocusedElement, setPreviouslyFocusedElement] = useState<HTMLElement | null>(null);
+  const [previouslyFocusedElement, setPreviouslyFocusedElement] = useState<HTMLElement | null>(() =>
+    open && typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  );
 
   if (open !== lastOpen) {
     setLastOpen(open);
@@ -87,7 +91,7 @@ export function Modal({
       if (!activeEl || !frame.contains(activeEl)) {
         const focusable = frame.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
         if (focusable.length > 0) {
-          focusable[0]?.focus();
+          (frame.querySelector<HTMLElement>("[data-modal-initial-focus]") ?? focusable[0])?.focus();
         } else {
           frame.focus();
         }
