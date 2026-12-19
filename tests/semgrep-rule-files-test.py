@@ -43,6 +43,10 @@ class RuleFiles(TestCase):
                     with self.subTest(path=path), self.assertRaises(ValueError):
                         rules.load_files(commit, Path(tmp) / "invalid", [path])
                 self.assertFalse((Path(tmp) / "invalid").exists())
+                git("config", "uploadpack.allowFilter", "false")
+                with self.assertRaisesRegex(ValueError, "does not advertise filtered"):
+                    rules.load_files(commit, Path(tmp) / "unfiltered", ["check.yaml"])
+                self.assertFalse((Path(tmp) / "unfiltered").exists())
 
 
 if __name__ == "__main__":

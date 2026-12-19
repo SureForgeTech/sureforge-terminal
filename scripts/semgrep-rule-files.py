@@ -19,18 +19,28 @@ def load_files(pin, destination, requested, *, registry=False):
         raise ValueError("an exact 40-character upstream commit is required")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-               GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+               GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     with tempfile.TemporaryDirectory(prefix="semgrep-tree-") as temp:
-        def git(*args, data=None):
-            return subprocess.run(
+        def git(*args, data=None, trace=False):
+            result = subprocess.run(
                 ["git", "-C", temp, "-c", "protocol.version=2", *args],
-                input=data, stdout=subprocess.PIPE, env=env, timeout=120, check=True,
-            ).stdout
+                input=data, capture_output=True,
+                env={**env, "GIT_TRACE_PACKET": "1"} if trace else env, timeout=120,
+            )
+            if b"filtering not recognized by server" in result.stderr:
+                raise ValueError("upstream did not honor the blob filter")
+            if result.returncode:
+                raise ValueError(f"Git {args[0]} failed (exit {result.returncode})")
+            return result.stderr if trace else result.stdout
 
         git("init", "-q", "--bare")
         git("remote", "add", "origin", UPSTREAM)
         git("config", "remote.origin.promisor", "true")
         git("config", "remote.origin.partialclonefilter", "blob:none")
+        advertised = git("ls-remote", "origin", "HEAD", trace=True)
+        if not any(b"filter" in capabilities.split() for capabilities in
+                   re.findall(rb"ls-remote< fetch=([^\r\n]*)", advertised)):
+            raise ValueError("upstream does not advertise filtered Git fetches")
         git("fetch", "-q", "--no-tags", "--depth=1", "--filter=blob:none", "origin", pin)
         if git("rev-parse", "FETCH_HEAD").decode().strip() != pin:
             raise ValueError("upstream fetch did not resolve the requested commit")

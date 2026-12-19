@@ -120,7 +120,7 @@ describe("the pinned Semgrep manifest", () => {
   });
 
   it("clears the floors that keep the gate from being hollowed out", () => {
-    // 
+    //
     // Only well-formed file columns count, as in the gate, which adds a file to
     // its config list only after the row's shape and resolution checks pass.
     const distinctFiles = new Set(
