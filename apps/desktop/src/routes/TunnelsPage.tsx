@@ -41,7 +41,7 @@ export function TunnelsPage() {
     () => collectForwardSessions(sessionTabs, sessionPanes),
     [sessionPanes, sessionTabs]
   );
-  const tunnelTargets = sessionTabs.flatMap((tab) =>
+  const tunnelTargets = sessionTabs.flatMap((tab, tabIndex) =>
     tab.paneIds.flatMap((paneId, index) => {
       const pane = sessionPanes[paneId];
       const host = hosts.find((entry) => entry.id === pane?.hostId);
@@ -50,7 +50,7 @@ export function TunnelsPage() {
         return [];
       }
       const paneLabel = tab.paneIds.length > 1 ? ` · Pane ${index + 1}` : "";
-      return [{ id: pane.backendSessionId, label: `${tab.title}${paneLabel} · ${host.hostname}` }];
+      return [{ id: pane.backendSessionId, label: `${tab.title} · Tab ${tabIndex + 1}${paneLabel}` }];
     })
   );
   const selectedTarget = tunnelTargets.find((target) => target.id === selectedSessionId);
