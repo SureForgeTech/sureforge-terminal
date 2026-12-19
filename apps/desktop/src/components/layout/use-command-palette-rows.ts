@@ -27,6 +27,7 @@ export function useCommandPaletteRows() {
   const [paletteSelectedIndex, setPaletteSelectedIndex] = useState(0);
   const hosts = useHostsStore((state) => state.hosts);
   const tabs = useSessionsStore((state) => state.tabs);
+  const selectTab = useSessionsStore((state) => state.selectTab);
   const activeSessionTab = useSessionsStore((state) =>
     state.tabs.find((tab) => tab.id === state.activeTabId) ?? state.tabs[0],
   );
@@ -57,7 +58,10 @@ export function useCommandPaletteRows() {
       label: tab.title,
       detail: hosts.find((host) => host.id === tab.hostId)?.hostname ?? "",
       kind: "Tab",
-      go: () => go(`/sessions?tabId=${tab.id}`),
+      go: () => {
+        selectTab(tab.id);
+        go(`/sessions?tabId=${tab.id}`);
+      },
     })),
     ...hosts.map((host): Destination => ({
       key: `host:${host.id}`,

@@ -41,6 +41,22 @@ test.describe("Find or go to", () => {
     await expect(page).toHaveURL(/\/sessions\?tabId=/);
     await expect(page.getByRole("tab", { name: /Billing API/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tablist").getByRole("tab")).toHaveCount(1);
+
+    await openSearch.click();
+    await search.fill("production gateway");
+    await page.getByRole("button", { name: "Connect Production Gateway" }).click();
+    const billing = page.getByRole("tab", { name: /Billing API/ });
+    const production = page.getByRole("tab", { name: /Production Gateway/ });
+    await expect(production).toHaveAttribute("aria-selected", "true");
+    await openSearch.click();
+    await search.fill("billing api");
+    await search.press("Enter");
+    await expect(billing).toHaveAttribute("aria-selected", "true");
+    await production.click();
+    await openSearch.click();
+    await search.fill("billing api");
+    await search.press("Enter");
+    await expect(billing).toHaveAttribute("aria-selected", "true");
   });
 
   test("arrow keys move between results and Enter only opens a destination", async ({ page }) => {
