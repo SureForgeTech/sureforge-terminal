@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { SearchInput } from "../components/common/SearchInput";
 import { SnippetEditor } from "../components/snippets/SnippetEditor";
 import { SnippetList } from "../components/snippets/SnippetList";
@@ -20,6 +20,9 @@ import { errorMessageFromUnknown } from "../lib/error-message";
 
 export function SnippetsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const requestedSnippetId = searchParams.get("id") ?? undefined;
   const hosts = useHostsStore((state) => state.hosts);
   const markConnected = useHostsStore((state) => state.markConnected);
   const setSnippetCounts = useHostsStore((state) => state.setSnippetCounts);
@@ -35,13 +38,23 @@ export function SnippetsPage() {
   const markSnippetRun = useSnippetsStore((state) => state.markSnippetRun);
   const createRunbookFromCommand = useRunbooksStore((state) => state.createRunbookFromCommand);
   const [query, setQuery] = useState("");
-  const [selectedSnippetId, setSelectedSnippetId] = useState<string>();
+  const [selectedSnippetId, setSelectedSnippetId] = useState(requestedSnippetId);
+  const [selectionLocation, setSelectionLocation] = useState(location.key);
   const [editorTarget, setEditorTarget] = useState<SnippetRecord | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedHostIdsOverride, setSelectedHostIdsOverride] = useState<string[] | null>(null);
   const [broadcastBusy, setBroadcastBusy] = useState(false);
   const [broadcastResults, setBroadcastResults] = useState<SnippetExecutionResult[]>([]);
   const [broadcastError, setBroadcastError] = useState<string>();
+
+  if (selectionLocation !== location.key) {
+    setSelectionLocation(location.key);
+    if (requestedSnippetId) {
+      setSelectedSnippetId(requestedSnippetId);
+      setSelectedHostIdsOverride(null);
+      setQuery("");
+    }
+  }
 
   const hostsById = useMemo(
     () => Object.fromEntries(hosts.map((host) => [host.id, host])),

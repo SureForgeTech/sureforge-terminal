@@ -65,7 +65,7 @@ test.describe("T09: fuzzy + acronym match in the command palette", () => {
     // verified Cmd+K elsewhere and clicking the toolbar button is the
     // documented alternative path.
     await page
-      .getByRole("button", { name: /Open command palette|command palette/i })
+      .getByRole("button", { name: /Find or go to/i })
       .first()
       .click()
       .catch(() => {
@@ -75,7 +75,7 @@ test.describe("T09: fuzzy + acronym match in the command palette", () => {
     await page.locator("body").click({ force: true });
     await page.keyboard.press("Meta+K");
     const palette = page.getByPlaceholder(
-      "Search hosts, sessions, snippets, or jump to a section"
+      "Search hosts, tabs, pages, or snippets"
     );
     await expect(palette).toBeVisible();
     await palette.fill("pg");

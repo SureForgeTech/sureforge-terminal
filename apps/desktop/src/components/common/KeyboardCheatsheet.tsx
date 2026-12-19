@@ -30,7 +30,7 @@ function buildSections(): ShortcutSection[] {
     {
       title: "Global",
       entries: [
-        { keys: [formatPrimaryShortcut("k")], description: "Open the command palette" },
+        { keys: [formatPrimaryShortcut("k")], description: "Find or go to a host, tab, or page" },
         { keys: ["?"], description: "Show this cheatsheet" },
         { keys: ["Esc"], description: "Close any open dialog or palette" },
       ],

@@ -107,17 +107,11 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const sectionShortcutsEnabled = useAppStore((state) => state.sectionShortcutsEnabled);
   useEffect(() => {
     if (commandPaletteOpen) {
-      // #257: this effect's primary job is the DOM focus — synchronising with an
-      // external system, exactly what effects are for. The index reset rides
-      // along because it must happen on open, and it is not redundant with the
-      // query-change reset in useCommandPaletteRows: openCommandPalette only flips the open flag
-      // (store/app-store.ts), so a palette closed with a query still in it
-      // reopens with that query unchanged and no query-change to react to.
-      // Runs once per open, not per keystroke.
+      setPaletteQuery("");
       setPaletteSelectedIndex(0);
       inputRef.current?.focus();
     }
-  }, [commandPaletteOpen, inputRef, setPaletteSelectedIndex]);
+  }, [commandPaletteOpen, inputRef, setPaletteQuery, setPaletteSelectedIndex]);
 
   const setWorkspaceDensity = useAppStore((state) => state.setWorkspaceDensity);
   // ---- Native menu wiring -------------------------------------------------
@@ -519,7 +513,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
                   </button>
                 ) : null}
                 <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
-                  <span>Command Palette</span>
+                  <span>Find or go to…</span>
                   <kbd>{formatPrimaryShortcut("k")}</kbd>
                 </button>
               </div>

@@ -18,7 +18,7 @@ test.describe("keyboard cheatsheet (`?`)", () => {
     await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
 
     // Spot-check that the documented bindings are present.
-    await expect(page.getByText("Open the command palette")).toBeVisible();
+    await expect(page.getByText("Find or go to a host, tab, or page")).toBeVisible();
     await expect(page.getByText("Move selection down")).toBeVisible();
     await expect(page.getByText("Confirm the primary action").first()).toBeVisible();
   });
