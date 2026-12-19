@@ -61,8 +61,10 @@ export function SnippetsPage() {
   // command really can be queued into that pane.
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const activePane = activeTab ? panes[activeTab.activePaneId] : undefined;
-  const activeHost = activePane ? hostsById[activePane.hostId] : undefined;
-  const activeAddress = activeHost ? formatHostAddress({ ...activeHost, username: "" }) : undefined;
+  const sameTitleTabs = activeTab ? tabs.filter((tab) => tab.title === activeTab.title) : [];
+  const activeTabLabel = activeTab && sameTitleTabs.length > 1
+    ? `${activeTab.title} · tab ${tabs.indexOf(activeTab) + 1}`
+    : activeTab?.title;
 
   const filteredSnippets = useMemo(() => {
     const trimmedQuery = query.trim().toLowerCase();
@@ -87,8 +89,8 @@ export function SnippetsPage() {
   const targetHosts = snippetHosts.filter((host) => selectedHostIds.includes(host.id));
   const activeDestination = activeTab && activePane
     ? activeTab.paneIds.length > 1
-      ? `${activeTab.title} · pane ${activeTab.paneIds.indexOf(activePane.id) + 1}`
-      : activeTab.title
+      ? `${activeTabLabel} · pane ${activeTab.paneIds.indexOf(activePane.id) + 1}`
+      : activeTabLabel
     : undefined;
 
   // UX-13: undoable delete. Deleting is immediate; an Undo toast offers a
@@ -415,7 +417,6 @@ export function SnippetsPage() {
                     >
                       {activeDestination ? `Run in ${activeDestination}` : "Run in a terminal session"}
                     </button>
-                    {activeAddress ? <span className="text-xs text-slate-400">{activeAddress}</span> : null}
                     <button
                       type="button"
                       disabled={broadcastBusy || targetHosts.length === 0}
