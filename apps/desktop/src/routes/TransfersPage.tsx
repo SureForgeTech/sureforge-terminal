@@ -39,7 +39,7 @@ export function TransfersPage() {
         <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_auto]">
           <label className="block">
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-              Active host
+              Remote host
             </span>
             <select
               value={activeHost.id}

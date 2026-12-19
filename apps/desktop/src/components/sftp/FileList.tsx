@@ -49,6 +49,7 @@ export function FileList({
               <button
                 key={entry.path}
                 type="button"
+                aria-pressed={selected}
                 onClick={() => onSelect(entry)}
                 onDoubleClick={() => onOpen(entry)}
                 className={`grid w-full grid-cols-[minmax(0,1.8fr)_92px_132px_72px] gap-3 border-b border-slate-900/80 px-3 py-2 text-left text-sm transition ${
@@ -61,7 +62,6 @@ export function FileList({
                   <span className="block truncate font-medium text-slate-100">
                     {entry.kind === "directory" ? "▸" : "·"} {entry.name}
                   </span>
-                  <span className="mt-0.5 block text-xs text-slate-500">{entry.path}</span>
                 </span>
                 <span className="text-xs text-slate-400">
                   {entry.kind === "directory" ? "Folder" : formatBytes(entry.size)}

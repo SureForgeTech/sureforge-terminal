@@ -38,7 +38,7 @@ it.each(["upload", "mkdir", "rename", "delete"])("%s reloads only the folder whe
       : action === "rename" ? api.renameRemoteEntry : api.deleteRemoteEntry;
     vi.mocked(operation).mockReturnValue(pending);
     const view = render(<FileBrowser host={host} />);
-    await screen.findByText("/a/file.txt");
+    await screen.findByRole("button", { name: /file\.txt/ });
     if (action === "upload") {
       fireEvent.change(view.container.querySelector('input[type="file"]')!, {
         target: { files: [new File(["test"], "upload.txt")] },
@@ -48,8 +48,9 @@ it.each(["upload", "mkdir", "rename", "delete"])("%s reloads only the folder whe
       fireEvent.change(screen.getByPlaceholderText("Folder name"), { target: { value: "new" } });
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create folder" }));
     } else {
-      fireEvent.click(screen.getByText("/a/file.txt"));
-      fireEvent.click(screen.getByRole("button", { name: action === "rename" ? "Rename" : "Delete" }));
+      fireEvent.click(screen.getByRole("button", { name: /file\.txt/ }));
+      const actions = within(screen.getByRole("group", { name: "Selected entry actions" }));
+      fireEvent.click(actions.getByRole("button", { name: action === "rename" ? "Rename" : "Delete from host…" }));
       if (action === "rename") {
         fireEvent.change(screen.getByPlaceholderText("New name"), { target: { value: "renamed.txt" } });
       }
@@ -58,7 +59,8 @@ it.each(["upload", "mkdir", "rename", "delete"])("%s reloads only the folder whe
     await vi.waitFor(() => expect(operation).toHaveBeenCalled());
     if (navigate) {
       act(() => useTransfersStore.getState().rememberRemotePath(host.id, "/b"));
-      await screen.findByText("/b/file.txt");
+      await vi.waitFor(() => expect(api.listRemoteDirectory).toHaveBeenLastCalledWith({}, "/b"));
+      await screen.findByRole("button", { name: /file\.txt/ });
     }
     vi.mocked(api.listRemoteDirectory).mockClear();
     await act(async () => { finish(); await pending; });
