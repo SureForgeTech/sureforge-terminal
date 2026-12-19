@@ -1,0 +1,1 @@
+- [FIX] Show only eligible hosts for SSH key actions and explain what each key action changes. (#720)

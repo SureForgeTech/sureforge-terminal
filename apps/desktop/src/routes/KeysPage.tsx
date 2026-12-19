@@ -16,6 +16,7 @@ import {
 } from "../lib/backend-failure-messages";
 import { pushUndoToast } from "../lib/undo-toast";
 import { validatePastedPrivateKey } from "../lib/private-key-validation";
+import { hostSupportsTrustedKeys } from "../types/host";
 import { useHostsStore } from "../store/hosts-store";
 import { useKnownHostsStore } from "../store/known-hosts-store";
 import { useKeysStore } from "../store/keys-store";
@@ -32,6 +33,10 @@ function deriveLabel(path: string) {
 export function KeysPage() {
   const [searchParams] = useSearchParams();
   const hosts = useHostsStore((state) => state.hosts);
+  const keyHosts = useMemo(
+    () => hosts.filter((host) => hostSupportsTrustedKeys(host.protocol)),
+    [hosts],
+  );
   const assignKey = useHostsStore((state) => state.assignKey);
   const clearKeyByPath = useHostsStore((state) => state.clearKeyByPath);
   const keys = useKeysStore((state) => state.keys);
@@ -66,8 +71,10 @@ export function KeysPage() {
   const [copySuccess, setCopySuccess] = useState<string | undefined>(undefined);
 
   const selectedKey = keys.find((key) => key.id === selectedKeyId) ?? keys[0];
-  const resolvedAssignHostId = assignHostId || hosts[0]?.id || "";
-  const resolvedScanHostId = scanHostId || hosts[0]?.id || "";
+  const resolvedAssignHostId =
+    (assignHostId ? keyHosts.find((host) => host.id === assignHostId) : keyHosts[0])?.id ?? "";
+  const resolvedScanHostId =
+    (scanHostId ? keyHosts.find((host) => host.id === scanHostId) : keyHosts[0])?.id ?? "";
   const requestedScanHostId = searchParams.get("scanHost") ?? "";
   const autoScanRequested = searchParams.get("autoScan") === "1";
   const autoScanKeyRef = useRef<string | undefined>(undefined);
@@ -153,7 +160,7 @@ export function KeysPage() {
       setSelectedKeyId(undefined);
     }
 
-    pushUndoToast("keys", `Deleted key "${deletedKey.label}"`, () => {
+    pushUndoToast("keys", `Removed "${deletedKey.label}" from Keys. Files on disk are unchanged.`, () => {
       // Bound to this key's id: a no-op if a newer delete replaced this one.
       const restored = useKeysStore.getState().restoreDeletedKey(deletedKey.id);
       if (restored) {
@@ -163,7 +170,7 @@ export function KeysPage() {
   };
 
   const runKnownHostScan = useCallback(async (hostId = resolvedScanHostId) => {
-    const targetHost = hosts.find((host) => host.id === hostId);
+    const targetHost = keyHosts.find((host) => host.id === hostId);
     if (!targetHost) {
       return;
     }
@@ -180,7 +187,7 @@ export function KeysPage() {
     } finally {
       setScanBusy(false);
     }
-  }, [hosts, resolvedScanHostId]);
+  }, [keyHosts, resolvedScanHostId]);
 
   // #257: was a useEffect on [requestedScanHostId] that mirrored the requested
   // host (from the ?scanHost= query param) into local state. Derived state, not
@@ -207,7 +214,7 @@ export function KeysPage() {
       return;
     }
 
-    if (!hosts.some((host) => host.id === requestedScanHostId)) {
+    if (!keyHosts.some((host) => host.id === requestedScanHostId)) {
       return;
     }
 
@@ -218,7 +225,7 @@ export function KeysPage() {
 
     autoScanKeyRef.current = autoScanKey;
     void runKnownHostScan(requestedScanHostId);
-  }, [autoScanRequested, hosts, requestedScanHostId, runKnownHostScan]);
+  }, [autoScanRequested, keyHosts, requestedScanHostId, runKnownHostScan]);
 
   return (
     <>
@@ -297,14 +304,19 @@ export function KeysPage() {
 
                   <div className="rounded-[18px] border border-slate-800 bg-slate-900/60 p-3">
                     <p className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
-                      Assign to host
+                      Default key for a host
                     </p>
                     <select
+                      aria-label="Host to use this key"
                       value={resolvedAssignHostId}
+                      disabled={!keyHosts.length}
                       onChange={(event) => setAssignHostId(event.target.value)}
                       className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20"
                     >
-                      {hosts.map((host) => (
+                      {!resolvedAssignHostId && (
+                        <option value="" disabled>{keyHosts.length ? "Choose a host" : "No eligible hosts"}</option>
+                      )}
+                      {keyHosts.map((host) => (
                         <option key={host.id} value={host.id}>
                           {host.label}
                         </option>
@@ -312,6 +324,7 @@ export function KeysPage() {
                     </select>
                     <button
                       type="button"
+                      disabled={!resolvedAssignHostId}
                       onClick={() => {
                         if (!resolvedAssignHostId) {
                           return;
@@ -323,9 +336,9 @@ export function KeysPage() {
                           privateKeyPath: key.privateKeyPath,
                         });
                       }}
-                      className="mt-3 w-full rounded-xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                      className="mt-3 w-full rounded-xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Assign key
+                      Use as default key
                     </button>
                   </div>
                 </div>
@@ -349,11 +362,20 @@ export function KeysPage() {
               </div>
 
               <select
+                aria-label="Host to scan for a server key"
                 value={resolvedScanHostId}
-                onChange={(event) => setScanHostId(event.target.value)}
+                disabled={!keyHosts.length || scanBusy}
+                onChange={(event) => {
+                  setScanHostId(event.target.value);
+                  setScanResults([]);
+                  setScanError(undefined);
+                }}
                 className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20"
               >
-                {hosts.map((host) => (
+                {!resolvedScanHostId && (
+                  <option value="" disabled>{keyHosts.length ? "Choose a host" : "No eligible hosts"}</option>
+                )}
+                {keyHosts.map((host) => (
                   <option key={host.id} value={host.id}>
                     {host.label}
                   </option>
@@ -451,7 +473,7 @@ export function KeysPage() {
         }}
         onConfirm={async (hostId) => {
           const keyRecord = keys.find((k) => k.id === copyKeyId);
-          const host = hosts.find((h) => h.id === hostId);
+          const host = hosts.find((h) => h.id === hostId && h.protocol === "ssh");
           if (!keyRecord || !host) {
             return;
           }

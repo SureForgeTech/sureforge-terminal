@@ -56,7 +56,7 @@ export function CopyKeyToHostDialog({
   return (
     <Modal
       open={open}
-      title={`Copy "${keyRecord.label}" to a host`}
+      title={`Install the public key for "${keyRecord.label}"`}
       description="Installs the public key into ~/.ssh/authorized_keys on the target. Only SSH hosts are eligible."
       onClose={onCancel}
       className="max-w-xl"
@@ -76,7 +76,7 @@ export function CopyKeyToHostDialog({
             disabled={busy || !selectedHostId}
             className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy ? "Copying…" : "Copy key"}
+            {busy ? "Installing…" : "Install public key"}
           </button>
         </div>
       }
