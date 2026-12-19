@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useSessions } from "../../hooks/useSessions";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
@@ -52,6 +52,7 @@ interface TerminalWorkspaceProps {
 export function TerminalWorkspace({ launchHost, requestedTabId, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
   const navigate = useNavigate();
+  const focusNewTerminal = useLocation().state?.focusNewTerminal === true;
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
   const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
   const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
@@ -467,6 +468,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
                           active={paneVisible && tab.activePaneId === pane.id}
                           visible={paneVisible}
                           workspaceVisible={visible}
+                          focusNewTerminal={focusNewTerminal && tab.id === requestedTabId}
                           restoreFocusOnReturn={tab.id === returnFocusTab.id && pane.id === returnFocusTab.activePaneId}
                           onActivate={() => selectPane(tab.id, pane.id)}
                           onSplit={() => splitTab(tab.id, host)}

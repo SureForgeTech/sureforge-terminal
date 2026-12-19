@@ -185,7 +185,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
         }
         case "menu:new-tab":
           closeCommandPalette();
-          navigate(`/sessions?tabId=${openNewLocalTab()}`);
+          navigate(`/sessions?tabId=${openNewLocalTab()}`, { state: { focusNewTerminal: true } });
           break;
         case "menu:open-host":
           closeCommandPalette();

@@ -99,6 +99,13 @@ test.describe("sessions page", () => {
     await expect(tabs.nth(1)).toHaveText(/Local Shell \(2\)/);
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+    await expect(page.locator(".xterm-helper-textarea:visible")).toBeFocused();
+
+    await tabs.nth(1).focus();
+    await page.evaluate(() => Reflect.get(window, "emitMenuItem")("menu:new-tab"));
+    await expect(tabs).toHaveCount(3);
+    await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".xterm-helper-textarea:visible")).toBeFocused();
   });
 
   test("opens a mock session from the hosts inventory", async ({ page }) => {

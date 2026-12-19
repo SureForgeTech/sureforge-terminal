@@ -22,12 +22,13 @@ interface TerminalPaneProps {
   visible?: boolean;
   workspaceVisible?: boolean;
   restoreFocusOnReturn?: boolean;
+  focusNewTerminal?: boolean;
   onActivate: () => void;
   onSplit: () => void;
   onClose: () => void;
 }
 
-export function TerminalPane({ host, pane, active, visible = true, workspaceVisible = true, restoreFocusOnReturn = false, onActivate, onSplit, onClose }: TerminalPaneProps) {
+export function TerminalPane({ host, pane, active, visible = true, workspaceVisible = true, restoreFocusOnReturn = false, focusNewTerminal = false, onActivate, onSplit, onClose }: TerminalPaneProps) {
   const terminalThemeName = useAppStore((state) => state.terminalTheme);
   // The font picker: the terminal's family and size are a preference, not a
   // constant, so a person whose font is not on this machine — or whose
@@ -88,6 +89,12 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     focus.pending = null;
     if (canFocus) terminalRef.current?.focus();
   }, [active, keyboardDialogOpen, restoreFocusOnReturn, terminalRef, workspaceVisible]);
+
+  useEffect(() => {
+    if (active && focusNewTerminal && !document.querySelector('[aria-modal="true"]')) {
+      terminalRef.current?.focus();
+    }
+  }, [active, focusNewTerminal, terminalRef]);
 
   // #510: screen reader support. The setting reaches open terminals, and
   // connection changes in the active pane are announced once each.
