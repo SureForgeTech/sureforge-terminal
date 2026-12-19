@@ -18,6 +18,7 @@
         "dragDropEnabled": false,
         "transparent": true,
         "titleBarStyle": "Transparent",
+        "backgroundColor": "#212328",
         "hiddenTitle": true,
         "windowEffects": {
           "effects": ["sidebar"],
