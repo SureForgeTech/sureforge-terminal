@@ -267,7 +267,8 @@ test.describe("sessions page", () => {
     await save.click();
     const editor = page.getByRole("dialog", { name: "Create snippet" });
     await expect(editor.getByRole("textbox", { name: "Command" })).not.toHaveValue("");
-    await editor.getByRole("textbox", { name: "Title" }).fill("Saved from history");
+    await expect(editor.getByRole("textbox", { name: "Title" })).toBeFocused();
+    await page.keyboard.type("Saved from history");
     await editor.getByRole("button", { name: "Create snippet" }).click();
     await expect(editor).toBeHidden();
     await expect(page.getByText("Snippet saved", { exact: true })).toBeVisible();
@@ -282,6 +283,8 @@ test.describe("sessions page", () => {
     await page.getByRole("link", { name: /^Runbooks —/ }).click();
     await history.click();
     await expect(dialog.getByRole("button", { name: "Save as snippet" })).toHaveCount(2);
+    await dialog.getByRole("button", { name: "Clear automation history" }).click();
+    await expect(dialog.getByText("No commands have been recorded yet.")).toBeFocused();
   });
 
   test("at the minimum desktop size Sessions leaves room for the terminal", async ({ page }) => {
