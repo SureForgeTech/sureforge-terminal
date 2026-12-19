@@ -264,7 +264,7 @@ test.describe("sessions page", () => {
     await page.getByRole("button", { name: "Open", exact: true }).first().click();
     await expect(page.getByText("mock · connected")).toBeVisible();
     await page.getByRole("link", { name: /^Snippets —/ }).click();
-    await page.getByRole("button", { name: "Run in active pane" }).click();
+    await page.getByRole("button", { name: /^Run in / }).click();
     await expect(page).toHaveURL(/\/sessions/);
     await page.getByRole("link", { name: /^Runbooks —/ }).click();
     const history = page.getByRole("button", { name: "Automation history" });

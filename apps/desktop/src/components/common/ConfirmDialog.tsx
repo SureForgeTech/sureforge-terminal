@@ -99,7 +99,7 @@ export function ConfirmDialog({
             autoFocus={defaultFocus === "confirm"}
             className={
               tone === "destructive"
-                ? "rounded-2xl bg-[color:var(--shell-danger-strong)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[color:var(--shell-danger)]"
+                ? "rounded-2xl bg-[color:var(--shell-danger-strong)] px-4 py-2 text-sm font-medium text-[#fff] transition hover:bg-[color:var(--shell-danger)]"
                 : "rounded-2xl bg-[color:var(--shell-accent)] px-4 py-2 text-sm font-medium text-[color:var(--shell-accent-ink)] transition hover:opacity-90"
             }
           >
