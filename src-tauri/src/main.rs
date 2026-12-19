@@ -4719,15 +4719,11 @@ fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let file_submenu = SubmenuBuilder::new(app, "File")
         .item(
-            &MenuItemBuilder::with_id("menu:new-tab", "New Tab")
+            &MenuItemBuilder::with_id("menu:new-tab", "New Terminal")
                 .accelerator("CmdOrCtrl+T")
                 .build(app)?,
         )
-        .item(
-            &MenuItemBuilder::with_id("menu:duplicate-tab", "Duplicate Tab")
-                .accelerator("CmdOrCtrl+Shift+T")
-                .build(app)?,
-        )
+        .item(&MenuItemBuilder::with_id("menu:open-host", "Open Host…").build(app)?)
         .item(
             &MenuItemBuilder::with_id("menu:close-tab", "Close Tab")
                 .accelerator("CmdOrCtrl+W")

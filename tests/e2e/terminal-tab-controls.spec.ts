@@ -31,3 +31,48 @@ test("the plus opens another local shell and an inactive tab can be renamed", as
   await expect(tabs.getByRole("tab", { name: /Build notes/ })).toBeVisible();
   await expect(tabs.getByRole("tab", { name: /Working shell/ })).toHaveAttribute("aria-selected", "true");
 });
+
+test("20 tabs stay in one row with keyboard access and a searchable list", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.goto("/sessions");
+  await page.getByRole("button", { name: "Open local terminal", exact: true }).click();
+  const tabList = page.getByRole("tablist", { name: "Terminal sessions" });
+  const tabs = tabList.getByRole("tab");
+  const plus = page.getByRole("button", { name: "New local tab" });
+  const list = page.getByRole("button", { name: "All tabs" });
+  const firstRow = await tabList.boundingBox();
+  for (let index = 2; index <= 20; index += 1) {
+    await plus.press("Enter");
+    await expect(tabs).toHaveCount(index);
+  }
+  await expect(plus).toBeInViewport();
+  await expect(list).toBeInViewport();
+  expect((await tabList.boundingBox())!.height).toBeLessThanOrEqual(firstRow!.height + 20);
+  await expect(tabs.last()).toBeInViewport();
+
+  await list.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "All tabs" });
+  const search = dialog.getByRole("searchbox", { name: "Search tabs" });
+  await expect(search).toBeFocused();
+  await search.fill("(17)");
+  const tabChoice = dialog.getByRole("button", { name: /Local Shell \(17\)/ });
+  await expect(dialog.getByRole("status")).toHaveText("1 of 20 tabs");
+  await tabChoice.press("Enter");
+  const selected = tabs.nth(16);
+  await expect(selected).toHaveAttribute("aria-selected", "true");
+  await expect(selected).toBeInViewport();
+  await expect(list).toBeFocused();
+
+  await selected.press("Shift+F10");
+  const menu = page.getByRole("menu", { name: "Tab actions" });
+  await expect(menu.getByRole("menuitem", { name: "Rename tab" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Close tab", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(selected).toBeFocused();
+
+  await selected.press("Home");
+  await expect(tabs.first()).toBeFocused();
+  await page.reload();
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+});

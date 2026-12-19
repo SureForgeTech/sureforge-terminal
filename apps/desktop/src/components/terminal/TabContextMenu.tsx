@@ -1,22 +1,10 @@
-// Floating right-click menu for terminal tabs. T08.
-//
-// Positioned at the cursor on right-click. Available actions:
-//   - Close              — close the clicked tab
-//   - Close others       — close every other tab, keep the clicked one
-//   - Close to the right — close tabs after the clicked one in display
-//                          order
-//   - Duplicate          — open a new session for the same host
-//   - Rename tab         — change the clicked tab label
-//
-// Closes on Esc and on outside-click. The parent owns the open state
-// + the {tabId, x, y} payload; this component is just the menu UI.
-
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface TabContextMenuPayload {
   tabId: string;
   x: number;
   y: number;
+  trigger: HTMLButtonElement;
 }
 
 interface TabContextMenuProps {
@@ -25,7 +13,6 @@ interface TabContextMenuProps {
   onCloseTab: (tabId: string) => void;
   onCloseOthers: (tabId: string) => void;
   onCloseToRight: (tabId: string) => void;
-  onDuplicate: (tabId: string) => void;
   onRename: (tabId: string) => void;
 }
 
@@ -35,108 +22,80 @@ export function TabContextMenu({
   onCloseTab,
   onCloseOthers,
   onCloseToRight,
-  onDuplicate,
   onRename,
 }: TabContextMenuProps) {
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close on Esc.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!payload || !menu) return;
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(0, Math.min(payload.x, window.innerWidth - width))}px`;
+    menu.style.top = `${Math.max(0, Math.min(payload.y, window.innerHeight - height))}px`;
+    menu.querySelector("button")?.focus();
+  }, [payload]);
+
   useEffect(() => {
-    if (!payload) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
+    if (!payload) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) onClose();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    window.addEventListener("pointerdown", dismissOutside);
+    return () => window.removeEventListener("pointerdown", dismissOutside);
   }, [onClose, payload]);
 
-  // Close on outside-click. We hook on mousedown rather than click so
-  // the dismissal happens before a button beneath registers its own
-  // click (avoids accidentally opening another menu in the same press).
-  useEffect(() => {
-    if (!payload) {
-      return;
-    }
-    const onMouseDown = (event: MouseEvent) => {
-      if (!menuRef.current) {
-        return;
-      }
-      if (!menuRef.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    window.addEventListener("mousedown", onMouseDown);
-    return () => {
-      window.removeEventListener("mousedown", onMouseDown);
-    };
-  }, [onClose, payload]);
+  if (!payload) return null;
 
-  if (!payload) {
-    return null;
-  }
-
-  const items: Array<{ label: string; onClick: () => void }> = [
-    {
-      label: "Rename tab",
-      onClick: () => {
-        onRename(payload.tabId);
-        onClose();
-      },
-    },
-    {
-      label: "Close",
-      onClick: () => {
-        onCloseTab(payload.tabId);
-        onClose();
-      },
-    },
-    {
-      label: "Close others",
-      onClick: () => {
-        onCloseOthers(payload.tabId);
-        onClose();
-      },
-    },
-    {
-      label: "Close to the right",
-      onClick: () => {
-        onCloseToRight(payload.tabId);
-        onClose();
-      },
-    },
-    {
-      label: "Duplicate",
-      onClick: () => {
-        onDuplicate(payload.tabId);
-        onClose();
-      },
-    },
+  const items = [
+    { label: "Rename tab", action: onRename },
+    { label: "Close tab", action: onCloseTab },
+    { label: "Close others", action: onCloseOthers },
+    { label: "Close to the right", action: onCloseToRight },
   ];
+  const restoreFocus = () => {
+    payload.trigger.focus({ preventScroll: true });
+    onClose();
+  };
 
   return (
     <div
       ref={menuRef}
       role="menu"
       aria-label="Tab actions"
-      style={{ left: payload.x, top: payload.y }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" || event.key === "Tab") {
+          if (event.key === "Escape") event.preventDefault();
+          event.stopPropagation();
+          restoreFocus();
+          return;
+        }
+        const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const next = {
+          ArrowDown: (index + 1) % buttons.length,
+          ArrowUp: (index + buttons.length - 1) % buttons.length,
+          Home: 0,
+          End: buttons.length - 1,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        buttons[next]?.focus();
+      }}
       className="fixed z-50 min-w-[180px] rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl shadow-slate-950/70"
     >
-      {items.map((item) => (
+      {items.map(({ label, action }) => (
         <button
-          key={item.label}
+          key={label}
           type="button"
           role="menuitem"
-          onClick={item.onClick}
-          className="block w-full px-3 py-1.5 text-left text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white"
+          tabIndex={-1}
+          onClick={() => {
+            restoreFocus();
+            action(payload.tabId);
+          }}
+          className="block w-full px-3 py-1.5 text-left text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:bg-slate-800"
         >
-          {item.label}
+          {label}
         </button>
       ))}
     </div>

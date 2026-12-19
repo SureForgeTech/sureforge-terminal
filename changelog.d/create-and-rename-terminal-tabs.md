@@ -1,1 +1,1 @@
-- [FEATURE] Open a local shell from the tab strip and rename session tabs without changing their shells. (#710)
+- [FEATURE] Open, find, and rename terminal tabs, and choose a saved or new host from the File menu. (#710)

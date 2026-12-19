@@ -1,19 +1,20 @@
 import { expect, primaryShortcut, test } from "./helpers";
-import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
+import { MENU_EVENT_NAME, SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 // Coverage for /sessions: mock session lifecycle, command-history toolbar,
 // and the workspace tab strip. Avoids unnecessary terminal interaction
 // (the headless xterm in CI is slow + brittle for keystroke-level tests).
 
 test.describe("sessions page", () => {
-  test("on Mac shell input and scrollback search work after returning to Sessions", async ({ page }) => {
+  test("Mac menu opens hosts and local shells, and shell input survives navigation", async ({ page }) => {
     // Keep the real xterm and session adapter connected to a disposable IPC stub.
     const inputBytes: string[] = [];
     await page.exposeFunction("recordTerminalInput", (data: string) => inputBytes.push(data));
-    await page.addInitScript((streamEventName) => {
+    await page.addInitScript(({ streamEventName, menuEventName }) => {
       Object.defineProperty(navigator, "platform", { value: "MacIntel" });
       const callbacks = new Map<number, (event: unknown) => void>();
       let streamCallback: number | undefined;
+      const menuCallbacks = new Set<number>();
       const emitStreamFrame = (frame: { type: "status"; state: string } | { type: "data"; data: string }) => {
         if (streamCallback === undefined) throw new Error("Missing terminal stream listener");
         callbacks.get(streamCallback)?.({
@@ -27,6 +28,11 @@ test.describe("sessions page", () => {
       };
       Object.assign(window, {
         emitTerminalOutput: (data: string) => emitStreamFrame({ type: "data", data }),
+        emitMenuItem: (id: string) => {
+          const current = Array.from(menuCallbacks).at(-1);
+          if (current === undefined) throw new Error("Missing menu listener");
+          callbacks.get(current)?.({ payload: id });
+        },
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
         __TAURI_INTERNALS__: {
           metadata: { currentWindow: { label: "main" } },
@@ -39,6 +45,7 @@ test.describe("sessions page", () => {
             switch (command) {
               case "plugin:event|listen":
                 if (args?.event === streamEventName) streamCallback = args.handler;
+                if (args?.event === menuEventName && args.handler !== undefined) menuCallbacks.add(args.handler);
                 return args?.handler;
               case "terminal_workspace_protocol_runtime_status":
                 return { available: true, protocol: "localShell", message: "Local shell available." };
@@ -58,7 +65,7 @@ test.describe("sessions page", () => {
           },
         },
       });
-    }, SESSION_STREAM_EVENT_NAME);
+    }, { streamEventName: SESSION_STREAM_EVENT_NAME, menuEventName: MENU_EVENT_NAME });
     await page.goto("/sessions");
     await page.getByRole("button", { name: "Open local terminal", exact: true }).click();
     await expect(page.getByText("localShell · connected")).toBeVisible();
@@ -83,6 +90,15 @@ test.describe("sessions page", () => {
     await find.fill(marker);
     await expect(page.getByText("1/1", { exact: true })).toBeVisible();
     expect(inputBytes).toEqual(["\x06"]);
+
+    await page.evaluate(() => Reflect.get(window, "emitMenuItem")("menu:open-host"));
+    await expect(page.getByRole("textbox", { name: "Quick connect" })).toBeFocused();
+    await page.evaluate(() => Reflect.get(window, "emitMenuItem")("menu:new-tab"));
+    const tabs = page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab");
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(1)).toHaveText(/Local Shell \(2\)/);
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
   });
 
   test("opens a mock session from the hosts inventory", async ({ page }) => {
@@ -112,7 +128,7 @@ test.describe("sessions page", () => {
     };
 
     await expectMarker(firstDraft);
-    await page.getByRole("button", { name: "Duplicate tab", exact: true }).click();
+    await page.getByRole("button", { name: "New local tab", exact: true }).click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await visibleInput.pressSequentially(secondDraft);
     await tabs.first().click();

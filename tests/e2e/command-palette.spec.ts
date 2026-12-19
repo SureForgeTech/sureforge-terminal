@@ -65,8 +65,7 @@ test.describe("command palette", () => {
     await expect(page).toHaveURL(/\/sessions/);
     await page.getByRole("button", { name: /Command Palette/ }).click();
     await expect(page.getByText(/Active session/i)).toBeVisible();
-    // Should expose at least Duplicate / Split / Close / Open files.
-    await expect(page.getByText(/Duplicate this tab/i)).toBeVisible();
+    await expect(page.getByText(/Duplicate this tab/i)).toHaveCount(0);
     await expect(page.getByText(/Split horizontally/i)).toBeVisible();
     await expect(page.getByText(/Close this tab/i)).toBeVisible();
   });

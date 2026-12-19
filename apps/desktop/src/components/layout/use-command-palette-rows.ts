@@ -23,7 +23,6 @@ export function useCommandPaletteRows() {
   const sessionPanes = useSessionsStore((state) => state.panes);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
   const selectSessionTab = useSessionsStore((state) => state.selectTab);
-  const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   const splitTab = useSessionsStore((state) => state.splitTab);
   const setSplitDirection = useSessionsStore((state) => state.setSplitDirection);
   const snippets = useSnippetsStore((state) => state.snippets);
@@ -204,17 +203,6 @@ export function useCommandPaletteRows() {
     const tabId = activeSessionTab.id;
     const host = activeSessionHost;
     return [
-      {
-        key: "active:duplicate",
-        label: "Duplicate this tab",
-        sublabel: `Open a second SSH session to ${host.label}`,
-        run: () => {
-          duplicateSession(host, host.label);
-          setPaletteQuery("");
-          navigate(`/sessions?tabId=${tabId}`);
-          closeCommandPalette();
-        },
-      },
       {
         key: "active:split-h",
         label: "Split horizontally",

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useGroupSettingsStore } from "./group-settings-store";
-import { defaultHostKeyPolicy, defaultHostProtocol, emptyHostFormValues, sampleHosts } from "../types/host";
+import { defaultHostKeyPolicy, defaultHostProtocol, emptyHostFormValues, LOCAL_SHELL_HOST_ID, sampleHosts } from "../types/host";
 import {
   applyHostFilters,
   createHostRecord,
@@ -17,6 +17,17 @@ const initialHostsState = useHostsStore.getState();
 
 afterEach(() => {
   useHostsStore.setState(initialHostsState);
+});
+
+it("creates a local shell without reusing or altering a host with the reserved ID", () => {
+  const networkHost = { ...sampleHosts[0], id: LOCAL_SHELL_HOST_ID };
+  useHostsStore.setState({ hosts: [networkHost] });
+
+  const newHost = useHostsStore.getState().ensureLocalShellHost();
+  expect(newHost.protocol).toBe("localShell");
+  expect(newHost.id).not.toBe(networkHost.id);
+  expect(useHostsStore.getState().hosts).toContainEqual(networkHost);
+  expect(useHostsStore.getState().ensureLocalShellHost().id).toBe(newHost.id);
 });
 
 describe("hosts store helpers", () => {

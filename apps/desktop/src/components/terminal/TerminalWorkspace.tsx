@@ -4,6 +4,7 @@ import { useSessions } from "../../hooks/useSessions";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
 import { buildHostSearchText } from "../../lib/utils";
+import { openNewLocalTab } from "../../lib/launch-host-session";
 import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
 import { PanelResizeHandle } from "../layout/PanelResizeHandle";
 import { useAppStore } from "../../store/app-store";
@@ -16,6 +17,7 @@ import {
   useBroadcastStore,
 } from "../../store/broadcast-store";
 import { SESSION_TAB_TITLE_LIMIT, useSessionsStore } from "../../store/sessions-store";
+import { formatSessionConnectionState } from "../../types/session";
 import { hostSupportsPortForwarding, type HostRecord } from "../../types/host";
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
 import { EmptyState } from "../common/EmptyState";
@@ -75,6 +77,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   // clicked tab id + cursor coordinates so the menu renders at the
   // press point. null = closed.
   const [tabMenu, setTabMenu] = useState<TabContextMenuPayload | null>(null);
+  const [tabSearch, setTabSearch] = useState<string | null>(null);
+  if (!visible && tabSearch !== null) setTabSearch(null);
   const [tabRename, setTabRename] = useState<{ id: string; title: string } | null>(null);
   if (!visible && tabMenu) {
     setTabMenu(null);
@@ -85,9 +89,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   const renameTab = useSessionsStore((state) => state.renameTab);
-  const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
   const openLocalTab = () => {
-    const tabId = duplicateSession(ensureLocalShellHost());
+    const tabId = openNewLocalTab();
     navigate(`/sessions?tabId=${tabId}`, { replace: true });
   };
   // Broadcast: what you type goes to every pane taking part, so the same
@@ -122,6 +125,10 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   // would count a session the broadcast does not reach.
   const { broadcastEnabled, broadcastPaneIds } = useBroadcastMembership(livePaneIds);
   const selectTab = useSessionsStore((state) => state.selectTab);
+  const selectWorkspaceTab = (id: string) => {
+    selectTab(id);
+    navigate(`/sessions?tabId=${id}`, { replace: true });
+  };
   const splitTab = useSessionsStore((state) => state.splitTab);
   const closePane = useSessionsStore((state) => state.closePane);
   const selectPane = useSessionsStore((state) => state.selectPane);
@@ -193,16 +200,9 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
     const tab = tabs.find((entry) => entry.id === id);
     if (tab) setTabRename({ id, title: tab.title });
   };
-  const duplicateByTabId = (tabId: string) => {
-    const tab = tabs.find((entry) => entry.id === tabId);
-    if (!tab) {
-      return;
-    }
-    const host = hosts[tab.hostId];
-    if (host) {
-      duplicateSession(host);
-    }
-  };
+  const matchingTabs = tabs.filter((tab) =>
+    tab.title.toLocaleLowerCase().includes(tabSearch?.trim().toLocaleLowerCase() ?? "")
+  );
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-2.5">
@@ -213,29 +213,80 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
           idPrefix={tabIdPrefix}
           panelId={panelId}
           activeTabId={activeTab.id}
-          onSelect={selectTab}
+          onSelect={selectWorkspaceTab}
           onClose={closeSingleTab}
           onRename={beginRename}
           onReorder={reorderTab}
-          onContextMenu={(tabId, x, y) => setTabMenu({ tabId, x, y })}
+          onContextMenu={(tabId, x, y, trigger) => setTabMenu({ tabId, x, y, trigger })}
         />
-        <button
-          type="button"
-          aria-label="New local tab"
-          title="New local tab"
-          className="tw-workspace-action shrink-0"
-          onClick={openLocalTab}
-        >
-          <span aria-hidden="true" className="text-lg leading-none">+</span>
-        </button>
+        <span className="tw-tooltip-anchor">
+          <button
+            type="button"
+            aria-label="New local tab"
+            aria-describedby={`${tabIdPrefix}-new-tab-help`}
+            className="tw-workspace-action"
+            onClick={openLocalTab}
+          >
+            <span aria-hidden="true" className="text-lg leading-none">+</span>
+          </button>
+          <span id={`${tabIdPrefix}-new-tab-help`} role="tooltip" className="tw-control-tooltip">
+            Open a fresh local shell
+          </span>
+        </span>
+        {tabs.length > 1 && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            className="tw-workspace-action shrink-0"
+            onClick={() => setTabSearch("")}
+          >
+            All tabs
+          </button>
+        )}
       </div>
+      <Modal open={visible && tabSearch !== null} title="All tabs" onClose={() => setTabSearch(null)}>
+        {tabSearch !== null && (
+          <>
+            <label className="grid gap-2 text-sm">
+              Search tabs
+              <input
+                type="search"
+                autoFocus
+                value={tabSearch}
+                onChange={(event) => setTabSearch(event.target.value)}
+                className="rounded-control border border-slate-600 bg-slate-950 px-2 py-1.5"
+              />
+            </label>
+            <p role="status" className="my-2 text-sm text-slate-300">
+              {matchingTabs.length ? `${matchingTabs.length} of ${tabs.length} tabs` : "No matching tabs"}
+            </p>
+            <ul className="grid max-h-[50vh] gap-1 overflow-auto p-1">
+              {matchingTabs.map((tab) => (
+                <li key={tab.id}>
+                  <button
+                    type="button"
+                    aria-current={tab.id === activeTab.id ? "true" : undefined}
+                    className="tw-workspace-action flex w-full flex-wrap justify-between gap-x-3 text-left"
+                    onClick={() => {
+                      selectWorkspaceTab(tab.id);
+                      setTabSearch(null);
+                    }}
+                  >
+                    <span className="break-all">{tab.title}</span>
+                    <span>{formatSessionConnectionState(panes[tab.activePaneId]?.connectionState ?? "disconnected")}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Modal>
       <TabContextMenu
         payload={tabMenu}
         onClose={() => setTabMenu(null)}
         onCloseTab={closeSingleTab}
         onCloseOthers={closeOthers}
         onCloseToRight={closeToRight}
-        onDuplicate={duplicateByTabId}
         onRename={beginRename}
       />
       <Modal open={visible && tabRename !== null} title="Rename tab" onClose={() => setTabRename(null)}>
@@ -329,18 +380,6 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
                 }
               >
                 {broadcastEnabled ? "Broadcast on" : "Broadcast"}
-              </button>
-              <button
-                type="button"
-                disabled={!activeHost}
-                onClick={() => {
-                  if (activeHost) {
-                    duplicateSession(activeHost);
-                  }
-                }}
-                className="tw-workspace-action"
-              >
-                Duplicate tab
               </button>
               <button
                 type="button"

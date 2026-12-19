@@ -68,6 +68,11 @@ export function useHostLaunchPending(hostId: string): boolean {
   return useSyncExternalStore(subscribePending, () => isHostLaunchPending(hostId));
 }
 
+export function openNewLocalTab(): string {
+  const localShell = useHostsStore.getState().ensureLocalShellHost();
+  return useSessionsStore.getState().duplicateSession(localShell);
+}
+
 export async function launchHostSession(host: HostRecord): Promise<LaunchHostSessionResult> {
   const existing = inFlight.get(host.id);
   if (existing) {

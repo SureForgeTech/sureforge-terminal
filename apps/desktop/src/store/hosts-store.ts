@@ -603,14 +603,17 @@ export const useHostsStore = create<HostsState>()(
           created: false,
         };
         set((state) => {
-          const existing = state.hosts.find(
-            (host) => host.id === LOCAL_SHELL_HOST_ID
-          );
+          let id = LOCAL_SHELL_HOST_ID;
+          let existing = state.hosts.find((host) => host.id === id);
+          for (let suffix = 2; existing && existing.protocol !== "localShell"; suffix += 1) {
+            id = `${LOCAL_SHELL_HOST_ID}-${suffix}`;
+            existing = state.hosts.find((host) => host.id === id);
+          }
           if (existing) {
             slot.record = existing;
             return state;
           }
-          const fresh = createLocalShellHostRecord();
+          const fresh = { ...createLocalShellHostRecord(), id };
           slot.record = fresh;
           slot.created = true;
           return {
