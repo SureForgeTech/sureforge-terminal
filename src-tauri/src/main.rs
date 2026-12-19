@@ -3116,7 +3116,7 @@ async fn terminal_workspace_copy_key_to_host(
     Ok(copy_key_to_host_join_response(&hostname, result))
 }
 
-/// M03 / #85: macOS dock badge for the active session count. Tauri 2
+/// Set the macOS Dock badge for sessions that need user action. Tauri 2
 /// surfaces this as `WebviewWindow::set_badge_count(Option<i64>)`. A
 /// `count` of 0 (or negative) clears the badge.
 #[tauri::command]

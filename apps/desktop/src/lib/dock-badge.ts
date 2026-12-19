@@ -1,12 +1,4 @@
-// macOS dock badge for active session count. T18.
-//
-// Tauri ship: invokes a `terminal_workspace_set_dock_badge` command that calls
-// the platform-specific Window::set_badge_count Tauri 2 API (currently
-// behind a feature flag on macOS — follow-up to wire the Rust side).
-// Browser preview: no-op.
-//
-// We expose a single function `setDockBadge(count)` that the AppShell
-// subscribes to sessionsStore changes and calls on every render.
+// Set or clear the macOS Dock badge. Browser preview has no Dock badge.
 
 import { invokeTauriCommand, isTauriRuntime } from "./backend-runtime";
 

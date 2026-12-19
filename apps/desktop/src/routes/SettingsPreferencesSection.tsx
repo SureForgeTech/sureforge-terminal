@@ -147,7 +147,7 @@ export function SettingsPreferencesSection() {
           checked={redactCommandOutput} onChange={setRedactCommandOutput} />
         <PreferenceSwitch title="Native notifications" label="Enable native notifications" description="Notify me about disconnects and completed snippets in background tabs."
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
-        <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show the number of open session tabs on the Dock icon."
+        <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show how many tabs are waiting for you to sign in."
           checked={dockBadgeEnabled} onChange={setDockBadgeEnabled} />
         <PreferenceSwitch title="Check for updates on launch" checked={autoUpdateCheckOnLaunch} onChange={setAutoUpdateCheckOnLaunch} />
         <PreferenceRow title="Updates" description={updateCheckStatus ? <span role="status">{updateCheckStatus}</span> : undefined}>

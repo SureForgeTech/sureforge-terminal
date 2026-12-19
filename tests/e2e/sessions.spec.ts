@@ -90,23 +90,13 @@ test.describe("sessions page", () => {
     expect(inputBytes).toEqual(["\x06"]);
     await find.press("Escape");
 
-    const badgeLabel = page.getByText("Dock badge · 1 open tab", { exact: true });
     await page.getByRole("link", { name: /^Settings —/ }).click();
-    const badgeSetting = page.getByLabel("Enable dock badge");
-    await expect(page.getByText("Show the number of open session tabs on the Dock icon.")).toBeVisible();
-    await badgeSetting.check();
-    await expect(badgeLabel).toBeVisible();
-    await expect.poll(() => dockBadgeCounts.at(-1)).toBe(1);
-    await badgeSetting.uncheck();
-    await expect(badgeLabel).toHaveCount(0);
-    await expect.poll(() => dockBadgeCounts.at(-1)).toBe(0);
-    await badgeSetting.check();
-
+    await expect(page.getByText("Show how many tabs are waiting for you to sign in.")).toBeVisible();
+    await page.getByLabel("Enable dock badge").check();
     await page.getByRole("link", { name: /^Sessions —/ }).click();
-    await expect(badgeLabel).toBeVisible();
-    await page.getByRole("tablist").getByRole("button", { name: "Close Local Shell" }).click();
-    await expect(badgeLabel).toHaveCount(0);
-    await expect.poll(() => dockBadgeCounts.at(-1)).toBe(0);
+    await expect(page.getByRole("tab", { name: /Local Shell/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /tab needs sign-in/ })).toHaveCount(0);
+    expect(dockBadgeCounts).toEqual([0]);
   });
 
   test("opens a mock session from the hosts inventory", async ({ page }) => {
