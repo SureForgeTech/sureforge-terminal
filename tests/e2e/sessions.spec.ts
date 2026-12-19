@@ -177,6 +177,25 @@ test.describe("sessions page", () => {
     await expect(page).toHaveURL(/\/sessions/);
   });
 
+  test("browser history focuses the tab named in the Sessions URL", async ({ page }) => {
+    await page.goto("/hosts");
+    const open = (name: string) => page.getByRole("listitem").filter({ hasText: name })
+      .getByRole("button", { name: "Open", exact: true });
+    const sessions = page.getByRole("tablist", { name: "Terminal sessions" });
+
+    await open("Billing API").click();
+    await expect(sessions.getByRole("tab", { name: /Billing API/ })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await open("Production Gateway").click();
+    await expect(sessions.getByRole("tab", { name: /Production Gateway/ })).toHaveAttribute("aria-selected", "true");
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/hosts/);
+    await page.goBack();
+    await expect(sessions.getByRole("tab", { name: /Billing API/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel").getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+  });
+
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {
     await page.goto("/sessions");
     await expect(page.getByLabel("Search command history")).toBeHidden();
