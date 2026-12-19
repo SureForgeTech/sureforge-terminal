@@ -78,9 +78,14 @@ describe("#454 snippets page", () => {
   it("#499: displays on-screen error banner when snippet broadcast fails", async () => {
     const { useHostsStore } = await import("../store/hosts-store");
     const { sampleHosts } = await import("../types/host");
+    const { sampleSnippets } = await import("../types/snippet");
+    const { sampleKnownHosts } = await import("../types/known-host");
+    const { useKnownHostsStore } = await import("../store/known-hosts-store");
     const api = await import("../lib/api");
 
     useHostsStore.setState({ hosts: [...sampleHosts] });
+    useKnownHostsStore.setState({ knownHosts: [...sampleKnownHosts] });
+    useSnippetsStore.setState({ snippets: [...sampleSnippets] });
 
     vi.spyOn(api, "executeSnippetOnHosts").mockRejectedValueOnce(
       new Error("Network connection dropped during broadcast")

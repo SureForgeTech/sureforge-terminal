@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import { ErrorBoundary, installGlobalRejectionHandler } from "./components/ErrorBoundary";
-import { ensureIdentitiesMigrated } from "./store/identities-store";
+import { prepareWorkspace } from "./store/legacy-demo-inventory";
 import "./styles/globals.css";
 
 const queryClient = new QueryClient();
@@ -15,16 +15,15 @@ void import("@tauri-apps/plugin-log")
   .then(({ attachConsole }) => attachConsole())
   .catch(() => undefined);
 
-// Run the host→identity auto-migration once per session as soon as the
-// stores have hydrated. Idempotent and self-healing — see
-// docs/parity-and-hardening-plan.md P2-DM1 (batch 1). Failures are logged
-// inside `ensureIdentitiesMigrated` and do not block app startup.
-ensureIdentitiesMigrated();
-
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <QueryClientProvider client={queryClient}>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </QueryClientProvider>
-);
+// Finish profile cleanup before session routes and restorers can use it.
+void prepareWorkspace().catch((error) => {
+  console.error("Could not prepare the saved workspace:", error);
+}).finally(() => {
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <QueryClientProvider client={queryClient}>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </QueryClientProvider>
+  );
+});

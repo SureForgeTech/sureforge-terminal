@@ -16,7 +16,6 @@ export function SettingsPreferencesSection() {
   const setSectionShortcutsEnabled = useAppStore((state) => state.setSectionShortcutsEnabled);
   const replayFirstRunTour = useAppStore((state) => state.replayFirstRunTour);
   const demoModeEnabled = useAppStore((state) => state.demoModeEnabled);
-  const setDemoModeEnabled = useAppStore((state) => state.setDemoModeEnabled);
   const terminalTheme = useAppStore((state) => state.terminalTheme);
   const setTerminalTheme = useAppStore((state) => state.setTerminalTheme);
   const terminalThemeOptions = listTerminalThemeOptions();
@@ -156,11 +155,11 @@ export function SettingsPreferencesSection() {
             Check for updates
           </button>
         </PreferenceRow>
-        <PreferenceRow title="Runtime mode" description="Demo mode uses sample data and simulated connections.">
-          <button type="button" className="settings-button" aria-pressed={demoModeEnabled} onClick={() => setDemoModeEnabled(!demoModeEnabled)}>
-            {demoModeEnabled ? "Demo backend" : nativeRuntime ? "Native transport" : "Live backend"}
-          </button>
-        </PreferenceRow>
+        {!nativeRuntime && !demoModeEnabled ? (
+          <PreferenceRow title="Demo workspace" description="Try sample data and simulated connections in a separate tab.">
+            <a className="settings-button" href="/?demo=1" target="_blank" rel="noreferrer">Open demo workspace</a>
+          </PreferenceRow>
+        ) : null}
         <PreferenceRow title="Help">
           <button type="button" className="settings-button" onClick={replayFirstRunTour}>Replay welcome tour</button>
         </PreferenceRow>

@@ -21,6 +21,7 @@ export function SettingsPage() {
     analysis: LocalConfigImportAnalysis;
     fileName: string;
   } | null>(null);
+  const demoModeEnabled = useAppStore((state) => state.demoModeEnabled);
   const vaultId = useAppStore((state) => state.vaultId);
   const deviceId = useAppStore((state) => state.deviceId);
   const lastAppliedSnapshotId = useAppStore((state) => state.lastAppliedSnapshotId);
@@ -74,6 +75,7 @@ export function SettingsPage() {
   };
 
   const exportConfig = () => {
+    if (demoModeEnabled) return;
     const bundle = buildLocalConfigBundle();
     const blob = new Blob([JSON.stringify(bundle, null, 2)], {
       type: "application/json",
@@ -92,7 +94,7 @@ export function SettingsPage() {
   };
 
   const importConfig = async (file?: File | null) => {
-    if (!file) {
+    if (!file || demoModeEnabled) {
       return;
     }
 
@@ -239,6 +241,7 @@ export function SettingsPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={demoModeEnabled}
                 onClick={exportConfig}
                 className="settings-button"
               >
@@ -246,6 +249,7 @@ export function SettingsPage() {
               </button>
               <button
                 type="button"
+                disabled={demoModeEnabled}
                 onClick={() => fileInputRef.current?.click()}
                 className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white"
               >

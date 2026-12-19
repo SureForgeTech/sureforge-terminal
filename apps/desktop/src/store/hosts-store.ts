@@ -1,3 +1,4 @@
+import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createTermsnipStorage } from "../lib/persistence";
@@ -417,20 +418,12 @@ interface HostsState {
    * creates the record if it isn't already present.
    */
   ensureLocalShellHost: () => HostRecord;
-  /**
-   * T04: replace the current host inventory with the seeded sample
-   * fixture (Production Gateway, Billing API, Edge Router, Local Shell)
-   * so a user with an empty vault can "try with sample data" from the
-   * cold-start welcome panel without going through Settings. Clears any
-   * tombstones for the seeded ids so a previously-deleted seed re-appears.
-   */
-  loadSampleData: () => void;
 }
 
 export const useHostsStore = create<HostsState>()(
   persist(
     (set, get) => ({
-      hosts: sortHostCollection(sampleHosts),
+      hosts: demoWorkspace ? sortHostCollection(sampleHosts) : [],
       pendingSecretCleanupIds: [],
       createHost: (values) => {
         const host = createHostRecord(values);
@@ -635,29 +628,18 @@ export const useHostsStore = create<HostsState>()(
         }
         return slot.record;
       },
-      loadSampleData: () => {
-        // Replace whatever's in the inventory with the seeded sample
-        // fixture. T04: the "Try with sample data" button on the
-        // cold-start welcome panel must produce inventory the user can
-        // immediately explore, even after they cleared everything once.
-        const fresh = sortHostCollection(sampleHosts);
-        set({ hosts: fresh });
-        const vault = useVaultSyncStore.getState();
-        for (const host of fresh) {
-          vault.clearDeleted("hosts", host.id);
-        }
-      },
     }),
     {
       name: "terminal-workspace-hosts",
+      skipHydration: isTauriRuntime(),
       version: 2,
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-hosts")),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-hosts", { requireNativeRead: true })),
       migrate: (persistedState) => {
         const state = persistedState as Partial<HostsState> | undefined;
 
         return {
           ...state,
-          hosts: sortHostCollection(state?.hosts ?? sampleHosts),
+          hosts: sortHostCollection(state?.hosts ?? []),
         };
       },
       // UX-19: the undo stash is session-only, but the pending Keychain

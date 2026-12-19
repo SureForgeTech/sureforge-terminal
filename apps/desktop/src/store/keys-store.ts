@@ -1,5 +1,7 @@
+import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import { sampleKeys, type KeyMetadata, type KeyRecord, type KeySource } from "../types/key";
@@ -142,7 +144,7 @@ function finalizeKeyDeletion(
 export const useKeysStore = create<KeysState>()(
   persist(
     (set, get) => ({
-      keys: sortKeys(sampleKeys),
+      keys: demoWorkspace ? sortKeys(sampleKeys) : [],
       pendingPassphraseCleanups: [],
       importKey: (label, metadata, hasPassphrase) => {
         set((state) => ({
@@ -297,7 +299,16 @@ export const useKeysStore = create<KeysState>()(
     }),
     {
       name: "terminal-workspace-keys",
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-keys")),
+      skipHydration: isTauriRuntime(),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-keys", { requireNativeRead: true })),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<typeof current> | undefined;
+        return {
+          ...current,
+          ...saved,
+          keys: saved?.keys ?? current.keys,
+        };
+      },
       // UX-13: the undo stash is session-only, but the pending Keychain
       // cleanups are persisted so they survive quitting inside the window.
       partialize: (state) => ({
