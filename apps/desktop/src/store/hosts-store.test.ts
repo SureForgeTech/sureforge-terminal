@@ -37,6 +37,22 @@ it("creates a local shell without reusing or altering a host with the reserved I
   expect(useHostsStore.getState().ensureLocalShellHost().id).toBe(newHost.id);
 });
 
+it("keeps group startup settings out of the default local shell", () => {
+  const profile = createLocalShellHostRecord();
+  const initialGroups = useGroupSettingsStore.getState().groupSettings;
+  try {
+    useGroupSettingsStore.getState().setGroupSettings(profile.group, { environment: { SHELL_PROFILE: "group" } });
+    useHostsStore.setState({ hosts: [profile] });
+
+    const newHost = useHostsStore.getState().ensureLocalShellHost();
+    expect(newHost.group).toBe("");
+    expect(newHost.id).not.toBe(profile.id);
+    expect(useHostsStore.getState().hosts).toContainEqual(profile);
+  } finally {
+    useGroupSettingsStore.setState({ groupSettings: initialGroups });
+  }
+});
+
 describe("hosts store helpers", () => {
   it("creates and updates host records", () => {
     const draft = {
