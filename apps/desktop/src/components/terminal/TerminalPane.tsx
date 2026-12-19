@@ -64,7 +64,8 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
 
   const workspaceWasVisible = useRef(workspaceVisible);
   useEffect(() => {
-    if (workspaceVisible && !workspaceWasVisible.current && active) {
+    if (workspaceVisible && !workspaceWasVisible.current && active &&
+        !document.querySelector('[aria-modal="true"]')) {
       terminalRef.current?.focus();
     }
     workspaceWasVisible.current = workspaceVisible;

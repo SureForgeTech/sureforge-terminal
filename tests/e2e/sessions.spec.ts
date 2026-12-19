@@ -155,6 +155,22 @@ test.describe("sessions page", () => {
     await expect(page.getByText("1/1", { exact: true })).toBeVisible();
   });
 
+  test("returning to Sessions leaves focus in an open command palette", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await page.getByRole("button", { name: /Command Palette/ }).click();
+    const query = page.getByPlaceholder(/Search hosts, sessions, snippets/i);
+    await expect(query).toBeFocused();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/sessions/);
+    await expect(query).toBeFocused();
+    await page.keyboard.type("hosts");
+    await expect(query).toHaveValue("hosts");
+  });
+
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {
     await page.goto("/sessions");
     await expect(page.getByLabel("Search command history")).toBeHidden();
