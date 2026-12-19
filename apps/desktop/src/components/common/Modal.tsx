@@ -183,11 +183,6 @@ export function Modal({
         shrinks the visual viewport and when the user sizes the window near
         the new minimum (960x600).
 
-        #UX-2: the chrome reads shell theme tokens (--shell-*) and the frame
-        carries .tw-modal-surface, which pins those tokens to their dark
-        values. Dialog contents (forms, prompts) are written for a dark
-        surface (pale slate/amber text), so the dialog stays dark in both
-        themes instead of turning white under pale text.
       */}
       <div
         ref={dialogRef}
@@ -197,7 +192,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          "tw-modal-surface relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-surface border border-[color:var(--shell-border)] bg-[color:var(--shell-panel)] shadow-xl shadow-black/35 outline-none sm:max-h-[calc(100dvh-4rem)]",
+          "tw-overlay-theme tw-overlay-panel relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-surface shadow-xl shadow-black/35 outline-none sm:max-h-[calc(100dvh-4rem)]",
           className
         )}
       >

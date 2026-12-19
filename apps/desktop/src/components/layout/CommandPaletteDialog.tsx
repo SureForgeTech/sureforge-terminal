@@ -44,7 +44,7 @@ export function CommandPaletteDialog({
   const sectionShortcutsEnabled = useAppStore((state) => state.sectionShortcutsEnabled);
 
   return (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/70 px-6 py-20 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-6 py-20">
           <button
             type="button"
             aria-label="Close command palette"
@@ -71,7 +71,7 @@ export function CommandPaletteDialog({
                 (event.shiftKey ? last : first)?.focus();
               }
             }}
-            className="relative z-10 max-h-full w-full max-w-3xl overflow-y-auto rounded-[24px] border border-slate-700/70 bg-slate-900/95 p-3.5 shadow-2xl shadow-slate-950/70"
+            className="tw-overlay-theme tw-overlay-panel relative z-10 max-h-full w-full max-w-3xl overflow-y-auto rounded-surface p-3.5 shadow-xl shadow-black/35"
           >
             <div className="flex items-center justify-between gap-4">
               <div>
