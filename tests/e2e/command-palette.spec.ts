@@ -28,6 +28,7 @@ test.describe("Find or go to", () => {
     await search.fill("billing api");
     await search.press("Enter");
     await expect(page).toHaveURL(/\/hosts\?details=/);
+    await page.getByRole("dialog", { name: /Billing API/ }).getByRole("button", { name: "Dismiss dialog" }).click();
 
     await openSearch.click();
     await search.fill("billing api");

@@ -61,27 +61,12 @@ test.describe("T09: fuzzy + acronym match in the command palette", () => {
   test("acronym query 'pg' surfaces 'Production Gateway' in the palette", async ({ page }) => {
     await page.goto("/hosts");
     await expect(page.getByRole("button", { name: "Add host" })).toBeVisible();
-    // Open the palette directly via the store action, since we already
-    // verified Cmd+K elsewhere and clicking the toolbar button is the
-    // documented alternative path.
-    await page
-      .getByRole("button", { name: /Find or go to/i })
-      .first()
-      .click()
-      .catch(() => {
-        // Fallback for theme variants — focus body and press Meta+K.
-      });
-    // Always also press Meta+K as a safety net.
-    await page.locator("body").click({ force: true });
-    await page.keyboard.press("Meta+K");
-    const palette = page.getByPlaceholder(
-      "Search hosts, tabs, pages, or snippets"
-    );
+    await page.getByRole("button", { name: /Find or go to/i }).click();
+    const dialog = page.getByRole("dialog", { name: "Find or go to…" });
+    const palette = dialog.getByRole("textbox", { name: "Search destinations" });
     await expect(palette).toBeVisible();
     await palette.fill("pg");
-    // Production Gateway should appear in the Hosts column of palette
-    // results — the acronym "pg" matches.
-    await expect(page.getByRole("button", { name: /Production Gateway/ }).first()).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^Host Production Gateway/ })).toBeVisible();
   });
 });
 
