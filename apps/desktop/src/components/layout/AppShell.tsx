@@ -507,10 +507,22 @@ export function AppShell({ renderSessions }: AppShellProps) {
                 ) : null}
                 <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
               </div>
-              <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
-                <span>Command Palette</span>
-                <kbd>{formatPrimaryShortcut("k")}</kbd>
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {sessionsVisible && hasSessions ? (
+                  <button
+                    type="button"
+                    aria-pressed={terminalFocused}
+                    onClick={() => setTerminalFocus(!terminalFocused)}
+                    className="tw-workspace-action"
+                  >
+                    {terminalFocused ? "Exit focus" : "Focus terminal"}
+                  </button>
+                ) : null}
+                <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
+                  <span>Command Palette</span>
+                  <kbd>{formatPrimaryShortcut("k")}</kbd>
+                </button>
+              </div>
             </header>
             <FirstRunTour />
             <div

@@ -51,7 +51,6 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
   const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
   const narrowWorkspace = useSyncExternalStore(subscribeToSessionWidth, readNarrowSessionWorkspace, () => false);
   const terminalFocus = useAppStore((state) => state.terminalFocus);
-  const setTerminalFocus = useAppStore((state) => state.setTerminalFocus);
   const detailsWidth = useAppStore((state) => state.sessionDetailsWidth);
   const setDetailsWidth = useAppStore((state) => state.setSessionDetailsWidth);
   const [previewDetailsWidth, setPreviewDetailsWidth] = useState<number | null>(null);
@@ -318,14 +317,6 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
                   Show session details
                 </button>
               ) : null}
-              <button
-                type="button"
-                aria-pressed={terminalFocus}
-                onClick={() => setTerminalFocus(!terminalFocus)}
-                className="tw-workspace-action"
-              >
-                {terminalFocus ? "Exit focus" : "Focus terminal"}
-              </button>
             </div>
           </div>
 
