@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { TerminalWorkspace } from "../components/terminal/TerminalWorkspace";
+import { SessionRunbookControls } from "../components/terminal/SessionRunbookControls";
 import { formatHostProtocol } from "../types/host";
 import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 
 export function SessionsPage({ visible }: { visible: boolean }) {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [historyQuery, setHistoryQuery] = useState("");
   const hostId = visible ? searchParams.get("hostId") : null;
   const tabId = visible ? searchParams.get("tabId") : null;
+  const runbookId = visible ? searchParams.get("runbook") : null;
   const hosts = useHostsStore((state) => state.hosts);
   const selectedHost = useHostsStore((state) =>
     state.hosts.find((host) => host.id === hostId)
@@ -148,6 +150,15 @@ export function SessionsPage({ visible }: { visible: boolean }) {
           </div>
         </div>
       </details>
+      {runbookId ? (
+        <SessionRunbookControls runbookId={runbookId} onClose={() => {
+          setSearchParams((params) => {
+            const next = new URLSearchParams(params);
+            next.delete("runbook");
+            return next;
+          }, { replace: true });
+        }} />
+      ) : null}
       <div className="min-h-0 flex-1">
         <TerminalWorkspace launchHost={selectedHost} requestedTabId={tabId} visible={visible} />
       </div>
