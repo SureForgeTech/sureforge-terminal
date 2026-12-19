@@ -445,7 +445,7 @@ export function HostsPage() {
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-slate-100 rounded-sm placeholder:text-slate-400"
+            className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-slate-100 rounded-control placeholder:text-slate-400"
           />
           <button
             type="submit"
