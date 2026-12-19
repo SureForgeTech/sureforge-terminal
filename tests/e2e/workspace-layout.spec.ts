@@ -210,6 +210,11 @@ test("both panels remain draggable at the minimum Mac window width", async ({ pa
   await page.getByRole("button", { name: "Exit focus" }).click();
   await expect(left).toBeVisible();
   await expect(right).toBeVisible();
+
+  await page.setViewportSize({ width: 1200, height: 600 });
+  await page.getByRole("separator", { name: "Resize sidebar" }).press("End");
+  await page.getByRole("separator", { name: "Resize session details" }).press("End");
+  await expect(page.getByRole("tabpanel").getByRole("heading", { name: "Billing API" }).first()).toBeVisible();
 });
 
 test("closing the last terminal in focus mode restores the sidebar", async ({ page }) => {

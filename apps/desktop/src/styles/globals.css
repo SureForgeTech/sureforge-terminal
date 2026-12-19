@@ -347,7 +347,7 @@ body {
 
 .tw-session-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(min(8rem, 30%), 1fr) minmax(0, auto);
   align-items: center;
   gap: 0.5rem;
   flex-shrink: 0;
