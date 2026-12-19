@@ -121,22 +121,6 @@ body,
   margin: 0;
 }
 
-/* Leave room for the traffic lights and keep the native drag strip. */
-.tw-titlebar { height: 0; }
-
-html[data-tauri] .tw-shell {
-  padding-top: 1.75rem;
-}
-
-html[data-tauri] .tw-titlebar {
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 50;
-  height: 1.75rem;
-  border-bottom: 1px solid var(--chrome-line);
-  background: var(--chrome-sidebar);
-}
-
 :root {
   --chrome-main: #1b1d21;
   --chrome-sidebar: #212328;

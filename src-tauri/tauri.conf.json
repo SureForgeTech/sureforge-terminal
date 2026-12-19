@@ -17,7 +17,7 @@
         "minHeight": 600,
         "dragDropEnabled": false,
         "transparent": true,
-        "titleBarStyle": "Overlay",
+        "titleBarStyle": "Transparent",
         "hiddenTitle": true,
         "windowEffects": {
           "effects": ["sidebar"],

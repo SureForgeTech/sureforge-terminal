@@ -31,7 +31,7 @@ a dated version section at release time.
 
 ### [FIX]
 
-- Restore moving the Mac window by dragging the title bar or empty workspace header. (#739)
+- Restore moving the Mac window by dragging its title bar. (#739)
 
 ## 0.5.2 — 2026-12-19
 
