@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { formatPrimaryShortcut } from "../../lib/shortcuts";
 import { cn } from "../../lib/utils";
 import { useAppStore } from "../../store/app-store";
@@ -15,6 +16,8 @@ export function CommandPaletteDialog({
   paletteSelectedIndex,
 }: CommandPaletteDialogProps) {
   const closePalette = useAppStore((state) => state.closeCommandPalette);
+  const location = useLocation();
+  const openingLocation = useRef(location.key);
   const previousFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const activeElement = document.activeElement;
@@ -26,7 +29,7 @@ export function CommandPaletteDialog({
 
   const dismiss = () => {
     closePalette();
-    previousFocus.current?.focus();
+    if (location.key === openingLocation.current) previousFocus.current?.focus();
   };
 
   const helpId = useId();
