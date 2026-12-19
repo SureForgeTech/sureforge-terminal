@@ -86,7 +86,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
   }
   const navigate = useNavigate();
   const palette = useCommandPaletteRows();
-  const { setPaletteQuery, setPaletteSelectedIndex, inputRef, activeSessionTab } = palette;
+  const { setPaletteQuery, setPaletteSelectedIndex, activeSessionTab } = palette;
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const hosts = useHostsStore((state) => state.hosts);
   const sessionTabs = useSessionsStore((state) => state.tabs);
@@ -109,9 +109,8 @@ export function AppShell({ renderSessions }: AppShellProps) {
     if (commandPaletteOpen) {
       setPaletteQuery("");
       setPaletteSelectedIndex(0);
-      inputRef.current?.focus();
     }
-  }, [commandPaletteOpen, inputRef, setPaletteQuery, setPaletteSelectedIndex]);
+  }, [commandPaletteOpen, setPaletteQuery, setPaletteSelectedIndex]);
 
   const setWorkspaceDensity = useAppStore((state) => state.setWorkspaceDensity);
   // ---- Native menu wiring -------------------------------------------------

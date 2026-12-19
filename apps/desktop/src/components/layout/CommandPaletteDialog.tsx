@@ -15,6 +15,20 @@ export function CommandPaletteDialog({
   paletteSelectedIndex,
 }: CommandPaletteDialogProps) {
   const closePalette = useAppStore((state) => state.closeCommandPalette);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && activeElement !== inputRef.current) {
+      previousFocus.current = activeElement;
+    }
+    inputRef.current?.focus();
+  }, [inputRef]);
+
+  const dismiss = () => {
+    closePalette();
+    previousFocus.current?.focus();
+  };
+
   const helpId = useId();
   const selectedRow = paletteRows[Math.min(paletteSelectedIndex, paletteRows.length - 1)];
   const selectedRef = useRef<HTMLLIElement>(null);
@@ -24,12 +38,18 @@ export function CommandPaletteDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/70 px-6 py-[min(12vh,5rem)] backdrop-blur-xs">
-      <button type="button" className="absolute inset-0" aria-label="Close search" tabIndex={-1} onClick={closePalette} />
+      <button type="button" className="absolute inset-0" aria-label="Close search" tabIndex={-1} onClick={dismiss} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Find or go to…"
         onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss();
+            return;
+          }
           if (event.key !== "Tab") return;
           const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
             "input, button:not([disabled])",

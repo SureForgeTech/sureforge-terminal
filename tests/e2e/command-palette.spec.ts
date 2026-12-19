@@ -10,6 +10,7 @@ test.describe("Find or go to", () => {
     await expect(search).toBeFocused();
     await search.press("Escape");
     await expect(dialog).toBeHidden();
+    await expect(headerButton).toBeFocused();
     await page.keyboard.press(primaryShortcut("k"));
     await expect(search).toBeFocused();
   });
@@ -33,6 +34,11 @@ test.describe("Find or go to", () => {
     await page.getByRole("button", { name: "Connect Billing API" }).click();
     await expect(page).toHaveURL(/\/sessions\?tabId=/);
     await expect(page.getByText("mock · connected")).toBeVisible();
+    const terminalInput = page.getByRole("tabpanel").getByRole("textbox", { name: "Terminal input" });
+    await terminalInput.press(primaryShortcut("k"));
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await expect(terminalInput).toBeFocused();
 
     await page.getByRole("link", { name: /^Hosts —/ }).click();
     await openSearch.click();
