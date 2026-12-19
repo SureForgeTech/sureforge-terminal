@@ -1,0 +1,1 @@
+- [FIX] Make remote folders, transfer directions, and file deletion clearer in Transfers. (#722)

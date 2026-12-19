@@ -140,6 +140,7 @@ export function FileBrowser({ host }: FileBrowserProps) {
       }
       setErrorMessage(formatBackendFailure(error));
       setEntries([]);
+      setSelectedEntry(undefined);
     } finally {
       // Also guarded: a stale load clearing `loading` would hide the spinner
       // for the request that is still genuinely in flight.
@@ -178,6 +179,9 @@ export function FileBrowser({ host }: FileBrowserProps) {
   if (currentPath !== previousCurrentPath) {
     setPreviousCurrentPath(currentPath);
     setDraftPath(currentPath);
+    setSelectedEntry(undefined);
+    setDeleteTarget(undefined);
+    setDraftAction(null);
   }
 
   useEffect(() => {
@@ -443,13 +447,10 @@ export function FileBrowser({ host }: FileBrowserProps) {
           }
         }}
         data-testid="sftp-file-browser">
-        <div className="grid gap-3 border-b border-slate-800/80 px-3.5 py-2.5 xl:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
-              Remote browser
-            </p>
-            <div className="mt-1.5 flex gap-2">
+        <div className="grid gap-3 border-b border-slate-800/80 px-3.5 py-2.5">
+          <div role="group" aria-label="Browse folders" className="flex flex-wrap items-center gap-2">
               <input
+                aria-label="Remote folder path"
                 value={draftPath}
                 onChange={(event) => setDraftPath(event.target.value)}
                 onKeyDown={(event) => {
@@ -471,19 +472,15 @@ export function FileBrowser({ host }: FileBrowserProps) {
                 onClick={() => navigateToPath(host.sftpRoot || "/")}
                 className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
               >
-                Root
+                Start folder
               </button>
               <button
                 type="button"
                 onClick={() => navigateToPath(getParentPath(currentPath))}
                 className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
               >
-                Up
+                Parent folder
               </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-start gap-2 xl:justify-end">
             <button
               type="button"
               onClick={() => void loadDirectory(currentPath, true)}
@@ -491,12 +488,14 @@ export function FileBrowser({ host }: FileBrowserProps) {
             >
               Refresh
             </button>
+          </div>
+          <div role="group" aria-label="Current folder actions" className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
             >
-              Upload
+              Upload to this folder
             </button>
             <button
               type="button"
@@ -505,13 +504,36 @@ export function FileBrowser({ host }: FileBrowserProps) {
             >
               New folder
             </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-3.5 py-2">
+          <div className="min-w-0">
+            <p className="truncate text-xs text-slate-400">
+              {formatHostAddress(host)}
+            </p>
+            <p className="mt-1 break-all text-[11px] text-slate-400">
+              {selectedEntry
+                ? `${selectedEntry.kind} · ${selectedEntry.path} · ${formatBytes(selectedEntry.size)}`
+                : "Select a file or folder to see its actions."}
+            </p>
+          </div>
+          <input
+            aria-label="Filter files"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Filter files"
+            className="w-[180px] rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-xs text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20"
+          />
+          {selectedEntry ? (
+          <div role="group" aria-label="Selected entry actions" className="flex w-full flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={!canDownload}
               onClick={() => void handleDownload()}
               className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition enabled:hover:border-slate-500 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Download
+              Download to this device
             </button>
             <button
               type="button"
@@ -529,28 +551,10 @@ export function FileBrowser({ host }: FileBrowserProps) {
               onClick={() => setDeleteTarget(selectedEntry)}
               className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs text-rose-200 transition enabled:hover:border-rose-400 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Delete
+              Delete from host…
             </button>
           </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 border-b border-slate-800/80 px-3.5 py-2">
-          <div className="min-w-0">
-            <p className="truncate text-xs text-slate-400">
-              {formatHostAddress(host)}
-            </p>
-            <p className="mt-1 truncate text-[11px] text-slate-500">
-              {selectedEntry
-                ? `${selectedEntry.kind} · ${selectedEntry.path} · ${formatBytes(selectedEntry.size)}`
-                : "Select a file or folder to run operations."}
-            </p>
-          </div>
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Filter files"
-            className="w-[180px] rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-xs text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20"
-          />
+          ) : null}
         </div>
 
         <div className="min-h-0 flex-1 px-3.5 py-2.5">
@@ -665,7 +669,7 @@ export function FileBrowser({ host }: FileBrowserProps) {
         title="Delete remote entry"
         description={
           deleteTarget
-            ? `Delete ${deleteTarget.path}? Non-empty folders will be rejected by the backend.`
+            ? `Delete ${deleteTarget.path} from ${host.label}? Only empty folders can be deleted.`
             : ""
         }
         confirmLabel="Delete"

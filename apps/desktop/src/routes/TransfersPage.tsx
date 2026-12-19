@@ -39,7 +39,7 @@ export function TransfersPage() {
         <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_auto]">
           <label className="block">
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-              Active host
+              Remote host
             </span>
             <select
               value={activeHost.id}
@@ -89,7 +89,7 @@ export function TransfersPage() {
 
       <div className="grid min-h-0 flex-1 gap-3">
         <div className="min-h-0 flex-1">
-          <FileBrowser host={activeHost} />
+          <FileBrowser key={activeHost.id} host={activeHost} />
         </div>
         <div className="min-h-[220px] max-h-[300px]">
           <TransferQueue items={queue} onClearCompleted={clearCompleted} />

@@ -11,11 +11,23 @@ test.describe("transfers page", () => {
     await expect(page.getByRole("button", { name: /deploy\.log/ }).first()).toBeVisible();
   });
 
-  test("Active host selector + Open terminal + Edit host present", async ({ page }) => {
+  test("remote host selector and host shortcuts are labeled", async ({ page }) => {
     await page.goto("/transfers");
-    await expect(page.getByText("Active host", { exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Remote host" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open terminal" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit host" })).toBeVisible();
+  });
+
+  test("switching hosts clears file actions from the earlier host", async ({ page }) => {
+    await page.goto("/transfers");
+    await page.getByRole("button", { name: /deploy\.log/ }).first().click();
+    const selectedActions = page.getByRole("group", { name: "Selected entry actions" });
+    await expect(selectedActions.getByRole("button", { name: "Delete from host…" })).toBeVisible();
+    const hosts = page.getByRole("combobox", { name: "Remote host" });
+    const secondHost = await hosts.getByRole("option").nth(1).getAttribute("value");
+    expect(secondHost).toBeTruthy();
+    await hosts.selectOption(secondHost!);
+    await expect(selectedActions).toBeHidden();
   });
 
   test("Open terminal navigates to /sessions for the active host", async ({ page }) => {
