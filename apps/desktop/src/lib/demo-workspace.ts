@@ -7,10 +7,14 @@ function readDemoWorkspace(): boolean {
     return false;
   }
   const requested = new URLSearchParams(window.location.search).get("demo");
-  if (requested === "1" || requested === "0") {
-    window.sessionStorage.setItem(DEMO_SESSION_KEY, requested);
+  try {
+    if (requested === "1" || requested === "0") {
+      window.sessionStorage.setItem(DEMO_SESSION_KEY, requested);
+    }
+    return window.sessionStorage.getItem(DEMO_SESSION_KEY) === "1";
+  } catch {
+    return false;
   }
-  return window.sessionStorage.getItem(DEMO_SESSION_KEY) === "1";
 }
 
 // The browser demo is a separate tab-local workspace. Changing profiles
@@ -23,6 +27,10 @@ function recordContent(record: unknown) {
       ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
       : value
   );
+}
+
+export function sameRecord(left: unknown, right: unknown) {
+  return recordContent(left) === recordContent(right);
 }
 
 /** Only remove exact built-ins. A reused ID or edited record is user data. */

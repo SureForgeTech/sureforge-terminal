@@ -1,4 +1,6 @@
 import { expect, test } from "./helpers";
+import { createLocalShellHostRecord, sampleHosts } from "../../apps/desktop/src/types/host";
+import { createSessionPane, createSessionTab } from "../../apps/desktop/src/types/session";
 
 // Cold-start onboarding bundle: T01 sidebar Local terminal +
 // T02 WelcomePanel + T03 ImportSshCallout + T04 demo-mode toggle +
@@ -69,6 +71,67 @@ test("keeps demo inventory and sessions out of the live workspace", async ({ pag
   await expect(demo.getByText("Your inventory is empty")).toBeVisible();
   await expect(demo.getByRole("status", { name: "Demo mode" })).toHaveCount(0);
   await expect(page.getByText("Your inventory is empty")).toBeVisible();
+});
+
+test("upgrading drops used sample tabs while keeping a real local tab and custom host", async ({ page }) => {
+  const sample = { ...sampleHosts[1], lastConnectedAt: "2026-12-02", snippetCount: 1 };
+  const real = { ...sample, id: "custom-host", label: "Saved host", hostname: "saved.example" };
+  const local = createLocalShellHostRecord();
+  const samplePane = { ...createSessionPane(sample), transport: "mock" as const, reconnectOnRestore: true };
+  const oldDemoPane = { ...createSessionPane(real, "Old demo for saved host"), transport: "mock" as const, reconnectOnRestore: true };
+  const oldDemoTab = createSessionTab(real, oldDemoPane);
+  const localPane = createSessionPane(local);
+  const sampleTab = createSessionTab(sample, samplePane);
+  const localTab = createSessionTab(local, localPane);
+  await page.addInitScript(({ hosts, panes, tabs, activeTabId }) => {
+    const flag = "legacy-fixture-installed";
+    if (sessionStorage.getItem(flag)) return;
+    sessionStorage.setItem(flag, "1");
+    localStorage.setItem("terminal-workspace-hosts", JSON.stringify({ state: { hosts }, version: 2 }));
+    localStorage.setItem("terminal-workspace-sessions", JSON.stringify({
+      state: { panes, tabs, activeTabId, commandHistory: [] },
+      version: 0,
+    }));
+  }, {
+    hosts: [sample, real, local],
+    panes: { [samplePane.id]: samplePane, [localPane.id]: localPane, [oldDemoPane.id]: oldDemoPane },
+    tabs: [sampleTab, localTab, oldDemoTab],
+    activeTabId: sampleTab.id,
+  });
+
+  await openLiveWorkspace(page);
+  await expect(page.getByText("Saved host", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Billing API", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: /^Sessions —/ }).click();
+  await expect(page.getByRole("tab", { name: /Local Shell/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /Billing API|Old demo/ })).toHaveCount(0);
+});
+
+test("upgrading an inventory with no saved sessions still removes built-ins", async ({ page }) => {
+  await page.addInitScript((hosts) => {
+    localStorage.setItem("terminal-workspace-hosts", JSON.stringify({ state: { hosts }, version: 2 }));
+  }, sampleHosts);
+  await openLiveWorkspace(page);
+  await expect(page.getByText("Your inventory is empty")).toBeVisible();
+  await expect(page.getByText("Billing API", { exact: true })).toHaveCount(0);
+});
+
+test("keeps a host with saved live SSH history after its tab was closed", async ({ page }) => {
+  const host = sampleHosts[0];
+  await page.addInitScript((savedHost) => {
+    localStorage.setItem("terminal-workspace-hosts", JSON.stringify({ state: { hosts: [savedHost] }, version: 2 }));
+    localStorage.setItem("terminal-workspace-sessions", JSON.stringify({
+      state: {
+        tabs: [], panes: {}, commandHistory: [{
+          id: "saved-command", paneId: "closed-pane", hostId: savedHost.id, transport: "ssh",
+          command: "pwd", source: "queued", createdAt: "2026-12-02",
+        }],
+      },
+      version: 0,
+    }));
+  }, host);
+  await openLiveWorkspace(page);
+  await expect(page.getByRole("list", { name: "Host inventory" }).getByText(host.label, { exact: true })).toBeVisible();
 });
 
 test.describe("T03: ImportSshCallout banner", () => {

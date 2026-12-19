@@ -1,3 +1,4 @@
+import { demoKnownHostEntry } from "../lib/demo-backend";
 import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -50,14 +51,18 @@ export const useKnownHostsStore = create<KnownHostsState>()(
     }),
     {
       name: "terminal-workspace-known-hosts",
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-known-hosts")),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-known-hosts", { requireNativeRead: true })),
       merge: (persisted, current) => {
         const saved = persisted as Partial<typeof current> | undefined;
-        return {
-          ...current,
-          ...saved,
-          knownHosts: withoutUntouchedSamples(saved?.knownHosts ?? current.knownHosts, sampleKnownHosts),
-        };
+        const records = saved?.knownHosts ?? current.knownHosts;
+        const knownHosts = demoWorkspace
+          ? records
+          : withoutUntouchedSamples(records, sampleKnownHosts).filter((record) => {
+              const demo = demoKnownHostEntry(record.hostname, record.port);
+              return record.algorithm !== demo.algorithm || record.publicKey !== demo.publicKey
+                || record.fingerprint !== demo.fingerprint;
+            });
+        return { ...current, ...saved, knownHosts };
       },
     }
   )

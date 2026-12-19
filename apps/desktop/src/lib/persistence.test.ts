@@ -166,6 +166,18 @@ describe("Tauri SQLite persistence", () => {
     ).resolves.toBe("deletion-fallback");
   });
 
+  it("does not migrate or overwrite inventory after a failed native read", async () => {
+    const native = new FakeNative({ failReads: true });
+    const { persistence, localStorage } = await loadPersistence(native);
+    const name = "terminal-workspace-hosts";
+    localStorage.setItem(name, "previous-browser-copy");
+    const storage = persistence.createTermsnipStorage(name, { requireNativeRead: true });
+    await expect(storage.getItem(name)).rejects.toThrow();
+    await expect(storage.setItem(name, "new-value")).rejects.toThrow("Workspace storage could not be read");
+    expect(native.calls).not.toContain("terminal_workspace_persistence_write_store");
+    expect(localStorage.getItem(name)).toBe("previous-browser-copy");
+  });
+
   it("#146: a native write failure rejects and does NOT shadow-write localStorage", async () => {
     const harness = await loadPersistence(
       new FakeNative({ failCommand: "terminal_workspace_persistence_write_store" })

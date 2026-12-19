@@ -184,7 +184,7 @@ export const useSnippetsStore = create<SnippetsState>()(
     }),
     {
       name: "terminal-workspace-snippets",
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-snippets")),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-snippets", { requireNativeRead: true })),
       merge: (persisted, current) => {
         const saved = persisted as Partial<typeof current> | undefined;
         return {

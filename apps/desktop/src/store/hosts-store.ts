@@ -1,4 +1,4 @@
-import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
+import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createTermsnipStorage } from "../lib/persistence";
@@ -632,7 +632,7 @@ export const useHostsStore = create<HostsState>()(
     {
       name: "terminal-workspace-hosts",
       version: 2,
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-hosts")),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-hosts", { requireNativeRead: true })),
       migrate: (persistedState) => {
         const state = persistedState as Partial<HostsState> | undefined;
 
@@ -656,7 +656,7 @@ export const useHostsStore = create<HostsState>()(
         return {
           ...currentState,
           ...(persistedState as Partial<HostsState>),
-          hosts: withoutUntouchedSamples(sortHostCollection(persistedHosts), sortHostCollection(sampleHosts)),
+          hosts: sortHostCollection(persistedHosts),
           pendingSecretCleanupIds: Array.isArray(persistedCleanups) ? persistedCleanups : [],
           // The stash is deliberately not persisted: a host deleted before a
           // quit is gone for good, and only its Keychain wipe is still owed.

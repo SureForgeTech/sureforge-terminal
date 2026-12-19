@@ -1,4 +1,4 @@
-import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
+import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createTermsnipStorage } from "../lib/persistence";
@@ -298,13 +298,13 @@ export const useKeysStore = create<KeysState>()(
     }),
     {
       name: "terminal-workspace-keys",
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-keys")),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-keys", { requireNativeRead: true })),
       merge: (persisted, current) => {
         const saved = persisted as Partial<typeof current> | undefined;
         return {
           ...current,
           ...saved,
-          keys: withoutUntouchedSamples(saved?.keys ?? current.keys, sampleKeys),
+          keys: saved?.keys ?? current.keys,
         };
       },
       // UX-13: the undo stash is session-only, but the pending Keychain

@@ -526,22 +526,22 @@ export async function globDemoSshConfigFiles(pattern: string): Promise<SshConfig
   ];
 }
 
+export function demoKnownHostEntry(hostname: string, port: number): KnownHostScanResult {
+  const algorithm = "ssh-ed25519";
+  return {
+    algorithm,
+    fingerprint: fingerprint(`${hostname}:${port}:${algorithm}`),
+    hostname,
+    port,
+    publicKey: `AAAAC3NzaC1lZDI1NTE5AAAAI${hashText(`${hostname}:${port}`)}`,
+  };
+}
+
 export async function scanDemoKnownHost(
   hostname: string,
   port: number
 ): Promise<{ entries: KnownHostScanResult[] }> {
-  const algorithm = "ssh-ed25519";
-  return {
-    entries: [
-      {
-        algorithm,
-        fingerprint: fingerprint(`${hostname}:${port}:${algorithm}`),
-        hostname,
-        port,
-        publicKey: `AAAAC3NzaC1lZDI1NTE5AAAAI${hashText(`${hostname}:${port}`)}`,
-      },
-    ],
-  };
+  return { entries: [demoKnownHostEntry(hostname, port)] };
 }
 
 export async function executeDemoSnippetOnHosts(

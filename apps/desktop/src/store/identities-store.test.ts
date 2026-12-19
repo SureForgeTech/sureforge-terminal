@@ -130,7 +130,7 @@ describe("identities-store", () => {
     expect(useIdentitiesStore.getState().removeIdentity("does-not-exist")).toBeUndefined();
   });
 
-  it("ensureMigrated stamps every keyable host with an identityId", () => {
+  it("ensureMigrated stamps every keyable host with an identityId", async () => {
     // Strip identityId from the sample hosts to simulate a pre-batch-1 install.
     const strippedHosts = sampleHosts.map((host) => {
       const next = { ...host };
@@ -144,7 +144,7 @@ describe("identities-store", () => {
       migrationCompleted: false,
     });
 
-    useIdentitiesStore.getState().ensureMigrated();
+    await useIdentitiesStore.getState().ensureMigrated();
 
     const hosts = useHostsStore.getState().hosts;
     const identities = useIdentitiesStore.getState().identities;
@@ -161,15 +161,15 @@ describe("identities-store", () => {
     }
   });
 
-  it("ensureMigrated is idempotent — second call does nothing extra", () => {
+  it("ensureMigrated is idempotent — second call does nothing extra", async () => {
     useIdentitiesStore.setState({
       ...initialIdentitiesState,
       identities: [],
       migrationCompleted: false,
     });
-    useIdentitiesStore.getState().ensureMigrated();
+    await useIdentitiesStore.getState().ensureMigrated();
     const firstIdentitiesCount = useIdentitiesStore.getState().identities.length;
-    useIdentitiesStore.getState().ensureMigrated();
+    await useIdentitiesStore.getState().ensureMigrated();
     expect(useIdentitiesStore.getState().identities.length).toBe(firstIdentitiesCount);
   });
 });

@@ -999,6 +999,7 @@ export const useSessionsStore = create<SessionsState>()(
         };
       },
       merge: (persistedState, currentState) => {
+        if (persistedState === undefined) return currentState;
         const persistedWorkspace = sanitizePersistedWorkspace(
           persistedState as Pick<
             SessionWorkspaceState,
