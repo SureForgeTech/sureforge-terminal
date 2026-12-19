@@ -48,7 +48,8 @@ export function TerminalTabView({
 
   useEffect(() => {
     const button = activeTabId ? tabButtons.current.get(activeTabId) : undefined;
-    if (button?.getClientRects().length) button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const card = button?.parentElement;
+    if (card?.getClientRects().length) card.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId, tabs.length]);
 
   const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {

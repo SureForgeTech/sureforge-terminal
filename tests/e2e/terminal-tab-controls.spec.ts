@@ -58,7 +58,8 @@ test("20 tabs stay in one row with keyboard access and a searchable list", async
   await expect(plus).toBeInViewport();
   await expect(list).toBeInViewport();
   expect((await tabList.boundingBox())!.height).toBeLessThanOrEqual(firstRow!.height + 20);
-  await expect(tabs.last()).toBeInViewport();
+  await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+  await expect(tabList.getByRole("button", { name: "Close Local Shell (20)", exact: true })).toBeInViewport({ ratio: 1 });
 
   await list.press("Enter");
   const dialog = page.getByRole("dialog", { name: "All tabs" });
