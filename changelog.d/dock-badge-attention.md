@@ -1,0 +1,1 @@
+- [FIX] Use the Dock badge only for tabs that need sign-in, with an in-app link to the waiting session. (#715)
