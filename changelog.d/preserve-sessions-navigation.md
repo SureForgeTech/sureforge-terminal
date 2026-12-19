@@ -1,0 +1,1 @@
+- [FIX] Keep running terminals and their screen contents intact when switching workspace modules. (#702)

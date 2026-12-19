@@ -25,9 +25,10 @@ import { TerminalTabView } from "./TerminalTabView";
 
 interface TerminalWorkspaceProps {
   launchHost?: HostRecord;
+  visible: boolean;
 }
 
-export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
+export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
   const [showDetails, setShowDetails] = useState(false);
@@ -44,6 +45,9 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
   // clicked tab id + cursor coordinates so the menu renders at the
   // press point. null = closed.
   const [tabMenu, setTabMenu] = useState<TabContextMenuPayload | null>(null);
+  if (!visible && tabMenu) {
+    setTabMenu(null);
+  }
   const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   // Broadcast: what you type goes to every pane taking part, so the same
@@ -63,7 +67,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
     () => {
       // Without a registered terminal there is nothing that can receive a
       // broadcast, whatever the sessions say.
-      if (senderCount === 0) {
+      if (!visible || senderCount === 0) {
         return [];
       }
       return selectLiveBroadcastPanes(
@@ -71,7 +75,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
         (paneId) => Boolean(activeTab?.paneIds.includes(paneId)) && hasBroadcastSender(paneId)
       );
     },
-    [activeTab?.paneIds, sessionPanes, senderCount]
+    [activeTab?.paneIds, sessionPanes, senderCount, visible]
   );
   // The membership follows the live panes: a session that opens joins the
   // broadcast, and a session that closes leaves it. Without this the banner
@@ -282,12 +286,12 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
           </div>
 
           {tabs.filter((tab) => visitedTabIds.includes(tab.id)).map((tab) => {
-            const visible = tab.id === activeTab.id;
+            const paneVisible = visible && tab.id === activeTab.id;
             return (
               <div
                 key={tab.id}
-                hidden={!visible}
-                className={visible ? "flex min-h-0 min-w-0 flex-1 flex-col" : undefined}
+                hidden={!paneVisible}
+                className={paneVisible ? "flex min-h-0 min-w-0 flex-1 flex-col" : undefined}
               >
                 <SplitLayout
                   direction={tab.splitDirection}
@@ -305,8 +309,8 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                         <TerminalPane
                           host={host}
                           pane={pane}
-                          active={visible && tab.activePaneId === pane.id}
-                          visible={visible}
+                          active={paneVisible && tab.activePaneId === pane.id}
+                          visible={paneVisible}
                           onActivate={() => selectPane(tab.id, pane.id)}
                           onSplit={() => splitTab(tab.id, host)}
                           onClose={() => closePane(tab.id, pane.id)}

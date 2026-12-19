@@ -1,6 +1,6 @@
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
-import { useEffect } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, useEffect, useState } from "react";
+import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAppShellTheme } from "../../hooks/useAppShellTheme";
 import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
@@ -49,7 +49,11 @@ export function formatAppTitle(host: { label: string; protocol: HostProtocol } |
   return host ? `${APP_TITLE} — ${host.label} (${formatHostProtocol(host.protocol)})` : APP_TITLE;
 }
 
-export function AppShell() {
+interface AppShellProps {
+  renderSessions?: (visible: boolean) => ReactNode;
+}
+
+export function AppShell({ renderSessions }: AppShellProps) {
   useAppShellTheme();
   useCommandPalette();
   useKeyboardCheatsheet();
@@ -65,6 +69,11 @@ export function AppShell() {
   useAutoUpdateCheck();
 
   const location = useLocation();
+  const sessionsVisible = useMatch("/sessions") !== null;
+  const [sessionsVisited, setSessionsVisited] = useState(false);
+  if (sessionsVisible && !sessionsVisited) {
+    setSessionsVisited(true);
+  }
   const navigate = useNavigate();
   const palette = useCommandPaletteRows();
   const { setPaletteQuery, setPaletteSelectedIndex, inputRef, activeSessionTab } = palette;
@@ -476,18 +485,25 @@ export function AppShell() {
                 workspaceDensity === "compact" ? "px-4 py-3" : "px-5 py-4"
               )}
             >
-              {/*
-                #UX-3: a render crash inside any single route view is caught
-                here and recovers in place, so a bad surface never white-screens
-                the whole shell (and never disturbs live terminal sessions in
-                other tabs).
-              */}
-              <ErrorBoundary
-                resetKey={location.pathname}
-                fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
-              >
-                <Outlet />
-              </ErrorBoundary>
+              {/* Keep the session views and their live streams attached while another module is open. */}
+              {renderSessions && (sessionsVisible || sessionsVisited) ? (
+                <div className="h-full min-h-0" hidden={!sessionsVisible}>
+                  <ErrorBoundary
+                    resetKey={sessionsVisible ? "sessions" : "hidden"}
+                    fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                  >
+                    {renderSessions(sessionsVisible)}
+                  </ErrorBoundary>
+                </div>
+              ) : null}
+              {!sessionsVisible || !renderSessions ? (
+                <ErrorBoundary
+                  resetKey={location.pathname}
+                  fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                >
+                  <Outlet />
+                </ErrorBoundary>
+              ) : null}
             </div>
           </div>
         </main>
