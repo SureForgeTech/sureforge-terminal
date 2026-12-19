@@ -1,6 +1,8 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { launchHostSession } from "../../lib/launch-host-session";
+import { SIDEBAR_WIDTH } from "../../lib/panel-widths";
+import { PanelResizeHandle } from "./PanelResizeHandle";
 import { navigationItems } from "../../lib/navigation";
 import { selectMostRecentlyConnectedHosts } from "../../lib/recents";
 import { cn } from "../../lib/utils";
@@ -82,15 +84,18 @@ const NAV_ICONS: Record<string, ReactNode> = {
   ),
 };
 
-export function Sidebar() {
+export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const hosts = useHostsStore((state) => state.hosts);
   const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
   const sidebarSearch = useAppStore((state) => state.sidebarSearch);
   const setSidebarSearch = useAppStore((state) => state.setSidebarSearch);
-  const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
+  const sidebarWidth = useAppStore((state) => state.sidebarWidth);
+  const setSidebarWidth = useAppStore((state) => state.setSidebarWidth);
+  const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const workspaceDensity = useAppStore((state) => state.workspaceDensity);
+  const width = previewWidth ?? sidebarWidth ?? (workspaceDensity === "compact" ? 226 : 244);
   const sessionTabs = useSessionsStore((state) => state.tabs);
   const sessionPanes = useSessionsStore((state) => state.panes);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
@@ -149,15 +154,32 @@ export function Sidebar() {
     <aside
       id="workspace-navigation"
       aria-label="Workspace sidebar"
-      hidden={sidebarCollapsed}
+      hidden={hidden}
+      style={{ "--sidebar-preferred-width": `${width}px` } as CSSProperties}
       data-density={workspaceDensity}
-      className="tw-sidebar flex w-[var(--sidebar-w)] shrink-0 flex-col px-[var(--space-shell)] py-[var(--space-shell)]"
+      className="tw-sidebar relative flex w-[var(--sidebar-w)] shrink-0 flex-col px-[var(--space-shell)] py-[var(--space-shell)]"
     >
-      {/* Header — pinned above the single scroll region. `sidebar-aux` marks
-          it for the narrow-window icon-rail collapse (globals.css). */}
-      <div className="sidebar-aux px-1.5">
-        <p className="tw-sidebar-title">Local Vault</p>
+      <div className="tw-sidebar-heading flex items-center justify-between gap-2 px-1.5">
+        <p className="tw-sidebar-title sidebar-aux">Local Vault</p>
+        <button
+          id="hide-workspace-sidebar"
+          type="button"
+          aria-label="Hide sidebar"
+          aria-controls="workspace-navigation"
+          aria-expanded="true"
+          title="Hide sidebar"
+          className="tw-workspace-action"
+          onClick={onHide}
+        >
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+            <path d="M10 4 6 8l4 4" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       </div>
+      <PanelResizeHandle
+        side="left" label="Resize sidebar" controls="workspace-navigation"
+        width={width} {...SIDEBAR_WIDTH} onPreview={setPreviewWidth} onChange={setSidebarWidth}
+      />
 
       <div className="sidebar-aux mt-2">
         <SearchInput
