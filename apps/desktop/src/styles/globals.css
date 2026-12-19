@@ -323,8 +323,36 @@ body {
 .tw-session-tabs {
   display: flex;
   gap: 0.375rem;
+  min-width: 0;
   overflow-x: auto;
   padding: 0.125rem 0.125rem 0.25rem;
+}
+
+.tw-tooltip-anchor {
+  position: relative;
+  flex: none;
+}
+
+.tw-control-tooltip {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  width: max-content;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #64748b;
+  border-radius: var(--radius-control);
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.75rem;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tw-tooltip-anchor:hover .tw-control-tooltip,
+.tw-tooltip-anchor:focus-within .tw-control-tooltip {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .tw-session-tab {

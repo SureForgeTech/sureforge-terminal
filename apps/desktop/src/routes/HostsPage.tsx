@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useHosts } from "../hooks/useHosts";
 import { useListKeyboardNavigation } from "../hooks/useListKeyboardNavigation";
 import { describeHostRuntime, formatEnvironmentVariables, formatHostAddress, formatRelativeTime } from "../lib/utils";
@@ -75,6 +75,11 @@ export function parseQuickConnect(
 
 export function HostsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const quickConnectInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (location.state?.focusQuickConnect) quickConnectInput.current?.focus();
+  }, [location]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeGroup, setActiveGroup] = useState("all");
   const [activeTag, setActiveTag] = useState("all");
@@ -429,6 +434,7 @@ export function HostsPage() {
             ssh
           </span>
           <input
+            ref={quickConnectInput}
             value={quickConnect}
             onChange={(event) => setQuickConnect(event.target.value)}
             placeholder="user@host -p 22"
@@ -439,7 +445,7 @@ export function HostsPage() {
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-slate-100 outline-none placeholder:text-slate-500"
+            className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-slate-100 rounded-control placeholder:text-slate-400"
           />
           <button
             type="submit"

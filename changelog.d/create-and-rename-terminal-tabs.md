@@ -1,0 +1,1 @@
+- [FEATURE] Open, find, and rename terminal tabs, and choose a saved or new host from the File menu. (#710)

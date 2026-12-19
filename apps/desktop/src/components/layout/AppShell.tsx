@@ -10,6 +10,7 @@ import { useKeyboardCheatsheet } from "../../hooks/useKeyboardCheatsheet";
 import { KeyboardCheatsheet } from "../common/KeyboardCheatsheet";
 import { FirstRunTour } from "../common/FirstRunTour";
 import { isTauriRuntime } from "../../lib/backend-runtime";
+import { openNewLocalTab } from "../../lib/launch-host-session";
 import { navigationItems } from "../../lib/navigation";
 import { MENU_EVENT_NAME } from "../../lib/tauri-events";
 import { formatPrimaryShortcut, isPrimaryShortcut } from "../../lib/shortcuts";
@@ -97,7 +98,6 @@ export function AppShell({ renderSessions }: AppShellProps) {
   }, [hasSessions, terminalFocus, setTerminalFocus]);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
   const selectSessionTab = useSessionsStore((state) => state.selectTab);
-  const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   const activeItem =
     navigationItems.find((item) => location.pathname.startsWith(item.path)) ?? navigationItems[0];
   const commandPaletteOpen = useAppStore((state) => state.commandPaletteOpen);
@@ -184,23 +184,13 @@ export function AppShell({ renderSessions }: AppShellProps) {
           break;
         }
         case "menu:new-tab":
-          // Open the palette so the user can type-to-connect. There is no
-          // single canonical "new tab" action in this app — every tab is
-          // bound to a host record.
-          openCommandPalette();
-          navigate("/sessions");
+          closeCommandPalette();
+          navigate(`/sessions?tabId=${openNewLocalTab()}`, { state: { focusNewTerminal: true } });
           break;
-        case "menu:duplicate-tab": {
-          if (!activeSessionTab) {
-            break;
-          }
-          const host = hosts.find((entry) => entry.id === activeSessionTab.hostId);
-          if (host) {
-            duplicateSession(host, host.label);
-            navigate(`/sessions?tabId=${activeSessionTab.id}`);
-          }
+        case "menu:open-host":
+          closeCommandPalette();
+          navigate("/hosts", { state: { focusQuickConnect: true } });
           break;
-        }
         case "menu:close-tab": {
           if (activeSessionTab) {
             // UX-3: route through the transfer close guard instead of closing
@@ -275,8 +265,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
   }, [
     activeSessionTab,
     activeSessionTabId,
-    duplicateSession,
-    hosts,
+    closeCommandPalette,
     navigate,
     openCommandPalette,
     requestTabClose,

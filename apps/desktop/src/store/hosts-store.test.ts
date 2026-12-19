@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useGroupSettingsStore } from "./group-settings-store";
-import { defaultHostKeyPolicy, defaultHostProtocol, emptyHostFormValues, sampleHosts } from "../types/host";
+import { createLocalShellHostRecord, defaultHostKeyPolicy, defaultHostProtocol, emptyHostFormValues, LOCAL_SHELL_HOST_ID, sampleHosts } from "../types/host";
 import {
   applyHostFilters,
   createHostRecord,
@@ -17,6 +17,40 @@ const initialHostsState = useHostsStore.getState();
 
 afterEach(() => {
   useHostsStore.setState(initialHostsState);
+});
+
+it("creates a local shell without reusing or altering a host with the reserved ID", () => {
+  const networkHost = { ...sampleHosts[0], id: LOCAL_SHELL_HOST_ID };
+  const customLocalShell = {
+    ...createLocalShellHostRecord(),
+    id: `${LOCAL_SHELL_HOST_ID}-2`,
+    environment: { SHELL_PROFILE: "custom" },
+  };
+  useHostsStore.setState({ hosts: [networkHost, customLocalShell] });
+
+  const newHost = useHostsStore.getState().ensureLocalShellHost();
+  expect(newHost.protocol).toBe("localShell");
+  expect(newHost.id).toBe(`${LOCAL_SHELL_HOST_ID}-3`);
+  expect(newHost.environment).toEqual(createLocalShellHostRecord().environment);
+  expect(useHostsStore.getState().hosts).toContainEqual(networkHost);
+  expect(useHostsStore.getState().hosts).toContainEqual(customLocalShell);
+  expect(useHostsStore.getState().ensureLocalShellHost().id).toBe(newHost.id);
+});
+
+it("keeps group startup settings out of the default local shell", () => {
+  const profile = createLocalShellHostRecord();
+  const initialGroups = useGroupSettingsStore.getState().groupSettings;
+  try {
+    useGroupSettingsStore.getState().setGroupSettings(profile.group, { environment: { SHELL_PROFILE: "group" } });
+    useHostsStore.setState({ hosts: [profile] });
+
+    const newHost = useHostsStore.getState().ensureLocalShellHost();
+    expect(newHost.group).toBe("");
+    expect(newHost.id).not.toBe(profile.id);
+    expect(useHostsStore.getState().hosts).toContainEqual(profile);
+  } finally {
+    useGroupSettingsStore.setState({ groupSettings: initialGroups });
+  }
 });
 
 describe("hosts store helpers", () => {

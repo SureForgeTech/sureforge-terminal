@@ -5,7 +5,7 @@ import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import { isTauriRuntime } from "../lib/backend-runtime";
 import { clearNativeHostSecrets } from "../lib/native-secrets";
-import { useGroupSettingsStore } from "./group-settings-store";
+import { applyGroupSettings, groupSettingsFor, useGroupSettingsStore } from "./group-settings-store";
 import { buildHostSearchText, parseEnvironmentVariables, splitCommaList } from "../lib/utils";
 import {
   createLocalShellHostRecord,
@@ -603,14 +603,31 @@ export const useHostsStore = create<HostsState>()(
           created: false,
         };
         set((state) => {
-          const existing = state.hosts.find(
-            (host) => host.id === LOCAL_SHELL_HOST_ID
-          );
+          const localShell = createLocalShellHostRecord();
+          const groups = useGroupSettingsStore.getState().groupSettings;
+          const isPlainLocalShell = (host: HostRecord) => {
+            if (host.protocol !== "localShell") return false;
+            const effectiveHost = applyGroupSettings(host, groupSettingsFor(groups, host.group));
+            return !effectiveHost.jumpHostId && Object.entries(effectiveHost.environment).every(
+              ([key, value]) => localShell.environment[key] === value,
+            );
+          };
+          let id = LOCAL_SHELL_HOST_ID;
+          let existing = state.hosts.find((host) => host.id === id);
+          // Keep any user-edited profile intact and use an unmodified shell for quick launch.
+          for (let suffix = 2; existing && !isPlainLocalShell(existing); suffix += 1) {
+            id = `${LOCAL_SHELL_HOST_ID}-${suffix}`;
+            existing = state.hosts.find((host) => host.id === id);
+          }
           if (existing) {
             slot.record = existing;
             return state;
           }
-          const fresh = createLocalShellHostRecord();
+          const fresh = {
+            ...localShell,
+            id,
+            group: isPlainLocalShell(localShell) ? localShell.group : "",
+          };
           slot.record = fresh;
           slot.created = true;
           return {
