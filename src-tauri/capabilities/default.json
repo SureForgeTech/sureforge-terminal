@@ -9,7 +9,9 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-close",
+    "core:window:allow-internal-toggle-maximize",
     "core:window:allow-set-title",
+    "core:window:allow-start-dragging",
     "log:default"
   ]
 }
