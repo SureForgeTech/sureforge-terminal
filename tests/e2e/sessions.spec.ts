@@ -146,10 +146,73 @@ test.describe("sessions page", () => {
     await page.getByRole("link", { name: /^Sessions —/ }).click();
     await expect(page.getByText("mock · connected")).toBeVisible();
     expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true);
-    await input.press(primaryShortcut("f"));
+    await expect(input).toBeFocused();
+    await page.keyboard.press(primaryShortcut("3"));
+    await expect(page).toHaveURL(/\/sessions/);
+    await page.keyboard.press(primaryShortcut("f"));
     const find = page.getByRole("textbox", { name: "Find in terminal scrollback" });
     await find.fill(draft);
     await expect(page.getByText("1/1", { exact: true })).toBeVisible();
+  });
+
+  test("returning to Sessions leaves focus in an open command palette", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await page.getByRole("button", { name: /Command Palette/ }).click();
+    const query = page.getByPlaceholder(/Search hosts, sessions, snippets/i);
+    await expect(query).toBeFocused();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/sessions/);
+    await expect(query).toBeFocused();
+    await page.keyboard.type("hosts");
+    await expect(query).toHaveValue("hosts");
+
+    await page.keyboard.press("Escape");
+    await expect(query).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+    await page.keyboard.press(primaryShortcut("3"));
+    await expect(page).toHaveURL(/\/sessions/);
+  });
+
+  test("closing the keyboard shortcuts dialog restores the returning terminal", async ({ page }) => {
+    await page.goto("/hosts");
+    const open = page.getByRole("button", { name: "Open", exact: true }).first();
+    await open.click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await open.focus();
+    await page.keyboard.press("?");
+    const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(dialog).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/sessions/);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
+  });
+
+  test("browser history focuses the tab named in the Sessions URL", async ({ page }) => {
+    await page.goto("/hosts");
+    const open = (name: string) => page.getByRole("listitem").filter({ hasText: name })
+      .getByRole("button", { name: "Open", exact: true });
+    const sessions = page.getByRole("tablist", { name: "Terminal sessions" });
+
+    await open("Billing API").click();
+    await expect(sessions.getByRole("tab", { name: /Billing API/ })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await open("Production Gateway").click();
+    await expect(sessions.getByRole("tab", { name: /Production Gateway/ })).toHaveAttribute("aria-selected", "true");
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/hosts/);
+    await page.goBack();
+    await expect(sessions.getByRole("tab", { name: /Billing API/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel").getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   });
 
   test("Command history toolbar renders the search field and Clear button", async ({ page }) => {

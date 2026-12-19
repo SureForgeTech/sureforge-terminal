@@ -4747,51 +4747,18 @@ fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .select_all()
         .build()?;
 
-    // The View submenu's section items and accelerators must mirror
-    // navigationItems in apps/desktop/src/lib/navigation.ts: AppKit gives
-    // menu key-equivalents precedence over the webview keydown handler, so a
-    // mismatch here silently wins in the native shell (issue #454 review).
+    // Keep number shortcuts in the webview, where they honor the shortcut
+    // preference and leave focused text fields and terminals alone. Native
+    // menu accelerators would consume those keystrokes before the webview.
     let view_submenu = SubmenuBuilder::new(app, "View")
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-hosts", "Hosts")
-                .accelerator("CmdOrCtrl+1")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-sessions", "Sessions")
-                .accelerator("CmdOrCtrl+2")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-snippets", "Snippets")
-                .accelerator("CmdOrCtrl+3")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-keys", "Keys")
-                .accelerator("CmdOrCtrl+4")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-runbooks", "Runbooks")
-                .accelerator("CmdOrCtrl+5")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-transfers", "Transfers")
-                .accelerator("CmdOrCtrl+6")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-tunnels", "Tunnels")
-                .accelerator("CmdOrCtrl+7")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-settings", "Settings")
-                .accelerator("CmdOrCtrl+8")
-                .build(app)?,
-        )
+        .item(&MenuItemBuilder::with_id("menu:nav-hosts", "Hosts").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-sessions", "Sessions").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-snippets", "Snippets").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-keys", "Keys").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-runbooks", "Runbooks").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-transfers", "Transfers").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-tunnels", "Tunnels").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-settings", "Settings").build(app)?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("menu:command-palette", "Command Palette")

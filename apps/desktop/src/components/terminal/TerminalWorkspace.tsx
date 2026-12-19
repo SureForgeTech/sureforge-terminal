@@ -41,10 +41,11 @@ function subscribeToSessionWidth(onChange: () => void) {
 
 interface TerminalWorkspaceProps {
   launchHost?: HostRecord;
+  requestedTabId: string | null;
   visible: boolean;
 }
 
-export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProps) {
+export function TerminalWorkspace({ launchHost, requestedTabId, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
   const [quickConnectQuery, setQuickConnectQuery] = useState("");
   const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
@@ -153,6 +154,8 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
 
   const activeHost = hosts[activeTab.hostId];
   const activePane = panes[activeTab.activePaneId];
+  // A history entry can select a different tab after the workspace becomes visible.
+  const returnFocusTab = tabs.find(({ id }) => id === requestedTabId) ?? activeTab;
 
   // T08 actions — Close others / Close to the right are derived from
   // the current tabs array. We snapshot the array before iterating so
@@ -346,6 +349,8 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
                           pane={pane}
                           active={paneVisible && tab.activePaneId === pane.id}
                           visible={paneVisible}
+                          workspaceVisible={visible}
+                          restoreFocusOnReturn={tab.id === returnFocusTab.id && pane.id === returnFocusTab.activePaneId}
                           onActivate={() => selectPane(tab.id, pane.id)}
                           onSplit={() => splitTab(tab.id, host)}
                           onClose={() => closePane(tab.id, pane.id)}

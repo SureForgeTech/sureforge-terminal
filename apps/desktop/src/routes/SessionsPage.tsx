@@ -149,7 +149,7 @@ export function SessionsPage({ visible }: { visible: boolean }) {
         </div>
       </details>
       <div className="min-h-0 flex-1">
-        <TerminalWorkspace launchHost={selectedHost} visible={visible} />
+        <TerminalWorkspace launchHost={selectedHost} requestedTabId={tabId} visible={visible} />
       </div>
     </section>
   );

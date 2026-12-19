@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "xterm/css/xterm.css";
 import { detectSystemColorScheme, resolveTerminalTheme, type TerminalThemeMode } from "../../lib/terminal-themes";
 import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/terminal-fonts";
@@ -20,12 +20,14 @@ interface TerminalPaneProps {
   pane: SessionPane;
   active: boolean;
   visible?: boolean;
+  workspaceVisible?: boolean;
+  restoreFocusOnReturn?: boolean;
   onActivate: () => void;
   onSplit: () => void;
   onClose: () => void;
 }
 
-export function TerminalPane({ host, pane, active, visible = true, onActivate, onSplit, onClose }: TerminalPaneProps) {
+export function TerminalPane({ host, pane, active, visible = true, workspaceVisible = true, restoreFocusOnReturn = false, onActivate, onSplit, onClose }: TerminalPaneProps) {
   const terminalThemeName = useAppStore((state) => state.terminalTheme);
   // The font picker: the terminal's family and size are a preference, not a
   // constant, so a person whose font is not on this machine — or whose
@@ -60,6 +62,32 @@ export function TerminalPane({ host, pane, active, visible = true, onActivate, o
     [terminalThemeName, systemColorScheme]
   );
   const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize });
+
+  const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
+  const workspaceFocus = useRef<{ wasVisible: boolean; pending: "return" | "dialog" | null }>({
+    wasVisible: workspaceVisible,
+    pending: null,
+  });
+  useEffect(() => {
+    const focus = workspaceFocus.current;
+    const returned = workspaceVisible && !focus.wasVisible;
+    focus.wasVisible = workspaceVisible;
+    if (!workspaceVisible || !restoreFocusOnReturn) {
+      focus.pending = null;
+      return;
+    }
+    if (returned) focus.pending = "return";
+    if (!focus.pending) return;
+    // Returning through history can leave a dialog open over Sessions.
+    if (keyboardDialogOpen || document.querySelector('[aria-modal="true"]')) {
+      focus.pending = "dialog";
+      return;
+    }
+    if (!active) return;
+    const canFocus = focus.pending === "return" || document.activeElement === document.body;
+    focus.pending = null;
+    if (canFocus) terminalRef.current?.focus();
+  }, [active, keyboardDialogOpen, restoreFocusOnReturn, terminalRef, workspaceVisible]);
 
   // #510: screen reader support. The setting reaches open terminals, and
   // connection changes in the active pane are announced once each.
