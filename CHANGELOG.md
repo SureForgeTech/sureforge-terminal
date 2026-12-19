@@ -27,6 +27,18 @@ a dated version section at release time.
 
 - None.
 
+## 0.5.0 — 2026-12-19
+
+### [FEATURE]
+
+- Collapse the left sidebar and right session details independently (#701)
+
+### [FIX]
+
+- Advertise local terminal capabilities to interactive tools and keep Control-F available to macOS shells. (#696)
+- Preserve terminal output and in-progress input when switching session tabs. (#698)
+- Keep running terminals and their screen contents intact when switching workspace modules. (#702)
+
 ## 0.4.1 — 2026-12-18
 
 ### [FIX]
