@@ -12,7 +12,8 @@ it("waits for a single native inventory migration before accepting new saves", a
   const newHost = { ...existing, id: "new-host", hostname: "new.example" };
   const native = new Map<string, string>();
   const browser = new Map([[name, JSON.stringify({ state: { hosts: [existing] }, version: 2 })]]);
-  const firstWrite = Promise.withResolvers<void>();
+  let finishFirstWrite!: () => void;
+  const firstWrite = new Promise<void>((resolve) => { finishFirstWrite = resolve; });
   let hostReads = 0;
   let heldWrite = false;
   vi.stubGlobal("window", { localStorage: {
@@ -33,7 +34,7 @@ it("waits for a single native inventory migration before accepting new saves", a
       if (!command.endsWith("write_store")) throw new Error(command);
       if (store === name && !heldWrite) {
         heldWrite = true;
-        await firstWrite.promise;
+        await firstWrite;
       }
       native.set(store, payload);
     },
@@ -48,7 +49,7 @@ it("waits for a single native inventory migration before accepting new saves", a
     expect(hostReads).toBe(1);
     expect(opened).toBe(false);
   } finally {
-    firstWrite.resolve();
+    finishFirstWrite();
     await startup;
   }
   await useHostsStore.setState({ hosts: [...useHostsStore.getState().hosts, newHost] });

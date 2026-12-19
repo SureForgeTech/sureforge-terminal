@@ -86,11 +86,12 @@ describe("live workspace inventory", () => {
   it("waits for startup inventory cleanup to finish saving before releasing the workspace", async () => {
     await prepareWorkspace();
     useHostsStore.setState({ hosts: [sampleHosts[0]] });
-    const saved = Promise.withResolvers<void>();
+    let finishSave!: () => void;
+    const saved = new Promise<void>((resolve) => { finishSave = resolve; });
     const originalSetState = useHostsStore.setState;
     const cleanupWrite = vi.spyOn(useHostsStore, "setState").mockImplementationOnce((state) => {
       originalSetState(state);
-      return saved.promise;
+      return saved;
     });
     let opened = false;
     const startup = prepareWorkspace().then(() => { opened = true; });
@@ -98,7 +99,7 @@ describe("live workspace inventory", () => {
       await vi.waitFor(() => expect(cleanupWrite).toHaveBeenCalledOnce());
       expect(opened).toBe(false);
     } finally {
-      saved.resolve();
+      finishSave();
       await startup;
       cleanupWrite.mockRestore();
       useHostsStore.setState({ hosts: [] });
