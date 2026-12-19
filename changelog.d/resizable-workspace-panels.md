@@ -1,1 +1,0 @@
-- [FIX] Make both workspace panels resizable, put hide controls inside them, and add a terminal focus view. (#707)

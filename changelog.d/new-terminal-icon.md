@@ -1,1 +1,0 @@
-- [FIX] Give Terminal a new app icon for macOS and the browser. (#706)
