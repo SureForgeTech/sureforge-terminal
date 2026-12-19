@@ -1,0 +1,1 @@
+- [FIX] Focus the first Add Host field and show validation errors after a save attempt. (#689)

@@ -105,6 +105,7 @@ describe("the host editor and the group's settings", () => {
       />
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(screen.getByText("A username is required.")).toBeTruthy();
   });
 

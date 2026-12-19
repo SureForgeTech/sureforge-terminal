@@ -36,7 +36,7 @@ test.describe("hosts page", () => {
     await page.getByRole("button", { name: "Add host" }).click();
     await expect(page.getByRole("heading", { name: "Add Host" })).toBeVisible();
     // Required fields are present.
-    await expect(page.getByText("Label", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Label", exact: true })).toBeVisible();
     await expect(page.getByText("Protocol", { exact: true }).first()).toBeVisible();
     // Cancel closes the modal without persisting.
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -70,21 +70,18 @@ test.describe("hosts page", () => {
     await expect(confirmation).toHaveCount(0);
   });
 
-  test("Add host: empty Label keeps Create host disabled (form-validation regression guard)", async ({
-    page,
-  }) => {
+  test("Add host shows required fields after an incomplete submission", async ({ page }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Add host" }).click();
-    // Label is empty by default — Create button must be disabled until
-    // the user supplies one.
-    await expect(page.getByRole("button", { name: "Create host" })).toBeDisabled();
+    const create = page.getByRole("button", { name: "Create host" });
+    await create.click();
+    await expect(page.getByPlaceholder("Production Gateway")).toBeFocused();
     await page.getByPlaceholder("Production Gateway").fill("L");
     await page.getByPlaceholder("bastion.acme.internal").fill("h");
-    // A username is required for SSH too: no "root" is assumed anywhere,
-    // so the form stays invalid until one is typed.
-    await expect(page.getByRole("button", { name: "Create host" })).toBeDisabled();
+    await create.click();
+    await expect(page.getByPlaceholder("ops")).toBeFocused();
     await page.getByPlaceholder("ops").fill("u");
-    await expect(page.getByRole("button", { name: "Create host" })).toBeEnabled();
+    await expect(page.getByText("A username is required.")).toBeHidden();
   });
 
   test("Edit existing host shows the populated form", async ({ page }) => {

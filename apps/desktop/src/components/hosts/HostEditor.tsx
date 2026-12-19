@@ -116,6 +116,7 @@ function HostEditorContent({
   // for set trust/jump values). Collapsing only hides the section —
   // `values` keeps everything that was typed.
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [validationRequested, setValidationRequested] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const nativeSecretStorage = isTauriRuntime();
   const [runtimeStatusMessage, setRuntimeStatusMessage] = useState<{
@@ -166,36 +167,19 @@ function HostEditorContent({
             ? "Mosh sessions launch through the native bridge and can reuse local SSH credentials when you store them here."
             : null;
 
-  // Form validation.
-  //
-  // The submit button used to be disabled with no explanation anywhere, so a
-  // user who left a required field blank saw a greyed-out button and no clue
-  // what was missing or which field was at fault. Each field now carries its
-  // own message, marked with aria-invalid, and the footer states how many
-  // fields still need attention.
-  const labelError = values.label.trim() ? null : "A label is required.";
-  const hostnameError =
-    supportsNetworkFields && !values.hostname.trim()
-      ? values.protocol === "serial"
-        ? "A device path is required."
-        : "A hostname is required."
-      : null;
-  const usernameError =
-    requiresUsername && !values.username.trim() && !groupUsername
-      ? "A username is required."
-      : null;
-  const portError = supportsNetworkFields
-    ? validatePortOrBaudRate(values.port, values.protocol)
-    : null;
-  const validationErrors = [labelError, hostnameError, usernameError, portError].filter(
-    (message): message is string => message !== null
-  );
+  const fieldErrors = {
+    label: values.label.trim() ? null : "A label is required.",
+    hostname: supportsNetworkFields && !values.hostname.trim()
+      ? values.protocol === "serial" ? "A device path is required." : "A hostname is required."
+      : null,
+    username: requiresUsername && !values.username.trim() && !groupUsername ? "A username is required." : null,
+    port: supportsNetworkFields ? validatePortOrBaudRate(values.port, values.protocol) : null,
+  };
+  const [labelError, hostnameError, usernameError, portError] = validationRequested
+    ? [fieldErrors.label, fieldErrors.hostname, fieldErrors.username, fieldErrors.port]
+    : [];
+  const validationCount = validationRequested ? Object.values(fieldErrors).filter(Boolean).length : 0;
 
-  const isInvalid =
-    !values.label.trim() ||
-    (supportsNetworkFields && !values.hostname.trim()) ||
-    (requiresUsername && !values.username.trim() && !groupUsername) ||
-    portError !== null;
   const jumpHostOptions = hosts.filter(
     (candidate) => candidate.id !== host?.id && candidate.protocol === "ssh"
   );
@@ -276,15 +260,15 @@ function HostEditorContent({
     <Modal
       open={open}
       title={host ? `Edit ${host.label}` : "Add Host"}
-      description="Tune connection defaults, trust policy, and local-first metadata in one dense form."
+      description="Enter the details you use to connect. Required fields are marked."
       onClose={onClose}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {validationErrors.length > 0 ? (
+          {validationCount > 0 ? (
             <p className="mr-auto text-xs text-amber-200">
-              {validationErrors.length === 1
+              {validationCount === 1
                 ? "One field still needs attention."
-                : `${validationErrors.length} fields still need attention.`}
+                : `${validationCount} fields still need attention.`}
             </p>
           ) : null}
           <button
@@ -297,7 +281,6 @@ function HostEditorContent({
           <button
             type="submit"
             form={formId}
-            disabled={isInvalid}
             className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
           >
             {host ? "Save changes" : "Create host"}
@@ -311,13 +294,11 @@ function HostEditorContent({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (isInvalid) {
-            // The inline error messages are already rendered and the footer
-            // counts them; move keyboard focus to the first offending field
-            // so the user does not have to hunt for it.
-            formRef.current
-              ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-              ?.focus();
+          const firstInvalid = Object.entries(fieldErrors).find(([, error]) => error)?.[0];
+          if (firstInvalid) {
+            setValidationRequested(true);
+            const field = formRef.current?.elements.namedItem(firstInvalid);
+            if (field instanceof HTMLElement) field.focus();
             return;
           }
 
@@ -327,8 +308,11 @@ function HostEditorContent({
       <div className="grid gap-5 md:grid-cols-2">
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">Label</span>
+            <span className="text-sm text-slate-300">Label <span aria-hidden="true">*</span></span>
             <input
+              data-modal-initial-focus
+              name="label"
+              aria-required="true"
               value={values.label}
               onChange={(event) => setValues((current) => ({ ...current, label: event.target.value }))}
               className={fieldClassName}
@@ -389,8 +373,10 @@ function HostEditorContent({
         {supportsNetworkFields ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">{hostnameLabel}</span>
+            <span className="text-sm text-slate-300">{hostnameLabel} <span aria-hidden="true">*</span></span>
             <input
+              name="hostname"
+              aria-required="true"
               value={values.hostname}
               onChange={(event) => setValues((current) => ({ ...current, hostname: event.target.value }))}
               className={fieldClassName}
@@ -409,8 +395,10 @@ function HostEditorContent({
         {supportsNetworkFields && requiresUsername ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">Username</span>
+            <span className="text-sm text-slate-300">Username {!groupUsername ? <span aria-hidden="true">*</span> : null}</span>
             <input
+              name="username"
+              aria-required={!groupUsername}
               autoComplete="username"
               value={values.username}
               onChange={(event) => setValues((current) => ({ ...current, username: event.target.value }))}
@@ -445,8 +433,10 @@ function HostEditorContent({
         {supportsNetworkFields ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">{portLabel}</span>
+            <span className="text-sm text-slate-300">{portLabel} <span aria-hidden="true">*</span></span>
             <input
+              name="port"
+              aria-required="true"
               value={values.port}
               onChange={(event) => setValues((current) => ({ ...current, port: event.target.value }))}
               className={fieldClassName}

@@ -1,12 +1,5 @@
 // @vitest-environment happy-dom
-//
-// Form validation in the host editor.
-//
-// The submit button used to be disabled with no explanation anywhere. A user
-// who left a required field blank saw a greyed-out "Create host" button and
-// no indication of what was missing or which field was at fault. Each field
-// now carries its own message, marked with aria-invalid, and the footer
-// states how many fields still need attention.
+// Cover required fields and protocol-specific validation after submission.
 //
 // Named HostEditor.validation.test so it does not collide with the sibling
 // HostEditor.test.ts (TypeScript deduplicates same-basename inputs differing
@@ -23,19 +16,24 @@ function renderEditor(onSave = vi.fn()) {
 }
 
 function inputFor(labelText: string): HTMLInputElement {
-  const label = screen.getByText(labelText).closest("label");
-  const input = label?.querySelector("input");
-  if (!input) {
-    throw new Error(`no input found for ${labelText}`);
-  }
-  return input;
+  return screen.getByRole("textbox", { name: labelText }) as HTMLInputElement;
+}
+
+function submitEditor() {
+  const form = inputFor("Label").form;
+  if (!form) throw new Error("host editor form not found");
+  fireEvent.submit(form);
 }
 
 describe("HostEditor form validation", () => {
-  it("names every missing required field on a fresh form", () => {
+  it("marks required fields on a fresh form and names errors after submit", () => {
     renderEditor();
 
-    // A fresh SSH host has no label, hostname, or username.
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const name of ["Label", "Hostname", "Username", "Port"]) {
+      expect(inputFor(name).getAttribute("aria-required")).toBe("true");
+    }
+    submitEditor();
     expect(screen.getByText("A label is required.")).toBeTruthy();
     expect(screen.getByText("A hostname is required.")).toBeTruthy();
     expect(screen.getByText("A username is required.")).toBeTruthy();
@@ -45,6 +43,7 @@ describe("HostEditor form validation", () => {
   it("marks an invalid field for assistive tech", () => {
     renderEditor();
 
+    submitEditor();
     expect(inputFor("Label").getAttribute("aria-invalid")).toBe("true");
     expect(inputFor("Hostname").getAttribute("aria-invalid")).toBe("true");
     expect(inputFor("Username").getAttribute("aria-invalid")).toBe("true");
@@ -53,6 +52,7 @@ describe("HostEditor form validation", () => {
   it("points each field's description at that field's own message", () => {
     renderEditor();
 
+    submitEditor();
     const fields = [
       ["Label", "A label is required."],
       ["Hostname", "A hostname is required."],
@@ -69,21 +69,23 @@ describe("HostEditor form validation", () => {
     }
   });
 
-  it("keeps submit disabled while a required field is missing", () => {
-    renderEditor();
-
-    const submit = screen.getByRole("button", { name: "Create host" });
-    expect(submit.hasAttribute("disabled")).toBe(true);
+  it("focuses the first invalid field and saves when required fields are filled", () => {
+    const onSave = renderEditor();
+    submitEditor();
+    expect(document.activeElement).toBe(inputFor("Label"));
+    expect(onSave).not.toHaveBeenCalled();
 
     fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
     fireEvent.change(inputFor("Hostname"), { target: { value: "gateway.internal" } });
     fireEvent.change(inputFor("Username"), { target: { value: "operator" } });
+    submitEditor();
 
-    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("clears a field's error once it is filled in", () => {
     renderEditor();
+    submitEditor();
 
     fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
 
@@ -97,6 +99,7 @@ describe("HostEditor form validation", () => {
 
     fireEvent.change(inputFor("Port"), { target: { value: "not-a-port" } });
 
+    submitEditor();
     expect(screen.getByText("Enter a number.")).toBeTruthy();
     expect(inputFor("Port").getAttribute("aria-invalid")).toBe("true");
   });
@@ -106,83 +109,20 @@ describe("HostEditor form validation", () => {
 
     fireEvent.change(inputFor("Port"), { target: { value: "70000" } });
 
+    submitEditor();
     expect(screen.getByText("Enter a port between 1 and 65535.")).toBeTruthy();
   });
 
-  it("keeps submit disabled while the port is out of range", () => {
-    // A range error that only renders is the same invisible failure as a
-    // non-numeric one: the host would save with a red message showing and
-    // then fail to connect.
-    renderEditor();
-
-    fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
-    fireEvent.change(inputFor("Hostname"), { target: { value: "gateway.internal" } });
-    fireEvent.change(inputFor("Username"), { target: { value: "operator" } });
-
-    const submit = screen.getByRole("button", { name: "Create host" });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-
-    fireEvent.change(inputFor("Port"), { target: { value: "70000" } });
-    expect(submit.hasAttribute("disabled")).toBe(true);
-
-    fireEvent.change(inputFor("Port"), { target: { value: "65535" } });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-  });
-
-  it("keeps submit disabled while the port is not a number", () => {
-    // The message alone is not enough: if the port error were not part of
-    // what blocks the save, a typo'd port would surface later as an invisible
-    // connect failure — the whole reason the field is validated here.
-    renderEditor();
-
-    fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
-    fireEvent.change(inputFor("Hostname"), { target: { value: "gateway.internal" } });
-    fireEvent.change(inputFor("Username"), { target: { value: "operator" } });
-
-    const submit = screen.getByRole("button", { name: "Create host" });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-
-    fireEvent.change(inputFor("Port"), { target: { value: "not-a-port" } });
-    expect(submit.hasAttribute("disabled")).toBe(true);
-
-    fireEvent.change(inputFor("Port"), { target: { value: "22" } });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-  });
-
-  it("requires a port before the host can be saved", () => {
-    renderEditor();
-
-    fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
-    fireEvent.change(inputFor("Hostname"), { target: { value: "gateway.internal" } });
-    fireEvent.change(inputFor("Username"), { target: { value: "operator" } });
-
-    // The field starts at the protocol's default port, so it has to be
-    // cleared to be empty.
-    fireEvent.change(inputFor("Port"), { target: { value: "" } });
-
-    expect(screen.getByText("A port is required.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create host" }).hasAttribute("disabled")).toBe(
-      true,
-    );
-  });
-
-  it("does not save a host whose port is invalid", () => {
-    // The disabled button is the first line of defence; the submit handler's
-    // own guard is the second, and it is the one a keyboard or a scripted
-    // submit reaches.
+  it.each(["70000", "not-a-port", ""])("rejects port %j at submit", (port) => {
     const onSave = renderEditor();
-
     fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
     fireEvent.change(inputFor("Hostname"), { target: { value: "gateway.internal" } });
     fireEvent.change(inputFor("Username"), { target: { value: "operator" } });
-    fireEvent.change(inputFor("Port"), { target: { value: "not-a-port" } });
+    fireEvent.change(inputFor("Port"), { target: { value: port } });
+    submitEditor();
 
-    const form = document.querySelector("form");
-    if (!form) {
-      throw new Error("host editor form not found");
-    }
-    fireEvent.submit(form);
-
+    expect(document.activeElement).toBe(inputFor("Port"));
+    expect(inputFor("Port").getAttribute("aria-invalid")).toBe("true");
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -192,6 +132,7 @@ describe("HostEditor form validation", () => {
     // when the error appears while focus is elsewhere.
     renderEditor();
 
+    submitEditor();
     expect(screen.getByText("A label is required.").getAttribute("role")).toBe("alert");
     expect(screen.getByText("A hostname is required.").getAttribute("role")).toBe("alert");
     expect(screen.getByText("A username is required.").getAttribute("role")).toBe("alert");
@@ -211,6 +152,7 @@ describe("HostEditor form validation", () => {
 
     // Serial uses the port field as a baud rate; 115200 is its default and
     // must not be rejected by the 1-65535 TCP port range.
+    submitEditor();
     expect(inputFor("Baud rate").getAttribute("value")).toBe("115200");
     expect(screen.queryByText("Enter a port between 1 and 65535.")).toBeNull();
     expect(screen.getByText("A device path is required.")).toBeTruthy();
@@ -225,6 +167,7 @@ describe("HostEditor form validation", () => {
     }
     fireEvent.change(protocol, { target: { value: "localShell" } });
 
+    submitEditor();
     expect(screen.queryByText("A hostname is required.")).toBeNull();
     expect(screen.queryByText("A username is required.")).toBeNull();
     expect(screen.getByText("A label is required.")).toBeTruthy();

@@ -44,12 +44,25 @@ test.describe("T02: cold-start WelcomePanel", () => {
     await expect(page.getByRole("link", { name: "Open demo workspace" })).toBeVisible();
   });
 
-  test("Add host CTA opens the editor", async ({ page }) => {
+  test("Add host at minimum size focuses the form and returns focus after cancel", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
     await openLiveWorkspace(page);
-    await page.getByRole("button", { name: /Add a host manually/ }).click();
-    await expect(page.getByRole("heading", { name: "Add Host" })).toBeVisible();
-    // Cancel out so we don't pollute next test's state.
-    await page.getByRole("button", { name: "Cancel" }).click();
+    const addHost = page.getByRole("button", { name: /Add a host manually/ });
+    await addHost.click();
+    const dialog = page.getByRole("dialog", { name: "Add Host" });
+    await expect(dialog.getByRole("textbox", { name: "Label" })).toBeFocused();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    const create = dialog.getByRole("button", { name: "Create host" });
+    await expect(create).toBeInViewport();
+    await create.click();
+    await expect(dialog.getByText("A label is required.")).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: "Label" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(addHost).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(addHost).toBeFocused();
   });
 });
 
