@@ -193,7 +193,7 @@ test.describe("sessions page", () => {
     await expect.poll(async () => {
       return page.locator(".tw-terminal-main").evaluate((element) => element.clientHeight);
     }).toBeGreaterThan(180);
-    await page.getByRole("button", { name: "Session details" }).click();
+    await page.getByRole("button", { name: "Show session details" }).click();
     await expect(details).toBeVisible();
   });
 

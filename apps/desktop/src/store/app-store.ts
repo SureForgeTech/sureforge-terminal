@@ -1,3 +1,4 @@
+import { restorePanelWidth, SESSION_DETAILS_WIDTH, SIDEBAR_WIDTH } from "../lib/panel-widths";
 import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
@@ -30,7 +31,9 @@ interface AppState {
   cheatsheetOpen: boolean;
   workspaceDensity: WorkspaceDensity;
   sidebarCollapsed: boolean;
+  sidebarWidth: number | null;
   sessionDetailsOpen: boolean | null;
+  sessionDetailsWidth: number | null;
   sectionShortcutsEnabled: boolean;
   demoModeEnabled: boolean;
   terminalTheme: TerminalThemeName;
@@ -85,7 +88,11 @@ interface AppState {
   openCheatsheet: () => void;
   closeCheatsheet: () => void;
   setWorkspaceDensity: (density: WorkspaceDensity) => void;
+  terminalFocus: boolean;
+  setTerminalFocus: (focused: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
+  setSidebarWidth: (width: number) => void;
+  setSessionDetailsWidth: (width: number) => void;
   setSessionDetailsOpen: (open: boolean) => void;
   setSectionShortcutsEnabled: (enabled: boolean) => void;
   setTerminalTheme: (theme: TerminalThemeName) => void;
@@ -117,7 +124,9 @@ interface PersistedAppState {
   sectionShortcutsEnabled: boolean;
   workspaceDensity: WorkspaceDensity;
   sidebarCollapsed: boolean;
+  sidebarWidth: number | null;
   sessionDetailsOpen: boolean | null;
+  sessionDetailsWidth: number | null;
   terminalTheme: TerminalThemeName;
   /**
    * The terminal's font family and size. The parity matrix named the font
@@ -172,7 +181,9 @@ export function buildBaselineDefaults(state: Partial<PersistedAppState>): Persis
   return {
     workspaceDensity: state.workspaceDensity ?? "compact",
     sidebarCollapsed: state.sidebarCollapsed ?? false,
+    sidebarWidth: restorePanelWidth(state.sidebarWidth, SIDEBAR_WIDTH),
     sessionDetailsOpen: state.sessionDetailsOpen ?? null,
+    sessionDetailsWidth: restorePanelWidth(state.sessionDetailsWidth, SESSION_DETAILS_WIDTH),
     sectionShortcutsEnabled: state.sectionShortcutsEnabled ?? true,
     terminalTheme: safeTerminalTheme,
     terminalFont: isKnownTerminalFont(state.terminalFont) ? state.terminalFont : DEFAULT_TERMINAL_FONT,
@@ -244,7 +255,10 @@ export const useAppStore = create<AppState>()(
       cheatsheetOpen: false,
       workspaceDensity: "compact",
       sidebarCollapsed: false,
+      sidebarWidth: null,
       sessionDetailsOpen: null,
+      sessionDetailsWidth: null,
+      terminalFocus: false,
       sectionShortcutsEnabled: true,
       demoModeEnabled: demoWorkspace,
       terminalTheme: DEFAULT_TERMINAL_THEME,
@@ -269,7 +283,10 @@ export const useAppStore = create<AppState>()(
       openCheatsheet: () => set({ cheatsheetOpen: true }),
       closeCheatsheet: () => set({ cheatsheetOpen: false }),
       setWorkspaceDensity: (workspaceDensity) => set({ workspaceDensity }),
+      setTerminalFocus: (terminalFocus) => set({ terminalFocus }),
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      setSidebarWidth: (width) => set({ sidebarWidth: restorePanelWidth(width, SIDEBAR_WIDTH) }),
+      setSessionDetailsWidth: (width) => set({ sessionDetailsWidth: restorePanelWidth(width, SESSION_DETAILS_WIDTH) }),
       setSessionDetailsOpen: (sessionDetailsOpen) => set({ sessionDetailsOpen }),
       setSectionShortcutsEnabled: (sectionShortcutsEnabled) => set({ sectionShortcutsEnabled }),
       setTerminalTheme: (terminalTheme) =>
@@ -308,7 +325,9 @@ export const useAppStore = create<AppState>()(
       partialize: (state): PersistedAppState => ({
         workspaceDensity: state.workspaceDensity,
         sidebarCollapsed: state.sidebarCollapsed,
+        sidebarWidth: state.sidebarWidth,
         sessionDetailsOpen: state.sessionDetailsOpen,
+        sessionDetailsWidth: state.sessionDetailsWidth,
         sectionShortcutsEnabled: state.sectionShortcutsEnabled,
         terminalTheme: state.terminalTheme,
         terminalFont: state.terminalFont,

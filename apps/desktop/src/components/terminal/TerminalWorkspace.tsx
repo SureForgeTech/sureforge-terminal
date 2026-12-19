@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SearchInput } from "../common/SearchInput";
 import { buildHostSearchText } from "../../lib/utils";
+import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
+import { PanelResizeHandle } from "../layout/PanelResizeHandle";
 import { useAppStore } from "../../store/app-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useCloseGuardStore } from "../../store/close-guard-store";
@@ -48,8 +50,14 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
   const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
   const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
   const narrowWorkspace = useSyncExternalStore(subscribeToSessionWidth, readNarrowSessionWorkspace, () => false);
-  const showDetails = detailsPreference ?? !narrowWorkspace;
+  const terminalFocus = useAppStore((state) => state.terminalFocus);
+  const detailsWidth = useAppStore((state) => state.sessionDetailsWidth);
+  const setDetailsWidth = useAppStore((state) => state.setSessionDetailsWidth);
+  const [previewDetailsWidth, setPreviewDetailsWidth] = useState<number | null>(null);
+  const showDetails = !terminalFocus && (detailsPreference ?? !narrowWorkspace);
+  const panelWidth = previewDetailsWidth ?? detailsWidth ?? (narrowWorkspace ? 288 : SESSION_DETAILS_WIDTH.default);
   const detailsTriggerRef = useRef<HTMLButtonElement>(null);
+  const detailsCloseRef = useRef<HTMLButtonElement>(null);
   const [visitedTabIds, setVisitedTabIds] = useState<string[]>([]);
   // Mount a tab only after its first visit, then retain its xterm buffer and stream
   // while another tab is visible. Closing the tab still unmounts its panes.
@@ -209,7 +217,10 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
         </div>
       ) : null}
 
-      <div className={cn("tw-session-workspace", !showDetails && "tw-session-workspace-wide")}>
+      <div
+        className={cn("tw-session-workspace", !showDetails && "tw-session-workspace-wide")}
+        style={{ "--details-width": `${panelWidth}px` } as CSSProperties}
+      >
         <div
           id={panelId}
           role="tabpanel"
@@ -291,16 +302,21 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
               >
                 Add pane
               </button>
-              <button
-                type="button"
-                ref={detailsTriggerRef}
-                aria-expanded={showDetails}
-                aria-controls={detailsId}
-                onClick={() => setShowDetails(!showDetails)}
-                className="tw-workspace-action tw-session-details-trigger"
-              >
-                Session details
-              </button>
+              {!showDetails && !terminalFocus ? (
+                <button
+                  type="button"
+                  ref={detailsTriggerRef}
+                  aria-expanded="false"
+                  aria-controls={detailsId}
+                  onClick={() => {
+                    setShowDetails(true);
+                    window.requestAnimationFrame(() => detailsCloseRef.current?.focus());
+                  }}
+                  className="tw-workspace-action"
+                >
+                  Show session details
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -343,23 +359,39 @@ export function TerminalWorkspace({ launchHost, visible }: TerminalWorkspaceProp
           })}
         </div>
 
+        {showDetails ? (
+          <PanelResizeHandle
+            side="right" label="Resize session details" controls={detailsId}
+            width={panelWidth} min={SESSION_DETAILS_WIDTH.min} max={SESSION_DETAILS_WIDTH.max}
+            onPreview={setPreviewDetailsWidth} onChange={setDetailsWidth}
+          />
+        ) : null}
         <aside
           id={detailsId}
           aria-label="Session details"
           hidden={!showDetails}
           className="tw-session-details"
         >
-          <button
-            type="button"
-            onClick={() => {
-              setShowDetails(false);
-              detailsTriggerRef.current?.focus();
-            }}
-            className="tw-workspace-action tw-session-details-close"
-          >
-            Close details
-          </button>
-          <h3 className="mt-1 text-base font-semibold text-slate-50">{activeHost?.label}</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="min-w-0 truncate text-base font-semibold text-slate-50">{activeHost?.label}</h3>
+            <button
+              type="button"
+              ref={detailsCloseRef}
+              aria-label="Hide session details"
+              aria-expanded="true"
+              aria-controls={detailsId}
+              title="Hide session details"
+              onClick={() => {
+                setShowDetails(false);
+                window.requestAnimationFrame(() => detailsTriggerRef.current?.focus());
+              }}
+              className="tw-workspace-action shrink-0"
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                <path d="m6 4 4 4-4 4" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
           <p className="mt-0.5 text-sm text-slate-400">
             {activeHost ? formatHostAddress(activeHost) : "No active host"}
           </p>

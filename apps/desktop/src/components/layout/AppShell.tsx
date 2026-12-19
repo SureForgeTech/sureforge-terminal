@@ -57,6 +57,8 @@ export function AppShell({ renderSessions }: AppShellProps) {
   useAppShellTheme();
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
   const setSidebarCollapsed = useAppStore((state) => state.setSidebarCollapsed);
+  const terminalFocus = useAppStore((state) => state.terminalFocus);
+  const setTerminalFocus = useAppStore((state) => state.setTerminalFocus);
   useCommandPalette();
   useKeyboardCheatsheet();
   // T18 + T17 audit fix: wire the previously-dead notification and
@@ -72,6 +74,12 @@ export function AppShell({ renderSessions }: AppShellProps) {
 
   const location = useLocation();
   const sessionsVisible = useMatch("/sessions") !== null;
+  const toggleSidebar = (collapsed: boolean) => {
+    setSidebarCollapsed(collapsed);
+    window.requestAnimationFrame(() => {
+      document.getElementById(collapsed ? "show-workspace-sidebar" : "hide-workspace-sidebar")?.focus();
+    });
+  };
   const [sessionsVisited, setSessionsVisited] = useState(false);
   if (sessionsVisible && !sessionsVisited) {
     setSessionsVisited(true);
@@ -82,6 +90,11 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const hosts = useHostsStore((state) => state.hosts);
   const sessionTabs = useSessionsStore((state) => state.tabs);
+  const hasSessions = sessionTabs.length > 0;
+  const terminalFocused = sessionsVisible && terminalFocus && hasSessions;
+  useEffect(() => {
+    if (!hasSessions && terminalFocus) setTerminalFocus(false);
+  }, [hasSessions, terminalFocus, setTerminalFocus]);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
   const selectSessionTab = useSessionsStore((state) => state.selectTab);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
@@ -465,7 +478,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
       */}
       <div data-tauri-drag-region className="tw-titlebar" />
       <SessionRestoreManager />
-      <Sidebar />
+      <Sidebar hidden={sidebarCollapsed || terminalFocused} onHide={() => toggleSidebar(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <PreviewBanner />
         <DemoModeBanner />
@@ -475,26 +488,41 @@ export function AppShell({ renderSessions }: AppShellProps) {
           <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
             <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="Sidebar"
-                  aria-controls="workspace-navigation"
-                  aria-expanded={!sidebarCollapsed}
-                  title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-                  onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                  className="tw-workspace-action shrink-0"
-                >
-                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
-                    <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-                    <path d="M6 3v10" />
-                  </svg>
-                </button>
+                {sidebarCollapsed && !terminalFocused ? (
+                  <button
+                    id="show-workspace-sidebar"
+                    type="button"
+                    aria-label="Show sidebar"
+                    aria-controls="workspace-navigation"
+                    aria-expanded="false"
+                    title="Show sidebar"
+                    onClick={() => toggleSidebar(false)}
+                    className="tw-workspace-action shrink-0"
+                  >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+                      <path d="M6 3v10" />
+                    </svg>
+                  </button>
+                ) : null}
                 <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
               </div>
-              <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
-                <span>Command Palette</span>
-                <kbd>{formatPrimaryShortcut("k")}</kbd>
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {sessionsVisible && hasSessions ? (
+                  <button
+                    type="button"
+                    aria-pressed={terminalFocused}
+                    onClick={() => setTerminalFocus(!terminalFocused)}
+                    className="tw-workspace-action"
+                  >
+                    {terminalFocused ? "Exit focus" : "Focus terminal"}
+                  </button>
+                ) : null}
+                <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
+                  <span>Command Palette</span>
+                  <kbd>{formatPrimaryShortcut("k")}</kbd>
+                </button>
+              </div>
             </header>
             <FirstRunTour />
             <div

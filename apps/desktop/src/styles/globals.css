@@ -179,6 +179,7 @@ html[data-app-theme="light"] .tw-shell {
 }
 
 .tw-sidebar {
+  --sidebar-w: var(--sidebar-preferred-width, 226px);
   border-inline-end: 1px solid var(--chrome-line);
   background: var(--chrome-sidebar);
   color: var(--chrome-text);
@@ -341,13 +342,12 @@ body {
   display: grid;
   flex: 1;
   min-height: 0;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 15.625rem;
-  gap: 0.625rem;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 10px var(--details-width, 250px);
 }
 
 .tw-session-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(min(8rem, 30%), 1fr) minmax(0, auto);
   align-items: center;
   gap: 0.5rem;
   flex-shrink: 0;
@@ -374,19 +374,50 @@ body {
 }
 
 .tw-sidebar[hidden],
-.tw-session-details[hidden],
-.tw-session-details-close { display: none; }
+.tw-session-details[hidden] { display: none; }
+
+.tw-panel-resize {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.tw-panel-resize::before {
+  position: absolute;
+  inset: 0 calc(50% - 1px);
+  border-radius: 2px;
+  background: var(--chrome-accent);
+  opacity: 0;
+  content: "";
+}
+
+.tw-panel-resize:hover::before,
+.tw-panel-resize:focus-visible::before { opacity: 1; }
+
+.tw-panel-resize-left {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -5px;
+  width: 10px;
+  z-index: 2;
+}
 
 .tw-session-workspace-wide { grid-template-columns: minmax(0, 1fr); }
 
 @container shell (max-width: 1199px) {
   .tw-session-workspace { grid-template-columns: minmax(0, 1fr); }
-  .tw-session-details-close { display: inline-block; }
+  .tw-panel-resize-right {
+    position: absolute;
+    inset: 0 min(var(--details-width, 288px), 100%) 0 auto;
+    width: 10px;
+    z-index: 21;
+  }
   .tw-session-details {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 20;
-    width: min(18rem, 100%);
+    width: min(var(--details-width, 288px), 100%);
     box-shadow: -8px 0 20px rgb(0 0 0 / 30%);
   }
 }
@@ -643,50 +674,9 @@ body {
   }
 }
 
-/*
- * #UX-1 (Phase 1): narrow-window sidebar collapse, driven by a container
- * query on the shell — no JS, and it reacts to any width change (window
- * resize or split-pane drag). Below the threshold the sidebar becomes a
- * 64px icon rail: the brand header, search, and host sections yield to
- * content (HIG: sidebars defer to content) and every surviving control
- * keeps its accessible name via aria-label/title.
- */
 .tw-shell {
   container-type: inline-size;
   container-name: shell;
-}
-
-@container shell (max-width: 1100px) {
-  .tw-sidebar {
-    --sidebar-w: 64px;
-  }
-
-  .tw-sidebar .sidebar-aux {
-    display: none;
-  }
-
-  /* Host list sections inside the single scroll region. */
-  .tw-sidebar .sidebar-scroll > section {
-    display: none;
-  }
-
-  /* Nav rows become centered icon buttons. */
-  .tw-sidebar nav a {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .tw-sidebar nav a .sidebar-label {
-    display: none;
-  }
-
-  /* Quick-launch becomes an icon-only button; the ❯ glyph is the affordance. */
-  .tw-sidebar .tw-sidebar-launch { justify-content: center; }
-
-  .tw-sidebar .sidebar-icon-only {
-    display: inline-flex;
-  }
 }
 
 .tw-dialog-body,
