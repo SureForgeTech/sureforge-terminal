@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { cn } from "../../lib/utils";
 
 interface ModalProps {
@@ -6,6 +6,7 @@ interface ModalProps {
   title: string;
   description?: string;
   onClose: () => void;
+  dismissButtonRef?: Ref<HTMLButtonElement>;
   children?: ReactNode;
   footer?: ReactNode;
   className?: string;
@@ -19,6 +20,7 @@ export function Modal({
   title,
   description,
   onClose,
+  dismissButtonRef,
   children,
   footer,
   className,
@@ -208,6 +210,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Dismiss dialog"
+            ref={dismissButtonRef}
             className="tw-workspace-action"
           >
             ×

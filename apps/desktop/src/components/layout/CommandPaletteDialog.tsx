@@ -48,20 +48,38 @@ export function CommandPaletteDialog({
           <button
             type="button"
             aria-label="Close command palette"
+            tabIndex={-1}
             className="absolute inset-0"
             onClick={() => {
               setPaletteQuery("");
               closeCommandPalette();
             }}
           />
-          <div role="dialog" aria-modal="true" aria-label="Command palette" className="relative z-10 w-full max-w-3xl rounded-[24px] border border-slate-700/70 bg-slate-900/95 p-3.5 shadow-2xl shadow-slate-950/70">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            onKeyDown={(event) => {
+              if (event.key !== "Tab") return;
+              const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+                'input:not([disabled]), button:not([disabled]):not([tabindex="-1"])',
+              )).filter((control) => control.getClientRects().length > 0);
+              const first = controls[0];
+              const last = controls[controls.length - 1];
+              if (event.shiftKey ? event.target === first : event.target === last) {
+                event.preventDefault();
+                (event.shiftKey ? last : first)?.focus();
+              }
+            }}
+            className="relative z-10 max-h-full w-full max-w-3xl overflow-y-auto rounded-[24px] border border-slate-700/70 bg-slate-900/95 p-3.5 shadow-2xl shadow-slate-950/70"
+          >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-300">
                   Command palette
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Jump between sections, focus open session tabs, launch hosts directly
+                  Type a host, open tab, or section name to go there
                   {sectionShortcutsEnabled
                     ? `, or use ${formatPrimaryShortcut("1")} through ${formatPrimaryShortcut(
                         String(navigationItems.length),

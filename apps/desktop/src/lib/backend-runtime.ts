@@ -1,3 +1,4 @@
+import { sandboxProtocol } from "./sandbox-targets";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { SESSION_STREAM_EVENT_NAME } from "./tauri-events";
 import type {
@@ -618,6 +619,9 @@ export async function createSession(host: BackendHostConnection) {
     });
   }
 
+  if (sandboxProtocol(host.protocol)) {
+    throw new Error("Sandbox sessions are available in the macOS desktop app.");
+  }
   return browserFetchJson<CreateSessionResponse>("/api/backend/sessions", {
     method: "POST",
     body: JSON.stringify({ host }),

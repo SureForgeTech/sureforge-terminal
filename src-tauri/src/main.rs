@@ -13,7 +13,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
-        Arc, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant},
@@ -36,6 +36,8 @@ use tokio::sync::mpsc::{channel, error::TrySendError, Sender};
 mod credential_consent;
 mod ipc_error;
 mod ipc_types;
+mod sandbox_session;
+use sandbox_session::SandboxSession;
 mod keychain_support;
 mod native_host_keys;
 mod native_transport;
@@ -606,6 +608,16 @@ struct NativeSessionState {
     buffered_messages: Vec<String>,
     connection_state: String,
     stream_id: Option<String>,
+    sandbox_start: SandboxStart,
+}
+
+#[derive(Default)]
+enum SandboxStart {
+    #[default]
+    Unmanaged,
+    Waiting(Arc<Condvar>),
+    Attached,
+    Cancelled,
 }
 
 #[derive(Clone)]
@@ -1132,6 +1144,17 @@ fn build_external_command_session_spec(
     host: &BackendHostConnection,
     session_id: &str,
 ) -> Result<ExternalCommandSessionSpec, String> {
+    if let Some(action) = SandboxSession::from_protocol(&host.protocol) {
+        let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| {
+            "The Sandbox launcher needs the current macOS home directory.".to_string()
+        })?;
+        return Ok(ExternalCommandSessionSpec {
+            command: action.command(&home)?,
+            exit_label: action.label().to_string(),
+            prompt_responses: Vec::new(),
+            cleanup_dir: None,
+        });
+    }
     // These entries describe remote/device connections, not permission to
     // configure a local interpreter or loader (for example PERL5OPT in mosh).
     // Reject rather than silently apply or discard saved environment settings.
@@ -1304,7 +1327,41 @@ fn remove_native_session(
     registry: &NativeSessionRegistry,
     session_id: &str,
 ) -> Option<NativeSessionHandle> {
-    registry.sessions.lock_recover().remove(session_id)
+    let handle = registry.sessions.lock_recover().remove(session_id)?;
+    // Cancel a deferred Sandbox launch if the renderer closed before attach.
+    let mut state = handle.state.lock_recover();
+    if let SandboxStart::Waiting(signal) = &state.sandbox_start {
+        signal.notify_one();
+    }
+    if !matches!(state.sandbox_start, SandboxStart::Unmanaged) {
+        state.sandbox_start = SandboxStart::Cancelled;
+    }
+    drop(state);
+    Some(handle)
+}
+
+fn wait_for_sandbox_stream(
+    registry: &NativeSessionRegistry,
+    session_id: &str,
+    state: &Mutex<NativeSessionState>,
+    signal: &Condvar,
+    timeout: Duration,
+) -> bool {
+    let (mut state, _) = signal
+        .wait_timeout_while(state.lock_recover(), timeout, |state| {
+            matches!(state.sandbox_start, SandboxStart::Waiting(_))
+        })
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if matches!(state.sandbox_start, SandboxStart::Attached) {
+        return true;
+    }
+
+    // Publish cancellation under the same lock the opener uses, even if it
+    // already cloned the handle. Either attach or timeout wins the gate.
+    state.sandbox_start = SandboxStart::Cancelled;
+    drop(state);
+    remove_native_session(registry, session_id);
+    false
 }
 
 /// #148: how many native SSH sessions are currently live. Used to refuse an
@@ -1488,6 +1545,9 @@ fn emit_native_session_error<E: SessionEventSink>(
 }
 
 fn should_use_native_session(host: &BackendHostConnection) -> bool {
+    if SandboxSession::from_protocol(&host.protocol).is_some() {
+        return cfg!(target_os = "macos");
+    }
     match host.protocol.as_str() {
         "localShell" => true,
         "telnet" => true,
@@ -1550,6 +1610,12 @@ pub(crate) fn validate_ssh_host(host: &BackendHostConnection) -> Result<(), Stri
 }
 
 fn validate_session_target(host: &BackendHostConnection) -> Result<(), String> {
+    if SandboxSession::from_protocol(&host.protocol).is_some() {
+        if !cfg!(target_os = "macos") {
+            return Err("Sandbox sessions require the macOS desktop app.".to_string());
+        }
+        return Ok(());
+    }
     match host.protocol.as_str() {
         "localShell" => Ok(()),
         "ssh" => validate_ssh_host(host),
@@ -2694,9 +2760,20 @@ fn open_native_session_stream<E: SessionEventSink>(
     let handle = get_native_session(registry, session_id)
         .ok_or_else(|| "Session stream not found".to_string())?;
 
+    attach_native_session_stream(app, &handle, session_id)
+}
+
+fn attach_native_session_stream<E: SessionEventSink>(
+    app: &E,
+    handle: &NativeSessionHandle,
+    session_id: &str,
+) -> Result<SessionStreamOpenResponse, String> {
     // Hold the state lock through startup replay so the PTY cannot emit a new
     // status or output ahead of the snapshot or the buffered messages.
     let mut state = handle.state.lock_recover();
+    if matches!(state.sandbox_start, SandboxStart::Cancelled) {
+        return Err("Sandbox session expired before its terminal attached".to_string());
+    }
     let stream_id = state
         .stream_id
         .clone()
@@ -2730,6 +2807,10 @@ fn open_native_session_stream<E: SessionEventSink>(
         );
     }
     state.stream_id = Some(stream_id.clone());
+    if let SandboxStart::Waiting(signal) = &state.sandbox_start {
+        signal.notify_one();
+        state.sandbox_start = SandboxStart::Attached;
+    }
 
     Ok(SessionStreamOpenResponse {
         ok: true,
@@ -4475,10 +4556,15 @@ async fn terminal_workspace_create_backend_session(
     }
 
     let session_id = next_native_session_id();
+    let sandbox = SandboxSession::from_protocol(&request.host.protocol).is_some();
+    let wait_for_attach = sandbox.then(|| Arc::new(Condvar::new()));
     let state = Arc::new(Mutex::new(NativeSessionState {
-        buffered_messages: Vec::new(),
         connection_state: "connecting".to_string(),
-        stream_id: None,
+        sandbox_start: wait_for_attach
+            .clone()
+            .map(SandboxStart::Waiting)
+            .unwrap_or_default(),
+        ..NativeSessionState::default()
     }));
     let native_registry = native_sessions.inner().clone();
     let forward_registry = native_forwards.inner().clone();
@@ -4519,14 +4605,29 @@ async fn terminal_workspace_create_backend_session(
         },
     );
 
-    let is_external = matches!(
-        host.protocol.as_str(),
-        "localShell" | "telnet" | "serial" | "mosh"
-    );
+    let is_external = sandbox
+        || matches!(
+            host.protocol.as_str(),
+            "localShell" | "telnet" | "serial" | "mosh"
+        );
     let has_jump_host = host.jump_host.is_some();
 
     if is_external {
         thread::spawn(move || {
+            // A health check or missing launcher can exit before the create
+            // IPC returns. Attach the terminal first so teardown cannot drop
+            // its output. An abandoned renderer never launches a process.
+            if wait_for_attach.is_some_and(|start| {
+                !wait_for_sandbox_stream(
+                    &native_registry,
+                    &session_id_for_thread,
+                    &state_for_thread,
+                    &start,
+                    Duration::from_secs(10),
+                )
+            }) {
+                return;
+            }
             run_external_command_session_loop(
                 app_handle,
                 native_registry,
