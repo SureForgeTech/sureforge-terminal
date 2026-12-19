@@ -3,6 +3,7 @@ import "xterm/css/xterm.css";
 import { detectSystemColorScheme, resolveTerminalTheme, type TerminalThemeMode } from "../../lib/terminal-themes";
 import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/terminal-fonts";
 import { cn, formatHostAddress } from "../../lib/utils";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { useAppStore } from "../../store/app-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { type HostRecord } from "../../types/host";
@@ -28,6 +29,7 @@ interface TerminalPaneProps {
 }
 
 export function TerminalPane({ host, pane, active, visible = true, workspaceVisible = true, restoreFocusOnReturn = false, onActivate, onSplit, onClose }: TerminalPaneProps) {
+  const sandbox = sandboxProtocol(host.id);
   const terminalThemeName = useAppStore((state) => state.terminalTheme);
   // The font picker: the terminal's family and size are a preference, not a
   // constant, so a person whose font is not on this machine — or whose
@@ -178,7 +180,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-slate-100">{host.label}</p>
               <p className="truncate text-xs text-slate-500">
-                {formatHostAddress(host)}
+                {sandbox ? "SureForge Sandbox" : formatHostAddress(host)}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -188,11 +190,11 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   terminalPaneStateStyles[pane.connectionState]
                 )}
               >
-                {pane.transport}
+                {sandbox ? "Sandbox" : pane.transport}
                 {" · "}
                 {formatSessionConnectionState(pane.connectionState)}
               </span>
-              <label
+              {!sandbox ? <label
                 className={cn(
                   "flex items-center gap-2 rounded-control border px-2 py-1 text-xs transition",
                   pane.persistOutputPreview
@@ -213,7 +215,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-blue-300"
                 />
                 Save previews
-              </label>
+              </label> : null}
               <button
                 type="button"
                 onClick={(event) => {
@@ -226,7 +228,11 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   ? "Disconnect"
                   : pane.connectionState === "pendingSecrets"
                     ? "Resume"
-                    : "Reconnect"}
+                    : sandbox === "sandbox-check"
+                      ? "Run check again"
+                      : sandbox === "sandbox-cursor-login"
+                        ? "Restart sign-in"
+                        : "Reconnect"}
               </button>
               <button
                 type="button"

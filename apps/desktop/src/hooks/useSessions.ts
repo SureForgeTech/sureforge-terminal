@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { sandboxTargets } from "../lib/sandbox-targets";
 import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 
@@ -19,7 +20,7 @@ export function useSessions() {
   );
 
   const hostById = useMemo(
-    () => Object.fromEntries(hosts.map((host) => [host.id, host])),
+    () => Object.fromEntries([...hosts, ...sandboxTargets.map(({ host }) => host)].map((host) => [host.id, host])),
     [hosts]
   );
 

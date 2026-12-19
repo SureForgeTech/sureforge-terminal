@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
+import { AutomationHistory } from "../components/runbooks/AutomationHistory";
 import { formatRelativeTime } from "../lib/utils";
 import { useRunbooksStore } from "../store/runbooks-store";
 import { useSessionsStore } from "../store/sessions-store";
@@ -192,11 +193,12 @@ export function RunbooksPage() {
   return (
     <>
       <section className="flex h-full min-h-0 flex-col gap-3">
-        <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[22px] border border-slate-800/80 bg-slate-950/45 px-4 py-3">
           <p className="text-sm text-slate-400">
             {runbooks.length} runbooks • ordered command steps, run one at a time into the active
             session pane
           </p>
+          <AutomationHistory />
         </div>
 
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
