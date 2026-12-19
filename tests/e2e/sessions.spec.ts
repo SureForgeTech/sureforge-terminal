@@ -222,6 +222,10 @@ test.describe("sessions page", () => {
     const dialog = page.getByRole("dialog", { name: "Command history" });
     await expect(dialog.getByText("No commands have been recorded yet.")).toBeVisible();
     await expect(dialog.getByRole("searchbox")).toHaveCount(0);
+    await page.keyboard.press(primaryShortcut("k"));
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Dismiss dialog" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(history).toBeFocused();
@@ -243,7 +247,8 @@ test.describe("sessions page", () => {
     await search.fill("nothing-matches");
     await expect(dialog.getByText("No commands match your search.")).toBeVisible();
     await expect(save).toHaveCount(0);
-    await search.clear();
+    await search.fill("mock");
+    await expect(save).toBeVisible();
     await save.click();
     const editor = page.getByRole("dialog", { name: "Create snippet" });
     await expect(editor.getByRole("textbox", { name: "Command" })).not.toHaveValue("");

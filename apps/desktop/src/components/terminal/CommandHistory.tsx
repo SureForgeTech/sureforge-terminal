@@ -22,7 +22,14 @@ export function CommandHistory() {
   const normalizedQuery = query.trim().toLowerCase();
   const filteredHistory = history.filter((entry) => {
     const host = hostsById.get(entry.hostId);
-    return [entry.command, entry.outputPreview, host?.label, host?.hostname]
+    return [
+      entry.command,
+      entry.outputPreview,
+      host?.label,
+      host?.hostname,
+      host && formatHostProtocol(host.protocol),
+      entry.transport,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(normalizedQuery);
