@@ -194,7 +194,7 @@ describe("#454 RunbooksPage", () => {
     expect(runButton.getAttribute("title")).toBe("Open a session pane first");
 
     expect(
-      screen.getByText("Nothing was queued: open a session pane first, or reset the runbook.")
+      screen.getByText("Open a session to run this runbook.")
     ).toBeTruthy();
   });
 });

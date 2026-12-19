@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { AutomationHistory } from "../components/runbooks/AutomationHistory";
 import { formatRelativeTime } from "../lib/utils";
@@ -376,6 +376,14 @@ export function RunbooksPage() {
                     >
                       Run next step
                     </button>
+                    {activeTab ? (
+                      <Link
+                        to={`/sessions?${new URLSearchParams({ tabId: activeTab.id, runbook: selectedRunbook.id })}`}
+                        className={secondaryButtonClass}
+                      >
+                        Open beside terminal
+                      </Link>
+                    ) : null}
                     <button
                       type="button"
                       disabled={selectedRunbook.nextStepIndex === 0}
@@ -396,7 +404,7 @@ export function RunbooksPage() {
 
                 {!activePane ? (
                   <p className="mt-2 text-xs text-amber-200/90">
-                    Nothing was queued: open a session pane first, or reset the runbook.
+                    Open a session to run this runbook. <Link to="/sessions" className="underline">Go to Sessions</Link>
                   </p>
                 ) : runStatus ? (
                   <p className="mt-2 text-xs text-slate-400">{runStatus}</p>
