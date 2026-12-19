@@ -4,7 +4,7 @@ import { expect, test } from "./helpers";
 // hover preview.
 
 test.describe("T08: tab right-click context menu", () => {
-  test("right-clicking a tab opens a menu with Close / Close others / Close to the right / Duplicate", async ({
+  test("right-clicking a tab opens rename and close actions", async ({
     page,
   }) => {
     await page.goto("/hosts");
@@ -32,14 +32,14 @@ test.describe("T08: tab right-click context menu", () => {
     await expect(page.getByRole("menuitem", { name: "Close", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Close others" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Close to the right" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Rename tab" })).toBeVisible();
 
     // Esc closes the menu.
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menuitem", { name: "Close others" })).toHaveCount(0);
   });
 
-  test("Duplicate menu item opens a second tab for the same host", async ({ page }) => {
+  test("Rename tab changes the tab title while keeping the session connected", async ({ page }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Open", exact: true }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
@@ -50,10 +50,13 @@ test.describe("T08: tab right-click context menu", () => {
     await tabStripButtons
       .first()
       .dispatchEvent("contextmenu", { clientX: 200, clientY: 100 });
-    await page.getByRole("menuitem", { name: "Duplicate" }).click();
-    // A second tab now exists in the tab strip.
-    const tabsAfter = await tabStripButtons.count();
-    expect(tabsAfter).toBe(tabsBefore + 1);
+    await page.getByRole("menuitem", { name: "Rename tab" }).click();
+    const rename = page.getByRole("dialog", { name: "Rename tab" });
+    await rename.getByRole("textbox").fill("Release smoke");
+    await rename.getByRole("button", { name: "Save name" }).click();
+    await expect(tabStripButtons).toHaveCount(tabsBefore);
+    await expect(tabStripButtons.first()).toContainText("Release smoke");
+    await expect(page.getByText("mock · connected").first()).toBeVisible();
   });
 });
 
