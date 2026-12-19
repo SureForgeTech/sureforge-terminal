@@ -1,0 +1,1 @@
+- [FEATURE] Collapse the left sidebar and right session details independently (#701)
