@@ -1,1 +1,0 @@
-- [FIX] Match search, shared dialogs, keyboard help, and terminal menus to the app appearance. (#734)
