@@ -1,0 +1,1 @@
+- [SECURITY] Update vite to 8.4.2 to remediate GHSA-p4f5-76q4-ffq7.
