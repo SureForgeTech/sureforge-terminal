@@ -1,4 +1,3 @@
-import { CommandHistory } from "../terminal/CommandHistory";
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
 import { type ReactNode, useEffect, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -509,7 +508,6 @@ export function AppShell({ renderSessions }: AppShellProps) {
                 <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {sessionsVisible ? <CommandHistory /> : null}
                 {sessionsVisible && hasSessions ? (
                   <button
                     type="button"

@@ -75,12 +75,7 @@ for (const size of sizes) {
       await expect(production).toHaveAttribute("aria-selected", "true");
       expect(await frame.boundingBox()).toEqual(before);
 
-      const history = page.getByRole("button", { name: "Command history" });
-      await history.click();
-      await expect(page.getByRole("dialog", { name: "Command history" })).toBeVisible();
-      expect(await frame.boundingBox()).toEqual(before);
-      await page.keyboard.press("Escape");
-      await expect(history).toBeFocused();
+      await expect(page.getByRole("button", { name: "Automation history" })).toHaveCount(0);
 
       if (size.width === 960) {
         await page.getByRole("button", { name: "Show session details", exact: true }).click();

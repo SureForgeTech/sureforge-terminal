@@ -1,1 +1,1 @@
-- [FIX] Move command history into the Sessions header, explain what it records, and save a history entry as a reusable snippet. (#711)
+- [FIX] Move Automation history into Runbooks and let users save a recorded command as a reusable snippet. (#711)

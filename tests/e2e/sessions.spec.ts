@@ -215,11 +215,13 @@ test.describe("sessions page", () => {
     await expect(page.getByRole("tabpanel").getByRole("textbox", { name: "Terminal input" })).toBeFocused();
   });
 
-  test("empty command history explains what it records", async ({ page }) => {
+  test("empty automation history explains what it records", async ({ page }) => {
     await page.goto("/sessions");
-    const history = page.getByRole("button", { name: "Command history" });
+    const history = page.getByRole("button", { name: "Automation history" });
+    await expect(history).toHaveCount(0);
+    await page.getByRole("link", { name: /^Runbooks —/ }).click();
     await history.click();
-    const dialog = page.getByRole("dialog", { name: "Command history" });
+    const dialog = page.getByRole("dialog", { name: "Automation history" });
     await expect(dialog.getByText("No commands have been recorded yet.")).toBeVisible();
     await expect(dialog.getByRole("searchbox")).toHaveCount(0);
     await page.keyboard.press(primaryShortcut("k"));
@@ -250,10 +252,11 @@ test.describe("sessions page", () => {
     await page.getByRole("link", { name: /^Snippets —/ }).click();
     await page.getByRole("button", { name: "Run in active pane" }).click();
     await expect(page).toHaveURL(/\/sessions/);
-    const history = page.getByRole("button", { name: "Command history" });
+    await page.getByRole("link", { name: /^Runbooks —/ }).click();
+    const history = page.getByRole("button", { name: "Automation history" });
     await history.click();
-    const dialog = page.getByRole("dialog", { name: "Command history" });
-    const search = dialog.getByRole("searchbox", { name: "Search command history" });
+    const dialog = page.getByRole("dialog", { name: "Automation history" });
+    const search = dialog.getByRole("searchbox", { name: "Search automation history" });
     const save = dialog.getByRole("button", { name: "Save as snippet" });
     await expect(save).toBeVisible();
     await search.fill("nothing-matches");
@@ -271,32 +274,38 @@ test.describe("sessions page", () => {
     await expect(history).toBeFocused();
     await page.getByRole("link", { name: /^Snippets —/ }).click();
     await expect(page.getByText("Saved from history", { exact: true }).first()).toBeVisible();
+    await page.getByRole("link", { name: /^Runbooks —/ }).click();
+    await history.click();
+    await dialog.getByRole("button", { name: /Run command again on/ }).click();
+    await expect(page).toHaveURL(/\/sessions\?tabId=/);
+    await expect(dialog).toBeHidden();
+    await page.getByRole("link", { name: /^Runbooks —/ }).click();
+    await history.click();
+    await expect(dialog.getByRole("button", { name: "Save as snippet" })).toHaveCount(2);
   });
 
-  test("at the minimum desktop size history leaves room for the terminal", async ({ page }) => {
+  test("at the minimum desktop size Sessions leaves room for the terminal", async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 600 });
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page.getByTestId("terminal-tab-strip")).toBeVisible();
     const details = page.getByRole("complementary", { name: "Session details" });
     await expect(details).toBeHidden();
-    await page.getByRole("button", { name: "Command history" }).click();
-    await expect(page.getByRole("dialog", { name: "Command history" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Automation history" })).toHaveCount(0);
     await expect.poll(async () => {
       return page.locator(".tw-terminal-main").evaluate((element) => element.clientHeight);
     }).toBeGreaterThan(180);
-    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Show session details" }).click();
     await expect(details).toBeVisible();
   });
 
-  test("the terminal fills the available pane when history is closed", async ({ page }) => {
+  test("the terminal fills the available pane", async ({ page }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")).toHaveCount(1);
     await expect(page.getByText(/1 pane · .* split/)).toBeVisible();
-    await expect(page.getByLabel("Search command history")).toBeHidden();
+    await expect(page.getByLabel("Search automation history")).toBeHidden();
     const pane = page.locator(".tw-terminal-pane");
     await expect.poll(async () => {
       const bottom = await pane.evaluate((element) => element.getBoundingClientRect().bottom);

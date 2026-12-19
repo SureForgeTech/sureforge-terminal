@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useHostsStore } from "../../store/hosts-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { useSnippetsStore } from "../../store/snippets-store";
@@ -8,7 +9,8 @@ import type { SessionCommandHistoryEntry } from "../../types/session";
 import { Modal } from "../common/Modal";
 import { SnippetEditor } from "../snippets/SnippetEditor";
 
-export function CommandHistory() {
+export function AutomationHistory() {
+  const navigate = useNavigate();
   const history = useSessionsStore((state) => state.commandHistory);
   const clearHistory = useSessionsStore((state) => state.clearCommandHistory);
   const queueCommand = useSessionsStore((state) => state.queueCommandForHosts);
@@ -52,12 +54,12 @@ export function CommandHistory() {
           setOpen(true);
         }}
       >
-        Command history
+        Automation history
       </button>
       <Modal
         open={open}
-        title="Command history"
-        description="Commands sent to a session from Terminal appear here. Commands typed directly into a shell stay in that shell’s own history."
+        title="Automation history"
+        description="Commands Terminal sends to a session, including runbook steps and snippets sent to a session, appear here. At a shell prompt, use the Up and Down keys to recall commands you typed."
         className="max-w-2xl"
         onClose={() => setOpen(false)}
       >
@@ -66,7 +68,7 @@ export function CommandHistory() {
             <div className="flex items-center gap-2">
               <input
                 type="search"
-                aria-label="Search command history"
+                aria-label="Search automation history"
                 autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -75,7 +77,7 @@ export function CommandHistory() {
               />
               <button
                 type="button"
-                aria-label="Clear command history"
+                aria-label="Clear automation history"
                 className="tw-workspace-action"
                 onClick={() => {
                   clearHistory();
@@ -113,7 +115,9 @@ export function CommandHistory() {
                       className="tw-workspace-action"
                       onClick={() => {
                         if (!host) return;
-                        queueCommand([host], entry.command, "Replay history command");
+                        const [paneId] = queueCommand([host], entry.command, "Replay history command");
+                        const tab = useSessionsStore.getState().tabs.find((item) => item.paneIds.includes(paneId));
+                        if (tab) navigate(`/sessions?tabId=${tab.id}`);
                         setOpen(false);
                       }}
                     >
