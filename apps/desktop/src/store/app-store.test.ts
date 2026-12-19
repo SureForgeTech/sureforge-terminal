@@ -35,12 +35,12 @@ describe("app store preferences", () => {
     expect(useAppStore.getState().redactCommandOutput).toBe(false);
   });
 
-  it("defaults to a dense workspace with section shortcuts and demo mode enabled", () => {
+  it("defaults to a dense workspace with section shortcuts and demo mode off", () => {
     const state = useAppStore.getState();
 
     expect(state.workspaceDensity).toBe("compact");
     expect(state.sectionShortcutsEnabled).toBe(true);
-    expect(state.demoModeEnabled).toBe(true);
+    expect(state.demoModeEnabled).toBe(false);
     expect(state.terminalTheme).toBe(DEFAULT_TERMINAL_THEME);
     expect(state.vaultId).toBeTruthy();
     expect(state.deviceId).toBeTruthy();
@@ -52,7 +52,6 @@ describe("app store preferences", () => {
     useAppStore.getState().setLastAppliedSnapshotId("snapshot-imported");
     useAppStore.getState().setWorkspaceDensity("comfortable");
     useAppStore.getState().setSectionShortcutsEnabled(false);
-    useAppStore.getState().setDemoModeEnabled(false);
     useAppStore.getState().setTerminalTheme("monokai");
     useAppStore.getState().openCommandPalette();
     useAppStore.getState().setSidebarSearch("local");

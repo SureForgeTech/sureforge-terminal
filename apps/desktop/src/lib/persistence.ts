@@ -1,3 +1,4 @@
+import { demoWorkspace } from "./demo-workspace";
 import type { StateStorage } from "zustand/middleware";
 import { invokeTauriCommand, isTauriRuntime } from "./backend-runtime";
 import type { VaultDeletionMap } from "../store/vault-sync-store";
@@ -54,6 +55,8 @@ function getLocalStorageItem(name: string) {
     return null;
   }
 
+  if (demoWorkspace) return window.sessionStorage.getItem(name);
+
   const current = window.localStorage.getItem(name);
   if (current !== null) {
     return current;
@@ -76,13 +79,13 @@ function getLocalStorageItem(name: string) {
 
 function setLocalStorageItem(name: string, value: string) {
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(name, value);
+    (demoWorkspace ? window.sessionStorage : window.localStorage).setItem(name, value);
   }
 }
 
 function removeLocalStorageItem(name: string) {
   if (typeof window !== "undefined") {
-    window.localStorage.removeItem(name);
+    (demoWorkspace ? window.sessionStorage : window.localStorage).removeItem(name);
   }
 }
 

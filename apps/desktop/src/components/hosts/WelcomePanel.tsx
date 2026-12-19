@@ -7,15 +7,10 @@
 //      the toolbar button).
 //   3. Open local terminal — ensures the local-shell host record exists
 //      and launches a session.
-//   4. Try with sample data — flips demoModeEnabled in app-store so the
-//      seeded sample inventory appears (browser mode default; Tauri mode
-//      opt-in).
-//
-// Bundle: T01 / T02 / T03 / T04 from the feature-parity 20.
-
 import { useNavigate } from "react-router-dom";
 import { launchHostSession } from "../../lib/launch-host-session";
-import { useAppStore } from "../../store/app-store";
+import { isTauriRuntime } from "../../lib/backend-runtime";
+import { demoWorkspace } from "../../lib/demo-workspace";
 import { useHostsStore } from "../../store/hosts-store";
 
 interface WelcomePanelProps {
@@ -26,9 +21,6 @@ interface WelcomePanelProps {
 export function WelcomePanel({ onAddHost, onImportSshConfig }: WelcomePanelProps) {
   const navigate = useNavigate();
   const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
-  const loadSampleData = useHostsStore((state) => state.loadSampleData);
-  const setDemoModeEnabled = useAppStore((state) => state.setDemoModeEnabled);
-
   const handleLocalTerminal = async () => {
     const localShell = ensureLocalShellHost();
     const result = await launchHostSession(localShell);
@@ -39,16 +31,6 @@ export function WelcomePanel({ onAddHost, onImportSshConfig }: WelcomePanelProps
       return;
     }
     navigate(`/sessions?tabId=${result.tabId}`);
-  };
-
-  const handleTrySampleData = () => {
-    // Two-step: flip the runtime to demo mode (so API calls hit the
-    // local mock transport) and populate the hosts store with the
-    // seeded sample fixture. demoModeEnabled alone only controls the
-    // mock transport — it does NOT re-hydrate stores that already
-    // persisted an empty payload, so we need the explicit load.
-    setDemoModeEnabled(true);
-    loadSampleData();
   };
 
   return (
@@ -98,17 +80,12 @@ export function WelcomePanel({ onAddHost, onImportSshConfig }: WelcomePanelProps
         >
           Open a local terminal
         </button>
-        <span aria-hidden="true" className="text-slate-700">
-          ·
-        </span>
-        <button
-          type="button"
-          onClick={handleTrySampleData}
-          title="Loads seeded sample hosts and turns on demo mode. Connections are simulated and the output is fabricated."
-          className="rounded text-slate-300 underline-offset-4 transition hover:text-white hover:underline"
-        >
-          Load sample data (demo mode)
-        </button>
+        {!isTauriRuntime() && !demoWorkspace ? (
+          <a href="/?demo=1" target="_blank" rel="noreferrer"
+            className="rounded text-slate-300 underline-offset-4 hover:underline">
+            Open demo workspace
+          </a>
+        ) : null}
       </div>
     </div>
   );

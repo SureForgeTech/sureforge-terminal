@@ -1,3 +1,4 @@
+import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createTermsnipStorage } from "../lib/persistence";
@@ -23,7 +24,7 @@ interface KnownHostsState {
 export const useKnownHostsStore = create<KnownHostsState>()(
   persist(
     (set) => ({
-      knownHosts: sortKnownHosts(sampleKnownHosts),
+      knownHosts: demoWorkspace ? sortKnownHosts(sampleKnownHosts) : [],
       trustKnownHost: (entry) =>
         set((state) => {
           const record = createKnownHostRecord(entry);
@@ -50,6 +51,14 @@ export const useKnownHostsStore = create<KnownHostsState>()(
     {
       name: "terminal-workspace-known-hosts",
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-known-hosts")),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<typeof current> | undefined;
+        return {
+          ...current,
+          ...saved,
+          knownHosts: withoutUntouchedSamples(saved?.knownHosts ?? current.knownHosts, sampleKnownHosts),
+        };
+      },
     }
   )
 );

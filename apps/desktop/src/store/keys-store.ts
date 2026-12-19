@@ -1,3 +1,4 @@
+import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createTermsnipStorage } from "../lib/persistence";
@@ -142,7 +143,7 @@ function finalizeKeyDeletion(
 export const useKeysStore = create<KeysState>()(
   persist(
     (set, get) => ({
-      keys: sortKeys(sampleKeys),
+      keys: demoWorkspace ? sortKeys(sampleKeys) : [],
       pendingPassphraseCleanups: [],
       importKey: (label, metadata, hasPassphrase) => {
         set((state) => ({
@@ -298,6 +299,14 @@ export const useKeysStore = create<KeysState>()(
     {
       name: "terminal-workspace-keys",
       storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-keys")),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<typeof current> | undefined;
+        return {
+          ...current,
+          ...saved,
+          keys: withoutUntouchedSamples(saved?.keys ?? current.keys, sampleKeys),
+        };
+      },
       // UX-13: the undo stash is session-only, but the pending Keychain
       // cleanups are persisted so they survive quitting inside the window.
       partialize: (state) => ({

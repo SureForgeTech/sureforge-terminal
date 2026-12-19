@@ -1,3 +1,4 @@
+import { sampleHosts } from "../types/host";
 import { useConnectionSecretPromptStore } from "../store/connection-secret-prompt-store";
 import { useConnectionSecretsStore, getHostConnectionSecrets, forgetCachedConnectionSecrets } from "../store/connection-secrets-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +57,7 @@ afterEach(() => {
 
 describe("local config", () => {
   it("forgets cached credentials when an import reuses a host ID for a different endpoint", async () => {
+    useHostsStore.setState({ hosts: [...sampleHosts] });
     const bundle = buildLocalConfigBundle();
     const host = bundle.hosts[0];
     expect(host).toBeDefined();

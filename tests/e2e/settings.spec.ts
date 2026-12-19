@@ -34,7 +34,7 @@ test.describe("settings page", () => {
 
   test("Runtime mode toggle is present", async ({ page }) => {
     await page.goto("/settings");
-    await expect(page.getByRole("button", { name: "Demo backend" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Demo mode" })).toBeVisible();
   });
 
   test("Terminal theme picker exposes the auto + named themes", async ({ page }) => {

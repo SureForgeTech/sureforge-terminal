@@ -1,3 +1,4 @@
+import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 // Persisted catalogue of reusable connection identities. See
 // docs/parity-and-hardening-plan.md P2-DM1 (batch 1). The store is purely
 // additive in this batch: nothing in the runtime reads an Identity yet,
@@ -132,7 +133,7 @@ function finalizeIdentityDeletion(
 export const useIdentitiesStore = create<IdentitiesState>()(
   persist(
     (set, get) => ({
-      identities: sortIdentities(sampleIdentities),
+      identities: demoWorkspace ? sortIdentities(sampleIdentities) : [],
       migrationCompleted: false,
       pendingPassphraseCleanupIds: [],
       upsertIdentity: (input) => {
@@ -316,7 +317,7 @@ export const useIdentitiesStore = create<IdentitiesState>()(
         )?.pendingPassphraseCleanupIds;
         return {
           ...currentState,
-          identities: sortIdentities(persistedIdentities),
+          identities: sortIdentities(withoutUntouchedSamples(persistedIdentities, sampleIdentities)),
           pendingPassphraseCleanupIds: Array.isArray(persistedCleanups) ? persistedCleanups : [],
           // Re-run migration each session start so newly-added hosts pick
           // up identities without requiring an explicit user action.

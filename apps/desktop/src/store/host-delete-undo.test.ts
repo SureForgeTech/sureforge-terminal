@@ -1,6 +1,9 @@
 // UX-19: host delete is undoable within a window, and the Keychain wipe
 // waits for that window's expiry so an Undo finds the credentials intact.
 
+import { sampleHosts } from "../types/host";
+import { sampleKeys } from "../types/key";
+import { sampleSnippets } from "../types/snippet";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nativeMocks = vi.hoisted(() => ({
@@ -44,9 +47,9 @@ const KEY_ID = "key-prod-ed25519";
 const SNIPPET_ID = "disk-scan";
 
 const initial = {
-  hosts: useHostsStore.getState().hosts,
-  keys: useKeysStore.getState().keys,
-  snippets: useSnippetsStore.getState().snippets,
+  hosts: sampleHosts,
+  keys: sampleKeys,
+  snippets: sampleSnippets,
   deletions: useVaultSyncStore.getState().deletions,
 };
 
