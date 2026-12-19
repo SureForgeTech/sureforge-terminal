@@ -160,7 +160,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
       className="tw-sidebar relative flex w-[var(--sidebar-w)] shrink-0 flex-col px-[var(--space-shell)] py-[var(--space-shell)]"
     >
       <div className="tw-sidebar-heading flex items-center justify-between gap-2 px-1.5">
-        <p className="tw-sidebar-title sidebar-aux">Local Vault</p>
+        <p className="tw-sidebar-title">Local Vault</p>
         <button
           id="hide-workspace-sidebar"
           type="button"
@@ -181,7 +181,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
         width={width} {...SIDEBAR_WIDTH} onPreview={setPreviewWidth} onChange={setSidebarWidth}
       />
 
-      <div className="sidebar-aux mt-2">
+      <div className="mt-2">
         <SearchInput
           value={sidebarSearch}
           onChange={setSidebarSearch}
@@ -196,12 +196,8 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
         title="Open local terminal"
         className="tw-sidebar-launch mt-2 flex items-center justify-between gap-1 px-2 py-[var(--space-row-y)] text-left"
       >
-        {/* `sidebar-icon-only` renders only in the collapsed icon rail. */}
-        <span aria-hidden="true" className="sidebar-icon-only hidden font-medium">
-          ❯
-        </span>
-        <span className="sidebar-aux text-callout font-medium">Local terminal</span>
-        <span aria-hidden="true" className="sidebar-aux text-[var(--chrome-muted)]">
+        <span className="text-callout font-medium">Local terminal</span>
+        <span aria-hidden="true" className="text-[var(--chrome-muted)]">
           ⌘
         </span>
       </button>
@@ -226,7 +222,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
               <span className="flex h-4 w-4 shrink-0 items-center justify-center">
                 {NAV_ICONS[item.path]}
               </span>
-              <span className="sidebar-label truncate">{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </NavLink>
           ))}
         </nav>

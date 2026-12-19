@@ -177,3 +177,30 @@ test("both panels resize and focus mode keeps the same terminal open", async ({ 
   await expect.poll(async () => (await left.boundingBox())!.width).toBe(leftBefore + 32);
   await expect.poll(async () => (await right.boundingBox())!.width).toBe(rightBefore + 32);
 });
+
+test("both panels remain draggable at the minimum Mac window width", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.goto("/hosts");
+  await page.getByRole("listitem").filter({ hasText: "Billing API" })
+    .getByRole("button", { name: "Open", exact: true }).click();
+  const left = page.getByRole("complementary", { name: "Workspace sidebar" });
+  const right = page.getByRole("complementary", { name: "Session details" });
+
+  // Open the overlay first, then drag each edge where it meets the workspace.
+  await page.getByRole("button", { name: "Show session details" }).click();
+  for (const { panel, name, delta } of [
+    { panel: left, name: "Resize sidebar", delta: 24 },
+    { panel: right, name: "Resize session details", delta: -24 },
+  ]) {
+    const before = (await panel.boundingBox())!.width;
+    const handle = page.getByRole("separator", { name });
+    const box = (await handle.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + delta, y);
+    await page.mouse.up();
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBe(before + 24);
+  }
+});

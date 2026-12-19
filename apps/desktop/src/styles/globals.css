@@ -674,53 +674,9 @@ body {
   }
 }
 
-/*
- * #UX-1 (Phase 1): narrow-window sidebar collapse, driven by a container
- * query on the shell — no JS, and it reacts to any width change (window
- * resize or split-pane drag). Below the threshold the sidebar becomes a
- * 64px icon rail: the brand header, search, and host sections yield to
- * content (HIG: sidebars defer to content) and every surviving control
- * keeps its accessible name via aria-label/title.
- */
 .tw-shell {
   container-type: inline-size;
   container-name: shell;
-}
-
-@container shell (max-width: 1100px) {
-  .tw-sidebar {
-    --sidebar-w: 64px;
-  }
-
-  .tw-sidebar .sidebar-aux,
-  .tw-panel-resize-left {
-    display: none;
-  }
-
-  .tw-sidebar-heading { justify-content: center; }
-
-  /* Host list sections inside the single scroll region. */
-  .tw-sidebar .sidebar-scroll > section {
-    display: none;
-  }
-
-  /* Nav rows become centered icon buttons. */
-  .tw-sidebar nav a {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .tw-sidebar nav a .sidebar-label {
-    display: none;
-  }
-
-  /* Quick-launch becomes an icon-only button; the ❯ glyph is the affordance. */
-  .tw-sidebar .tw-sidebar-launch { justify-content: center; }
-
-  .tw-sidebar .sidebar-icon-only {
-    display: inline-flex;
-  }
 }
 
 .tw-dialog-body,
