@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleHosts } from "../types/host";
+import type { IdentityRecord } from "../types/identity";
 import { findQuickConnectHost, parseQuickConnect } from "./HostsPage";
 
 it("imports successfully", async () => {
@@ -94,6 +95,14 @@ describe("parseQuickConnect", () => {
   it("rejects malformed IPv6 addresses", () => {
     expect(parseQuickConnect("deploy@host:22:33").status).toBe("invalid");
     expect(parseQuickConnect("deploy@[not-ipv6]:22").status).toBe("invalid");
+    expect(parseQuickConnect("deploy@[dead]:22").status).toBe("invalid");
+    expect(parseQuickConnect("deploy@[:::]:22").status).toBe("invalid");
+    expect(parseQuickConnect("deploy@[::ffff:192.0.2.1]:22").status).toBe("ready");
+  });
+
+  it("rejects unsupported characters in the username", () => {
+    expect(parseQuickConnect("ssh://deploy@host").status).toBe("invalid");
+    expect(parseQuickConnect("bad/name@host").status).toBe("invalid");
   });
 
   it("rejects two port forms instead of dropping one", () => {
@@ -130,6 +139,44 @@ describe("findQuickConnectHost", () => {
     });
 
     expect(match?.id).toBe("one");
+  });
+
+  it("matches the username an identity supplies to the live connection", () => {
+    const identity: IdentityRecord = {
+      id: "identity-1",
+      label: "Deploy",
+      username: "newuser",
+      authMethod: "privateKey",
+      privateKeyPath: "~/.ssh/id_ed25519",
+      hasPassphrase: false,
+      comment: "",
+      source: "imported",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    };
+    const host = {
+      ...sampleHosts[0]!,
+      id: "bound",
+      hostname: "quick.example.com",
+      username: "olduser",
+      port: 22,
+      identityId: identity.id,
+    };
+
+    expect(
+      findQuickConnectHost(
+        [host],
+        { username: "newuser", hostname: "quick.example.com", port: "22" },
+        [identity]
+      )?.id
+    ).toBe("bound");
+    expect(
+      findQuickConnectHost(
+        [host],
+        { username: "olduser", hostname: "quick.example.com", port: "22" },
+        [identity]
+      )
+    ).toBeUndefined();
   });
 
   it("prefers a saved profile with a real sign-in method", () => {

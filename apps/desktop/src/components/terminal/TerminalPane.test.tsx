@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TerminalPane } from "./TerminalPane";
 import { type HostRecord } from "../../types/host";
@@ -37,16 +38,19 @@ describe("TerminalPane error notice (#515)", () => {
   };
 
   it("renders dismissible notice in pane header when error occurs, and allows dismissing", () => {
-    const { rerender } = render(
-      <TerminalPane
-        host={mockHost}
-        pane={basePane}
-        active={true}
-        onActivate={vi.fn()}
-        onSplit={vi.fn()}
-        onClose={vi.fn()}
-      />
+    const renderPane = (pane: SessionPane) => (
+      <MemoryRouter>
+        <TerminalPane
+          host={mockHost}
+          pane={pane}
+          active={true}
+          onActivate={vi.fn()}
+          onSplit={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>
     );
+    const { rerender } = render(renderPane(basePane));
 
     expect(screen.getByText("Connection failed: SSH session transport failed.")).toBeDefined();
     expect(screen.getByRole("link", { name: "Edit host" }).getAttribute("href")).toBe(
@@ -61,27 +65,11 @@ describe("TerminalPane error notice (#515)", () => {
 
     // Leaves error state (e.g. connecting)
     rerender(
-      <TerminalPane
-        host={mockHost}
-        pane={{ ...basePane, connectionState: "connecting", connectionError: undefined }}
-        active={true}
-        onActivate={vi.fn()}
-        onSplit={vi.fn()}
-        onClose={vi.fn()}
-      />
+      renderPane({ ...basePane, connectionState: "connecting", connectionError: undefined })
     );
 
     // Fails again with the same error -> notice reappears!
-    rerender(
-      <TerminalPane
-        host={mockHost}
-        pane={basePane}
-        active={true}
-        onActivate={vi.fn()}
-        onSplit={vi.fn()}
-        onClose={vi.fn()}
-      />
-    );
+    rerender(renderPane(basePane));
 
     expect(screen.getByText("Connection failed: SSH session transport failed.")).toBeDefined();
   });

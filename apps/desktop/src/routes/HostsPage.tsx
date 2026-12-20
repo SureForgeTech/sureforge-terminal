@@ -9,6 +9,7 @@ import { createHostRecord, useHostsStore } from "../store/hosts-store";
 import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade-actions";
 import { useIdentitiesStore } from "../store/identities-store";
 import { resolveIdentityForHost } from "../lib/host-identity-resolver";
+import { applyGroupSettings, groupSettingsFor, useGroupSettingsStore } from "../store/group-settings-store";
 import { pushUndoToast } from "../lib/undo-toast";
 import { useKnownHostsStore } from "../store/known-hosts-store";
 import { HostEditor } from "../components/hosts/HostEditor";
@@ -50,6 +51,65 @@ export const QUICK_CONNECT_FORMAT_HINT =
 
 function quickConnectInvalid(message: string): QuickConnectParseResult {
   return { status: "invalid", message };
+}
+
+function isValidIpv6(value: string): boolean {
+  const [address, zone, ...rest] = value.split("%");
+  if (!address || rest.length > 0) {
+    return false;
+  }
+  if (zone !== undefined && !/^[A-Za-z0-9_.-]+$/.test(zone)) {
+    return false;
+  }
+  if (!address.includes(":")) {
+    return false;
+  }
+
+  const halves = address.split("::");
+  if (halves.length > 2) {
+    return false;
+  }
+
+  const countGroups = (part: string) => {
+    if (!part) {
+      return 0;
+    }
+    const tokens = part.split(":");
+    let groups = 0;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index]!;
+      if (token.includes(".")) {
+        if (index !== tokens.length - 1) {
+          return -1;
+        }
+        const octets = token.split(".");
+        if (
+          octets.length !== 4 ||
+          octets.some(
+            (octet) =>
+              !/^\d{1,3}$/.test(octet) || Number(octet) > 255
+          )
+        ) {
+          return -1;
+        }
+        groups += 2;
+        continue;
+      }
+      if (!/^[0-9A-Fa-f]{1,4}$/.test(token)) {
+        return -1;
+      }
+      groups += 1;
+    }
+    return groups;
+  };
+
+  const left = countGroups(halves[0] ?? "");
+  const right = halves.length === 2 ? countGroups(halves[1] ?? "") : 0;
+  if (left < 0 || right < 0) {
+    return false;
+  }
+  const total = left + right;
+  return halves.length === 2 ? total < 8 : total === 8;
 }
 
 function parseQuickConnectPort(raw: string): { port: string } | { error: string } {
@@ -144,6 +204,11 @@ export function parseQuickConnect(raw: string): QuickConnectParseResult {
   if (!hostPart) {
     return quickConnectInvalid("Add a hostname after @, for example deploy@example.com.");
   }
+  if (username && !/^[^\s/@\\:]+$/.test(username)) {
+    return quickConnectInvalid(
+      `Username "${username}" contains characters Quick Connect does not support.`
+    );
+  }
 
   let hostname = hostPart;
   let inlinePort: string | undefined;
@@ -182,7 +247,7 @@ export function parseQuickConnect(raw: string): QuickConnectParseResult {
     } else if (firstColon >= 0) {
       // An unbracketed address with more than one colon is a bare IPv6
       // address; keep it whole and let -p carry the port.
-      if (!/^[0-9A-Fa-f:.%]+$/.test(hostPart)) {
+      if (!isValidIpv6(hostPart)) {
         return quickConnectInvalid(
           `"${hostPart}" is not a valid IPv6 address. Use a hostname or an address like [2001:db8::1]:22.`
         );
@@ -193,7 +258,7 @@ export function parseQuickConnect(raw: string): QuickConnectParseResult {
   if (!hostname) {
     return quickConnectInvalid("Add a hostname before the port, for example user@host:22.");
   }
-  if (hostPart.startsWith("[") && !/^[0-9A-Fa-f:.%]+$/.test(hostname)) {
+  if (hostPart.startsWith("[") && !isValidIpv6(hostname)) {
     return quickConnectInvalid(
       `"${hostname}" is not a valid IPv6 address. Use an address like [2001:db8::1]:22.`
     );
@@ -222,13 +287,23 @@ export function findQuickConnectHost(
   target: QuickConnectTarget,
   identities: Parameters<typeof resolveIdentityForHost>[1] = []
 ) {
-  const matches = hosts.filter(
-    (host) =>
-      host.protocol === "ssh" &&
+  const groupSettings = useGroupSettingsStore.getState().groupSettings;
+  const matches = hosts.filter((host) => {
+    if (host.protocol !== "ssh") {
+      return false;
+    }
+    const effectiveHost = applyGroupSettings(
+      host,
+      groupSettingsFor(groupSettings, host.group)
+    );
+    const effectiveUsername =
+      resolveIdentityForHost(host, identities)?.username?.trim() || effectiveHost.username;
+    return (
       host.hostname.toLowerCase() === target.hostname.toLowerCase() &&
       host.port === Number(target.port) &&
-      host.username === target.username
-  );
+      effectiveUsername === target.username
+    );
+  });
   return (
     matches.find(
       (host) => (resolveIdentityForHost(host, identities)?.authMethod ?? host.authMethod) !== "none"
@@ -426,18 +501,38 @@ export function HostsPage() {
   };
 
   const handleQuickConnectDraftSave = async (values: HostFormValues) => {
-    const hostId = createHost(values);
-    setHostSecrets(hostId, {
-      password: values.password,
-      passphrase: values.passphrase,
-    });
-    setSaveConfirmation(`Host "${values.label}" created.`);
+    const draftHost = createHostRecord(values);
     setQuickConnectDraft(null);
-    const host = useHostsStore.getState().hosts.find((entry) => entry.id === hostId);
-    if (!host) {
-      return;
-    }
-    const result = await launchHostSession(host);
+    const target = {
+      username: values.username.trim(),
+      hostname: values.hostname.trim(),
+      port: String(Number(values.port)),
+    };
+    const result = await launchHostSession(draftHost, {
+      persistHost: () => {
+        const existing = findQuickConnectHost(
+          useHostsStore.getState().hosts,
+          target,
+          useIdentitiesStore.getState().identities
+        );
+        if (existing) {
+          return existing;
+        }
+        const hostId = createHost(values);
+        setHostSecrets(hostId, {
+          password: values.password,
+          passphrase: values.passphrase,
+        });
+        const created = useHostsStore
+          .getState()
+          .hosts.find((entry) => entry.id === hostId);
+        if (!created) {
+          throw new Error("Could not save the quick-connect host.");
+        }
+        setSaveConfirmation(`Host "${values.label}" created.`);
+        return created;
+      },
+    });
     if (!result.ok || !result.tabId) {
       if (result.errorMessage) {
         console.warn(`[quick-connect] ${result.errorMessage}`);

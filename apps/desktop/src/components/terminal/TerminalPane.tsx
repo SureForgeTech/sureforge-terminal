@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import "xterm/css/xterm.css";
 import { detectSystemColorScheme, resolveTerminalTheme, type TerminalThemeMode } from "../../lib/terminal-themes";
 import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/terminal-fonts";
@@ -272,13 +273,13 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
               <p className="font-medium">Connection failed: {pane.connectionError}</p>
               <div className="flex items-center gap-2">
                 {host.protocol === "ssh" ? (
-                  <a
-                    href={`/hosts?edit=${encodeURIComponent(host.id)}`}
+                  <Link
+                    to={`/hosts?edit=${encodeURIComponent(host.id)}`}
                     onClick={(event) => event.stopPropagation()}
                     className="rounded-control border border-rose-300/50 px-3 py-1 text-xs text-rose-50 transition hover:border-rose-200"
                   >
                     Edit host
-                  </a>
+                  </Link>
                 ) : null}
                 <button
                   type="button"

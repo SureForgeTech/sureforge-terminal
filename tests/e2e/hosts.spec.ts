@@ -255,6 +255,37 @@ test.describe("hosts page", () => {
     await expect(inventory.getByText("deploy@dupe.example.com", { exact: true })).toHaveCount(1);
   });
 
+  test("live quick connect does not save a host when the host-key scan fails", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.route("**/api/backend/known-hosts/scan", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: '{"entries":[]}',
+      })
+    );
+    await page.goto("/hosts");
+    const quickConnect = page.getByLabel("Quick connect");
+    const target = "deploy@unreachable.example.com -p 2222";
+    await quickConnect.fill(target);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await expect(editor).toBeVisible();
+    await editor.getByRole("combobox", { name: /^Auth method/ }).selectOption("password");
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeHidden();
+
+    const alert = page.getByRole("alert", { name: "Connection failed" });
+    await expect(alert).toContainText(
+      "unreachable.example.com:2222 returned no host keys to trust."
+    );
+    await expect(page.getByText("deploy@unreachable.example.com")).toHaveCount(0);
+    await expect(quickConnect).toHaveValue(target);
+  });
+
   test("live saved host without a sign-in method offers a way to fix it", async ({ page }) => {
     await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
     await page.goto("/hosts");
