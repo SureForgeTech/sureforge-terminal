@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import "xterm/css/xterm.css";
 import { detectSystemColorScheme, resolveTerminalTheme, type TerminalThemeMode } from "../../lib/terminal-themes";
 import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/terminal-fonts";
@@ -270,18 +271,29 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
           !(runtimeStatusMessage && !runtimeStatusMessage.available) ? (
             <div role={paneAnnounces ? "alert" : undefined} className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-400/20 bg-rose-400/10 px-4 py-2 text-xs text-rose-100">
               <p className="font-medium">Connection failed: {pane.connectionError}</p>
-              <button
-                type="button"
-                aria-label="Dismiss error notice"
-                title="Dismiss error notice"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setDismissedError(pane.connectionError ?? null);
-                }}
-                className="rounded-control border border-rose-300/50 px-3 py-1 text-xs text-rose-50 transition hover:border-rose-200"
-              >
-                Dismiss
-              </button>
+              <div className="flex items-center gap-2">
+                {host.protocol === "ssh" ? (
+                  <Link
+                    to={`/hosts?edit=${encodeURIComponent(host.id)}`}
+                    onClick={(event) => event.stopPropagation()}
+                    className="rounded-control border border-rose-300/50 px-3 py-1 text-xs text-rose-50 transition hover:border-rose-200"
+                  >
+                    Edit host
+                  </Link>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label="Dismiss error notice"
+                  title="Dismiss error notice"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setDismissedError(pane.connectionError ?? null);
+                  }}
+                  className="rounded-control border border-rose-300/50 px-3 py-1 text-xs text-rose-50 transition hover:border-rose-200"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           ) : null}
           {pane.connectionState === "disconnected" && isReconnectGiveUpNotice(pane.connectionError) ? (

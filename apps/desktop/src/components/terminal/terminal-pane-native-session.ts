@@ -11,6 +11,8 @@ import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { buildBackendConnection } from "../../lib/connections";
 import { canRestoreSessionWithoutPrompt, ensureRuntimeSecrets } from "../../lib/runtime-secrets";
 import { classifySshError } from "../../lib/ssh-error-classifier";
+import { useHostsStore } from "../../store/hosts-store";
+import { resolveEffectiveHostCredentials } from "../../lib/host-identity-resolver";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { type HostRecord } from "../../types/host";
 import { type SessionConnectionState, type SessionPane, type SessionTransport } from "../../types/session";
@@ -261,7 +263,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
       return;
     }
 
-    const requiresSecrets = (protocol === "ssh" || protocol === "mosh") && authMethod !== "none";
+    const requiresSecrets =
+      (protocol === "ssh" || protocol === "mosh") &&
+      resolveEffectiveHostCredentials(readLatestHost()).authMethod !== "none";
     const hasReusableBackendSession = Boolean(backendSessionIdRef.current);
     const canConnectWithoutPrompt =
       hasReusableBackendSession || !requiresSecrets || (await canRestoreSessionWithoutPrompt(readLatestHost()));
@@ -325,6 +329,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
     try {
       connectedOnceRef.current = false;
       const reusedExistingSession = Boolean(backendSessionIdRef.current);
+      const latestHost = readLatestHost();
       const sessionId =
         backendSessionIdRef.current ??
         (
@@ -342,11 +347,15 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
                 // connection has to carry it: without it the group's user
                 // name, bastion, environment and SFTP root were ignored on
                 // every new session.
-                group: readLatestHost().group,
+                group: latestHost.group,
                 hostKeyPolicy,
                 hostname,
                 id,
-                jumpHostId: readLatestHost().jumpHostId,
+                // The runtime prefers a bound identity's username, auth method
+                // and key path. Omitting the id silently fell back to the
+                // deprecated per-host copies.
+                identityId: latestHost.identityId,
+                jumpHostId: latestHost.jumpHostId,
                 label,
                 port,
                 privateKeyPath,
@@ -390,6 +399,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
         if (message.type === "status") {
           if (message.state === "connected") {
+            if (connectionStateRef.current !== "connected") {
+              useHostsStore.getState().markConnected(id);
+            }
             if (!reusedExistingSession && !connectedOnceRef.current) {
               onSessionConnected(sessionId);
             }
@@ -471,7 +483,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
           !connectedOnceRef.current &&
           reusedExistingSession &&
           (protocol === "ssh" || protocol === "mosh") &&
-          authMethod !== "none"
+          resolveEffectiveHostCredentials(readLatestHost()).authMethod !== "none"
         ) {
           void connectNativeSession({
             allowPendingSecrets: true,

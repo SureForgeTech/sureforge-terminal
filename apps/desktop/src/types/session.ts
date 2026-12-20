@@ -73,13 +73,15 @@ export interface SessionWorkspaceState {
 
 export function createSessionPane(host: HostRecord, title = host.label): SessionPane {
   const now = new Date().toISOString();
+  // The initial transport is the protocol's live transport. Demo mode and
+  // incomplete saved records no longer turn an SSH pane into a mock session;
+  // the runtime switches to mock only in an explicit demo workspace, and an
+  // SSH host without a sign-in method reports a real configuration error.
   const transport =
     host.protocol === "localShell"
       ? "localShell"
       : host.protocol === "ssh"
-        ? host.authMethod === "none"
-          ? "mock"
-          : "ssh"
+        ? "ssh"
         : host.protocol === "telnet"
           ? "telnet"
           : host.protocol === "serial"

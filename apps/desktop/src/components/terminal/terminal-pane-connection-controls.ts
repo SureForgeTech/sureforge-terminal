@@ -2,6 +2,7 @@ import { type MutableRefObject } from "react";
 import { type Terminal } from "xterm";
 import { type SessionSocketLike } from "../../lib/api";
 import { canRestoreSessionWithoutPrompt } from "../../lib/runtime-secrets";
+import { useHostsStore } from "../../store/hosts-store";
 import { type HostRecord } from "../../types/host";
 import { type SessionConnectionState, type SessionPane, type SessionTransport } from "../../types/session";
 
@@ -107,6 +108,7 @@ export function attachTerminalPaneConnectionControls({
     } else {
       connectionStateRef.current = "connected";
       setPaneState(pane.id, "connected");
+      useHostsStore.getState().markConnected(pane.hostId);
       terminal.writeln(
         protocol === "localShell"
           ? "\r\nLocal shell demo session connected."
@@ -123,6 +125,7 @@ export function attachTerminalPaneConnectionControls({
         connectionStateRef.current = "connected";
         setPaneTransport(pane.id, "mock");
         setPaneState(pane.id, "connected");
+        useHostsStore.getState().markConnected(pane.hostId);
         writePrompt();
       }
       return;
@@ -201,6 +204,7 @@ export async function initializeTerminalPaneTransport({
     setPaneTransport(pane.id, "mock");
     connectionStateRef.current = "connected";
     setPaneState(pane.id, "connected");
+    useHostsStore.getState().markConnected(pane.hostId);
     writePrompt();
     return;
   }

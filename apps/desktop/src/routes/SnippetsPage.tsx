@@ -189,7 +189,14 @@ export function SnippetsPage() {
         preparedTargets
       );
 
-      targets.forEach(({ host }) => markConnected(host.id));
+      const succeeded = new Set(
+        result.results.filter((entry) => entry.ok).map((entry) => entry.targetId)
+      );
+      targets.forEach(({ host }) => {
+        if (succeeded.has(host.id)) {
+          markConnected(host.id);
+        }
+      });
       setBroadcastResults(result.results);
       markSnippetRun(snippet.id);
     } catch (error) {
