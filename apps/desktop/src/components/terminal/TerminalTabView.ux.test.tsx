@@ -1,0 +1,117 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SessionPane, SessionTab } from "../../types/session";
+import { sampleHosts } from "../../types/host";
+import { TerminalTabView } from "./TerminalTabView";
+
+const tabs: SessionTab[] = [
+  {
+    id: "tab-production",
+    title: "Production",
+    hostId: sampleHosts[0].id,
+    paneIds: ["pane-production"],
+    activePaneId: "pane-production",
+    splitDirection: "vertical",
+    createdAt: "",
+    updatedAt: "",
+  },
+  {
+    id: "tab-staging",
+    title: "Staging",
+    hostId: sampleHosts[1].id,
+    paneIds: ["pane-staging"],
+    activePaneId: "pane-staging",
+    splitDirection: "vertical",
+    createdAt: "",
+    updatedAt: "",
+  },
+];
+
+const panes: Record<string, SessionPane> = {
+  "pane-production": {
+    id: "pane-production",
+    hostId: sampleHosts[0].id,
+    title: "Production",
+    connectionState: "connected",
+    transport: "ssh",
+    queuedCommands: [],
+    reconnectOnRestore: false,
+    persistOutputPreview: true,
+    createdAt: "",
+    updatedAt: "",
+  },
+  "pane-staging": {
+    id: "pane-staging",
+    hostId: sampleHosts[1].id,
+    title: "Staging",
+    connectionState: "error",
+    connectionError: "Host key changed; verify this host before reconnecting.",
+    transport: "ssh",
+    queuedCommands: [],
+    reconnectOnRestore: false,
+    persistOutputPreview: true,
+    createdAt: "",
+    updatedAt: "",
+  },
+};
+
+function renderTabs() {
+  const handlers = { onSelect: vi.fn(), onClose: vi.fn() };
+  render(
+    <TerminalTabView
+      tabs={tabs}
+      panes={panes}
+      hosts={Object.fromEntries(sampleHosts.map((host) => [host.id, host]))}
+      activeTabId={tabs[0].id}
+      {...handlers}
+    />
+  );
+  return handlers;
+}
+
+describe("TerminalTabView accessibility and navigation", () => {
+  afterEach(cleanup);
+
+  it("exposes selected tabs and their linked terminal panels", () => {
+    renderTabs();
+
+    expect(screen.getByRole("tablist", { name: "Terminal sessions" })).toBeDefined();
+    const production = screen.getByRole("tab", { name: /Production/ });
+    const staging = screen.getByRole("tab", { name: /Staging/ });
+    expect(production.getAttribute("aria-selected")).toBe("true");
+    expect(production.getAttribute("aria-controls")).toBe("terminal-panel-tab-production");
+    expect(production.getAttribute("tabindex")).toBe("0");
+    expect(staging.getAttribute("aria-selected")).toBe("false");
+    expect(staging.getAttribute("tabindex")).toBe("-1");
+    expect(production.getAttribute("aria-label")).toContain("Connected");
+    expect(staging.getAttribute("aria-label")).toContain("Host key changed");
+  });
+
+  it("moves focus and selection with arrows, Home and End", () => {
+    const { onSelect } = renderTabs();
+    const production = screen.getByRole("tab", { name: /Production/ });
+    const staging = screen.getByRole("tab", { name: /Staging/ });
+
+    fireEvent.keyDown(production, { key: "ArrowRight" });
+    expect(onSelect).toHaveBeenLastCalledWith("tab-staging");
+    expect(document.activeElement).toBe(staging);
+
+    fireEvent.keyDown(staging, { key: "Home" });
+    expect(onSelect).toHaveBeenLastCalledWith("tab-production");
+    expect(document.activeElement).toBe(production);
+
+    fireEvent.keyDown(production, { key: "End" });
+    expect(onSelect).toHaveBeenLastCalledWith("tab-staging");
+    expect(document.activeElement).toBe(staging);
+  });
+
+  it("closes a tab through a separate host-labelled button without selecting it", () => {
+    const { onClose, onSelect } = renderTabs();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close Production" }));
+
+    expect(onClose).toHaveBeenCalledWith("tab-production");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});

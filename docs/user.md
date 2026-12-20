@@ -7,6 +7,29 @@
 - Native mode uses the Tauri bridge for real SSH sessions, SFTP, forwarding, snippets, key
   inspection, key generation, and known-host scans.
 
+## Terminal Sessions
+
+Open a saved host from **Hosts** or search for it in **Quick connect** on the Sessions page. The
+tab shows its connection state; if it reports an error, read the full message before retrying.
+Use **Add pane** to open another view in the current tab, or Quick connect to open another host.
+Broadcast is off by default: enable it only when you intend input to reach every participating
+session.
+
+```mermaid
+flowchart TD
+  A["Open Sessions"] --> B["Choose a host from Quick connect or Hosts"]
+  B --> C{"Connection result"}
+  C -->|"Connected"| D["Work in the terminal"]
+  C -->|"Needs secrets"| E["Provide the requested credentials"]
+  C -->|"Error"| F["Read the full error before retrying"]
+  D --> G{"Need another view?"}
+  G -->|"Same host"| H["Add a pane"]
+  G -->|"Different host"| I["Search and open another host"]
+  H --> J{"Send input to every live pane?"}
+  J -->|"Yes, intentionally"| K["Enable Broadcast"]
+  J -->|"No"| L["Leave Broadcast off"]
+```
+
 ## Key And Trust Workflow
 
 1. Open `Keys`
