@@ -38,7 +38,7 @@ class FakeSocket {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
   close = vi.fn();
-  send = vi.fn();
+  sendInput = vi.fn();
   dispatch(type: string, event: { data?: string } = {}) {
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);
@@ -65,6 +65,7 @@ function makeController(setPaneState = vi.fn(), overrides: Partial<ControllerOpt
     intentionalDisconnectRef: ref(false),
     isDisposed: () => false,
     label: "Example",
+    onSessionConnected: vi.fn(),
     pane: {
       id: "pane-1",
       hostId: "host-1",
@@ -148,6 +149,47 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(connection?.environment).toEqual({ REGION: "eu-west-1" });
 
     useGroupSettingsStore.getState().clearGroupSettings("Acme / Production");
+  });
+
+  it("launches only the fixed Sandbox target and requires a manual restart after exit", async () => {
+    const setPaneState = vi.fn();
+    const socket = new FakeSocket();
+    createBackendSession.mockResolvedValue({ sessionId: "sandbox-session" });
+    openBackendSessionSocket.mockResolvedValue(socket);
+    const controller = makeController(setPaneState, {
+      id: "sandbox-cursor-login",
+      protocol: "localShell",
+      stableEnvironment: { OSS_LANE_TEST: "1" },
+      runtimeStatusRef: ref(null),
+    });
+
+    await Promise.all([
+      controller.connectNativeSession(),
+      controller.connectNativeSession({ announce: true }),
+    ]);
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    expect(createBackendSession).toHaveBeenCalledWith({
+      agentForwarding: false,
+      authMethod: "none",
+      hostname: "",
+      password: "",
+      passphrase: "",
+      port: 0,
+      privateKeyPath: "",
+      protocol: "sandbox-cursor-login",
+      username: "",
+    });
+    socket.dispatch("message", {
+      data: JSON.stringify({ type: "status", state: "connected" }),
+    });
+    socket.dispatch("close");
+    expect(setPaneState).toHaveBeenLastCalledWith("pane-1", "disconnected");
+    await vi.runAllTimersAsync();
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    await controller.connectNativeSession({ automatic: true });
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    await controller.connectNativeSession({ announce: true });
+    expect(createBackendSession).toHaveBeenCalledTimes(2);
   });
 
   it("schedules a reconnect end to end when a connected socket closes", async () => {
@@ -564,7 +606,7 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(createBackendSession).toHaveBeenCalledTimes(12);
   });
 
-  it("#513: a successful connect resets the attempt counter", async () => {
+  it("resets the attempt counter and sizes a reconnected session once", async () => {
     const sockets: FakeSocket[] = [];
     createBackendSession
       .mockResolvedValueOnce({ sessionId: "session-1" })
@@ -576,7 +618,8 @@ describe("createTerminalPaneNativeSessionController", () => {
       return socket;
     });
     const reconnectAttemptRef = ref(0);
-    const controller = makeController(vi.fn(), { reconnectAttemptRef });
+    const onSessionConnected = vi.fn();
+    const controller = makeController(vi.fn(), { reconnectAttemptRef, onSessionConnected });
     await controller.connectNativeSession();
     sockets[0]!.dispatch("message", { data: JSON.stringify({ type: "status", state: "connected" }) });
     sockets[0]!.dispatch("close");
@@ -584,7 +627,9 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(reconnectAttemptRef.current).toBe(2);
     await vi.advanceTimersByTimeAsync(8_000);
     sockets[1]!.dispatch("message", { data: JSON.stringify({ type: "status", state: "connected" }) });
+    sockets[1]!.dispatch("message", { data: JSON.stringify({ type: "status", state: "connected" }) });
     expect(reconnectAttemptRef.current).toBe(0);
+    expect(onSessionConnected.mock.calls).toEqual([["session-1"], ["session-3"]]);
   });
 
   it("#513: Retry works when the give-up came from an error frame on an open socket", async () => {
@@ -670,6 +715,7 @@ describe("createTerminalPaneNativeSessionController", () => {
       intentionalDisconnectRef: ref(false),
       isDisposed: () => false,
       label: "Example",
+      onSessionConnected: vi.fn(),
       pane: {
         id: "pane-1",
         hostId: "host-1",

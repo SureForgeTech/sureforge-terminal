@@ -60,6 +60,10 @@ export const test = base.extend<{
    */
   backendStatusStub: [
     async ({ page }, use) => {
+      await page.addInitScript(() => {
+        const key = "terminal-workspace-demo";
+        if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, "1");
+      });
       await page.route("**/api/backend/status", (route) =>
         route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' })
       );

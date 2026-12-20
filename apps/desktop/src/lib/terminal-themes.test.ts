@@ -9,8 +9,9 @@ import {
 } from "./terminal-themes";
 
 describe("terminal-themes", () => {
-  it("DEFAULT_TERMINAL_THEME is one of the listed names", () => {
+  it("Graphite is the catalogued default", () => {
     expect(TERMINAL_THEME_NAMES).toContain(DEFAULT_TERMINAL_THEME);
+    expect(DEFAULT_TERMINAL_THEME).toBe("graphite");
   });
 
   it("isKnownTheme accepts catalogued names and rejects others", () => {
@@ -34,7 +35,7 @@ describe("terminal-themes", () => {
 
     it("auto picks a dark default when prefers-color-scheme is dark", () => {
       const result = resolveTerminalTheme("auto", "dark");
-      expect(result.entry.mode).toBe("dark");
+      expect(result.name).toBe("graphite");
     });
 
     it("auto picks a light default when prefers-color-scheme is light", () => {
@@ -42,13 +43,13 @@ describe("terminal-themes", () => {
       expect(result.entry.mode).toBe("light");
     });
 
-    it("falls back to slate-emerald when given an unknown name", () => {
+    it("falls back to Graphite when given an unknown name", () => {
       // Forcing a stale persisted value through the type system.
       const result = resolveTerminalTheme(
         "not-a-theme" as unknown as Parameters<typeof resolveTerminalTheme>[0],
         "dark"
       );
-      expect(result.name).toBe("slate-emerald");
+      expect(result.name).toBe("graphite");
     });
 
     it("returns a palette whose required ANSI fields are populated", () => {

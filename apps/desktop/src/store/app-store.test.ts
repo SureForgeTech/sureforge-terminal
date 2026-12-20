@@ -35,12 +35,12 @@ describe("app store preferences", () => {
     expect(useAppStore.getState().redactCommandOutput).toBe(false);
   });
 
-  it("defaults to a dense workspace with section shortcuts and demo mode enabled", () => {
+  it("defaults to a dense workspace with section shortcuts and demo mode off", () => {
     const state = useAppStore.getState();
 
     expect(state.workspaceDensity).toBe("compact");
     expect(state.sectionShortcutsEnabled).toBe(true);
-    expect(state.demoModeEnabled).toBe(true);
+    expect(state.demoModeEnabled).toBe(false);
     expect(state.terminalTheme).toBe(DEFAULT_TERMINAL_THEME);
     expect(state.vaultId).toBeTruthy();
     expect(state.deviceId).toBeTruthy();
@@ -52,7 +52,6 @@ describe("app store preferences", () => {
     useAppStore.getState().setLastAppliedSnapshotId("snapshot-imported");
     useAppStore.getState().setWorkspaceDensity("comfortable");
     useAppStore.getState().setSectionShortcutsEnabled(false);
-    useAppStore.getState().setDemoModeEnabled(false);
     useAppStore.getState().setTerminalTheme("monokai");
     useAppStore.getState().openCommandPalette();
     useAppStore.getState().setSidebarSearch("local");
@@ -195,6 +194,27 @@ describe("#97 update banner state", () => {
     useAppStore.getState().setUpdateResult({ available: true, version: "9.9.9" });
     useAppStore.getState().dismissUpdate();
     expect(useAppStore.getState().dismissedUpdateVersion).toBe("9.9.9");
+  });
+
+  it("shows a dismissed update again when the user asks for a check", () => {
+    const update = { available: true, version: "9.9.9" };
+    const store = useAppStore.getState();
+    const bannerShows = () => {
+      const state = useAppStore.getState();
+      return shouldShowUpdateBanner(state.updateResult, state.dismissedUpdateVersion);
+    };
+    store.setUpdateResult(update);
+    store.dismissUpdate();
+
+    // The launch check keeps respecting the dismissal.
+    store.setUpdateResult(update);
+    expect(bannerShows()).toBe(false);
+
+    store.setRequestedUpdateResult({ available: false });
+    expect(useAppStore.getState().dismissedUpdateVersion).toBe("9.9.9");
+
+    store.setRequestedUpdateResult(update);
+    expect(bannerShows()).toBe(true);
   });
 
   it("shouldShowUpdateBanner gates on available + version + not-dismissed", () => {

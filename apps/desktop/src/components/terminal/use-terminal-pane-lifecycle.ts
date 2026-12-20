@@ -13,6 +13,7 @@ import {
   attachTerminalPaneConnectionControls,
   initializeTerminalPaneTransport,
 } from "./terminal-pane-connection-controls";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { registerBroadcastSender } from "../../store/broadcast-store";
 import {
   attachTerminalPaneInputWiring,
@@ -177,6 +178,7 @@ export function useTerminalPaneLifecycle({
       return;
     }
 
+    const sandbox = sandboxProtocol(id);
     const terminal = new Terminal({
       cursorBlink: true,
       fontFamily: terminalFontStack,
@@ -220,6 +222,24 @@ export function useTerminalPaneLifecycle({
       pendingSecretsNoticeShownRef.current = true;
     };
 
+    let resizeQueue = Promise.resolve();
+    let latestResize = 0;
+    const resizeSessionToTerminal = (sessionId: string, onError?: () => void) => {
+      const request = ++latestResize;
+      const isCurrent = () =>
+        !disposed && latestResize === request && backendSessionIdRef.current === sessionId;
+      // A fit can follow a reconnect before the first resize reaches the PTY.
+      // Keep one request in flight so the most recent dimensions arrive last.
+      resizeQueue = resizeQueue.then(async () => {
+        if (!isCurrent()) return;
+        try {
+          await resizeBackendSession(sessionId, { cols: terminal.cols, rows: terminal.rows });
+        } catch {
+          if (isCurrent()) onError?.();
+        }
+      });
+    };
+
     const scheduleFit = () => {
       if (disposed) {
         return;
@@ -230,7 +250,7 @@ export function useTerminalPaneLifecycle({
       }
 
       fitFrameId = window.requestAnimationFrame(() => {
-        if (disposed) {
+        if (disposed || container.clientWidth === 0 || container.clientHeight === 0) {
           return;
         }
 
@@ -242,12 +262,7 @@ export function useTerminalPaneLifecycle({
             transportRef.current !== "unsupported" &&
             backendSessionIdRef.current
           ) {
-            void resizeBackendSession(backendSessionIdRef.current, {
-              cols: terminal.cols,
-              rows: terminal.rows,
-            }).catch(() => {
-              clearBackendSession();
-            });
+            resizeSessionToTerminal(backendSessionIdRef.current, clearBackendSession);
           }
         } catch {
           // xterm can transiently report missing dimensions during initial layout.
@@ -270,6 +285,11 @@ export function useTerminalPaneLifecycle({
       intentionalDisconnectRef,
       isDisposed: () => disposed,
       label,
+      onSessionConnected: (sessionId) => {
+        // A replacement PTY starts at its default size. The existing xterm
+        // still knows its dimensions even while its tab has no layout.
+        resizeSessionToTerminal(sessionId);
+      },
       pane,
       pendingSecretsNoticeShownRef,
       port,
@@ -343,34 +363,37 @@ export function useTerminalPaneLifecycle({
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
 
-    buildTerminalIntro(
-      { hostname, label, port, protocol, username },
-      connectionStateRef.current === "connected",
-      {
-        demoModeEnabled,
-        nativeBridgeEnabled,
-        unsupportedTransport,
-      }
-    ).forEach((line) => {
-      terminal.writeln(line);
-    });
+    if (sandbox) {
+      terminal.writeln(label);
+      terminal.writeln(
+        nativeBridgeEnabled
+          ? "Uses the installed oss-lane launcher on this Mac."
+          : "Available in the live macOS desktop workspace."
+      );
+    } else {
+      buildTerminalIntro(
+        { hostname, label, port, protocol, username },
+        connectionStateRef.current === "connected",
+        { demoModeEnabled, nativeBridgeEnabled, unsupportedTransport }
+      ).forEach((line) => terminal.writeln(line));
+    }
 
-    // A pane joins the broadcast by registering a sender for its own input.
-    // The sender reads the socket when it is called, so it always sends to the
-    // session the pane has NOW, not the one it had when it registered — and
-    // it reports whether it sent, so a pane whose session has dropped is
-    // skipped rather than counted.
-    const unregisterBroadcastSender = registerBroadcastSender(paneId, (data) => {
-      const socket = socketRef.current;
-      if (socket?.readyState !== WebSocket.OPEN) {
-        return false;
-      }
-      socket.send(JSON.stringify({ type: "input", data }));
-      return true;
-    });
+    // Only ordinary terminals take part in a keystroke broadcast. A Sandbox
+    // prompt can contain a sign-in response or private work from its VM.
+    const unregisterBroadcastSender = sandbox
+      ? undefined
+      : registerBroadcastSender(paneId, (data) => {
+          const socket = socketRef.current;
+          if (socket?.readyState !== WebSocket.OPEN) {
+            return false;
+          }
+          socket.sendInput(data);
+          return true;
+        });
 
     const { contextMenuHandler, dataDisposable, selectionDisposable } = attachTerminalPaneInputWiring({
       paneId,
+      allowBroadcast: !sandbox,
       commandBufferRef,
       connectionStateRef,
       container,
@@ -392,7 +415,7 @@ export function useTerminalPaneLifecycle({
     void initializeTerminalPaneTransport(connectionControlsOptions);
 
     return () => {
-      unregisterBroadcastSender();
+      unregisterBroadcastSender?.();
       cleanupTerminalPaneLifecycle({
         clearReconnectTimer,
         container,

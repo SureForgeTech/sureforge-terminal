@@ -136,10 +136,10 @@ export function SettingsTrustPolicySection({
 
 
   return (
-        <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 p-4">
+        <div className="settings-section">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-300 shell-light:text-emerald-800">
+              <p className="settings-subtitle">
                 Remote sync trust policy
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -152,7 +152,7 @@ export function SettingsTrustPolicySection({
               <button
                 type="button"
                 onClick={exportTrustPolicy}
-                className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
+                className="settings-button"
               >
                 Export trust policy
               </button>
@@ -341,7 +341,7 @@ export function SettingsTrustPolicySection({
                 <button
                   type="button"
                   onClick={submitTrustedKey}
-                  className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-[var(--shell-accent-ink)] transition hover:bg-emerald-300"
+                  className="settings-button"
                 >
                   {trustedKeyDraft.originalKeyId ? "Update key" : "Add key"}
                 </button>

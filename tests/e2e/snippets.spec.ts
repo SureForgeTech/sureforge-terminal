@@ -42,10 +42,29 @@ test.describe("snippets page", () => {
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page.getByText("mock · connected")).toBeVisible();
 
-    await page.goto("/snippets");
-    await page.getByRole("button", { name: "Run in active pane" }).click();
+    const activeTab = page.getByRole("tab", { selected: true });
+    const tabTitle = await activeTab.locator("span").first().innerText();
+    await page.getByRole("link", { name: /^Snippets —/ }).click();
+    await page.getByRole("button", { name: `Run in ${tabTitle}`, exact: true }).click();
 
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByText("mock · connected")).toBeVisible();
   });
+
+  test("reviews the command and exact destinations before a multi-host broadcast", async ({ page }) => {
+    await page.goto("/snippets");
+    await expect(page.getByRole("button", { name: "Run in a terminal session" })).toBeDisabled();
+    await page.getByRole("button", { name: "Select all" }).click();
+    await page.getByRole("button", { name: /^Broadcast to [2-9] hosts$/ }).click();
+
+    const review = page.getByRole("dialog", { name: "Review broadcast" });
+    await expect(review.locator("pre")).not.toHaveText("");
+    const targets = review.getByRole("list", { name: "Broadcast targets" });
+    await expect(targets.getByText("Billing API")).toBeVisible();
+    await expect(targets.getByText("Local Shell")).toHaveCount(0);
+    await review.getByRole("button", { name: "Cancel" }).click();
+    await expect(review).toBeHidden();
+    await expect(page.getByText("Last broadcast")).toHaveCount(0);
+  });
+
 });

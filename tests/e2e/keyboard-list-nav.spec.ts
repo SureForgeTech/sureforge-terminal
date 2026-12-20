@@ -68,6 +68,18 @@ test.describe("hosts list keyboard navigation", () => {
     await search.fill("");
   });
 
+  test("arrow keys do not change the target of a focused host action", async ({ page }) => {
+    await gotoHostsAndWait(page);
+    const row = page.getByRole("listitem").filter({ hasText: "Production Gateway" });
+    const open = row.getByRole("button", { name: "Open", exact: true });
+    await open.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(open).toBeFocused();
+    await expect(page).not.toHaveURL(/focus=/);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("tab", { name: /Production Gateway/ })).toHaveAttribute("aria-selected", "true");
+  });
+
   test("j navigation does not fire while a modal is open", async ({ page }) => {
     await gotoHostsAndWait(page);
     await page.getByRole("button", { name: "Add host" }).click();
@@ -80,7 +92,7 @@ test.describe("hosts list keyboard navigation", () => {
         document.activeElement.blur();
       }
     });
-    await page.getByRole("button", { name: "Esc" }).focus();
+    await page.getByRole("button", { name: "Dismiss dialog" }).focus();
     const beforeUrl = page.url();
     await page.keyboard.press("j");
     expect(page.url()).toBe(beforeUrl);

@@ -84,13 +84,13 @@ test.describe("T13: paste private key from clipboard", () => {
 });
 
 test.describe("T12: ssh-copy-id dialog", () => {
-  test("KeyList rows expose a 'Copy to host…' action that opens the dialog", async ({ page }) => {
+  test("KeyList rows expose a 'Install public key on host…' action that opens the dialog", async ({ page }) => {
     await page.goto("/keys");
-    // Seeded fixture has at least one key. Click Copy to host…
-    const copyBtn = page.getByRole("button", { name: "Copy to host…" }).first();
+    // Seeded fixture has at least one key. Click Install public key on host…
+    const copyBtn = page.getByRole("button", { name: "Install public key on host…" }).first();
     await expect(copyBtn).toBeVisible();
     await copyBtn.click();
-    await expect(page.getByRole("heading", { name: /Copy ".+" to a host/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Install the public key for/ })).toBeVisible();
     // The Target host select renders with SSH hosts.
     await expect(page.getByLabel("Target host")).toBeVisible();
     // Cancel cleanly.
@@ -101,8 +101,8 @@ test.describe("T12: ssh-copy-id dialog", () => {
     page,
   }) => {
     await page.goto("/keys");
-    await page.getByRole("button", { name: "Copy to host…" }).first().click();
-    await page.getByRole("button", { name: "Copy key" }).click();
+    await page.getByRole("button", { name: "Install public key on host…" }).first().click();
+    await page.getByRole("button", { name: "Install public key", exact: true }).click();
     // Success banner appears with the host label.
     await expect(page.getByRole("status").filter({ hasText: /Installed key on/ })).toBeVisible();
     await page.getByRole("button", { name: "Cancel" }).click();

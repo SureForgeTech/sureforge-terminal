@@ -116,7 +116,7 @@ export function TabContextMenu({
       role="menu"
       aria-label="Tab actions"
       style={{ left: payload.x, top: payload.y }}
-      className="fixed z-50 min-w-[180px] rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-2xl shadow-slate-950/70"
+      className="tw-overlay-theme tw-overlay-panel fixed z-50 min-w-[180px] rounded-surface py-1 shadow-xl shadow-black/35"
     >
       {items.map((item) => (
         <button

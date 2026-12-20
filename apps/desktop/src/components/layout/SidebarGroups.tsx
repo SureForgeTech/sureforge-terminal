@@ -200,54 +200,53 @@ export function SidebarGroups({ searchQuery }: SidebarGroupsProps) {
               key={groupKey}
               className={cn(
                 "mb-1 rounded-surface",
-                isDragOver && "bg-emerald-400/10 border border-emerald-400/50"
+                isDragOver && "bg-blue-300/10 ring-1 ring-inset ring-blue-300/60"
               )}
               onDragOver={(event) => onDragOver(event, groupKey)}
               onDragLeave={onDragLeave}
               onDrop={(event) => onDrop(event, groupKey)}
             >
               <div className="group flex w-full items-center justify-between rounded-surface px-2 py-1.5 hover:bg-slate-800/50 transition">
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(groupKey)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  <span className="text-caption text-slate-400 w-3 text-center">
-                    {isExpanded ? "▼" : "▶"}
-                  </span>
-                  {isRenaming ? (
-                    <input
-                      autoFocus
-                      value={renameDraft}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => setRenameDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        event.stopPropagation();
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          commitRename();
-                        } else if (event.key === "Escape") {
-                          event.preventDefault();
-                          setRenamingGroup(null);
-                        }
-                      }}
-                      onBlur={commitRename}
-                      className="flex-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-body text-slate-100 outline-none ring-1 ring-emerald-400/40 focus:ring-emerald-400"
-                    />
-                  ) : (
-                    <span
-                      className={cn(
-                        "truncate text-body font-medium",
-                        isUngrouped ? "text-slate-400 italic" : "text-slate-200"
-                      )}
-                    >
+                {isRenaming ? (
+                  <input
+                    autoFocus
+                    aria-label={`Rename group ${displayName}`}
+                    value={renameDraft}
+                    onChange={(event) => setRenameDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        commitRename();
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        setRenamingGroup(null);
+                      }
+                    }}
+                    onBlur={commitRename}
+                    className="min-w-0 flex-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-body text-slate-100 outline-none ring-1 ring-blue-400/40 focus:ring-blue-400"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    title={displayName}
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleGroup(groupKey)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  >
+                    <span aria-hidden="true" className="w-3 shrink-0 text-center text-caption text-slate-400">
+                      {isExpanded ? "▼" : "▶"}
+                    </span>
+                    <span className={cn(
+                      "line-clamp-2 break-words text-body font-medium",
+                      isUngrouped ? "text-slate-400 italic" : "text-slate-200"
+                    )}>
                       {displayName}
                     </span>
-                  )}
-                </button>
-                <div className="flex shrink-0 items-center gap-2">
+                  </button>
+                )}
+                <div className="ml-1.5 grid w-[3.75rem] shrink-0 items-center">
                   {!isUngrouped ? (
-                    <div className="hidden gap-1 group-hover:flex">
+                    <div className="col-start-1 row-start-1 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
                       <button
                         type="button"
                         onClick={(event) => {
@@ -280,14 +279,13 @@ export function SidebarGroups({ searchQuery }: SidebarGroupsProps) {
                       </button>
                     </div>
                   ) : null}
-                  <span className="text-caption text-slate-400">
+                  <span className={cn(
+                    "pointer-events-none col-start-1 row-start-1 text-right text-caption leading-tight text-slate-400",
+                    !isUngrouped && "group-hover:opacity-0 group-focus-within:opacity-0"
+                  )}>
                     {groupHosts.length} host{groupHosts.length === 1 ? "" : "s"}
+                    {connectedCount > 0 && <span className="block">{connectedCount} active</span>}
                   </span>
-                  {connectedCount > 0 ? (
-                    <span className="text-caption text-emerald-400">
-                      {connectedCount} conn
-                    </span>
-                  ) : null}
                 </div>
               </div>
 

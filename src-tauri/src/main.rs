@@ -13,7 +13,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
-        Arc, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant},
@@ -36,6 +36,8 @@ use tokio::sync::mpsc::{channel, error::TrySendError, Sender};
 mod credential_consent;
 mod ipc_error;
 mod ipc_types;
+mod sandbox_session;
+use sandbox_session::SandboxSession;
 mod keychain_support;
 mod native_host_keys;
 mod native_transport;
@@ -606,6 +608,16 @@ struct NativeSessionState {
     buffered_messages: Vec<String>,
     connection_state: String,
     stream_id: Option<String>,
+    sandbox_start: SandboxStart,
+}
+
+#[derive(Default)]
+enum SandboxStart {
+    #[default]
+    Unmanaged,
+    Waiting(Arc<Condvar>),
+    Attached,
+    Cancelled,
 }
 
 #[derive(Clone)]
@@ -1132,6 +1144,17 @@ fn build_external_command_session_spec(
     host: &BackendHostConnection,
     session_id: &str,
 ) -> Result<ExternalCommandSessionSpec, String> {
+    if let Some(action) = SandboxSession::from_protocol(&host.protocol) {
+        let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| {
+            "The Sandbox launcher needs the current macOS home directory.".to_string()
+        })?;
+        return Ok(ExternalCommandSessionSpec {
+            command: action.command(&home)?,
+            exit_label: action.label().to_string(),
+            prompt_responses: Vec::new(),
+            cleanup_dir: None,
+        });
+    }
     // These entries describe remote/device connections, not permission to
     // configure a local interpreter or loader (for example PERL5OPT in mosh).
     // Reject rather than silently apply or discard saved environment settings.
@@ -1145,6 +1168,11 @@ fn build_external_command_session_spec(
             let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
             let mut command = CommandBuilder::new(shell);
             command.arg("-l");
+            // A Finder launch may supply no TERM, while a CLI launch may
+            // inherit one describing the enclosing terminal. The local PTY
+            // is rendered by our xterm.js pane in both cases.
+            command.env("TERM", "xterm-256color");
+            command.env("COLORTERM", "truecolor");
             if let Some(home_dir) = env::var_os("HOME") {
                 command.cwd(PathBuf::from(home_dir));
             }
@@ -1299,7 +1327,41 @@ fn remove_native_session(
     registry: &NativeSessionRegistry,
     session_id: &str,
 ) -> Option<NativeSessionHandle> {
-    registry.sessions.lock_recover().remove(session_id)
+    let handle = registry.sessions.lock_recover().remove(session_id)?;
+    // Cancel a deferred Sandbox launch if the renderer closed before attach.
+    let mut state = handle.state.lock_recover();
+    if let SandboxStart::Waiting(signal) = &state.sandbox_start {
+        signal.notify_one();
+    }
+    if !matches!(state.sandbox_start, SandboxStart::Unmanaged) {
+        state.sandbox_start = SandboxStart::Cancelled;
+    }
+    drop(state);
+    Some(handle)
+}
+
+fn wait_for_sandbox_stream(
+    registry: &NativeSessionRegistry,
+    session_id: &str,
+    state: &Mutex<NativeSessionState>,
+    signal: &Condvar,
+    timeout: Duration,
+) -> bool {
+    let (mut state, _) = signal
+        .wait_timeout_while(state.lock_recover(), timeout, |state| {
+            matches!(state.sandbox_start, SandboxStart::Waiting(_))
+        })
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if matches!(state.sandbox_start, SandboxStart::Attached) {
+        return true;
+    }
+
+    // Publish cancellation under the same lock the opener uses, even if it
+    // already cloned the handle. Either attach or timeout wins the gate.
+    state.sandbox_start = SandboxStart::Cancelled;
+    drop(state);
+    remove_native_session(registry, session_id);
+    false
 }
 
 /// #148: how many native SSH sessions are currently live. Used to refuse an
@@ -1483,6 +1545,9 @@ fn emit_native_session_error<E: SessionEventSink>(
 }
 
 fn should_use_native_session(host: &BackendHostConnection) -> bool {
+    if SandboxSession::from_protocol(&host.protocol).is_some() {
+        return cfg!(target_os = "macos");
+    }
     match host.protocol.as_str() {
         "localShell" => true,
         "telnet" => true,
@@ -1545,6 +1610,12 @@ pub(crate) fn validate_ssh_host(host: &BackendHostConnection) -> Result<(), Stri
 }
 
 fn validate_session_target(host: &BackendHostConnection) -> Result<(), String> {
+    if SandboxSession::from_protocol(&host.protocol).is_some() {
+        if !cfg!(target_os = "macos") {
+            return Err("Sandbox sessions require the macOS desktop app.".to_string());
+        }
+        return Ok(());
+    }
     match host.protocol.as_str() {
         "localShell" => Ok(()),
         "ssh" => validate_ssh_host(host),
@@ -2681,31 +2752,40 @@ fn run_native_session_loop(
     }
 }
 
-fn open_native_session_stream(
-    app: &AppHandle,
+fn open_native_session_stream<E: SessionEventSink>(
+    app: &E,
     registry: &NativeSessionRegistry,
     session_id: &str,
 ) -> Result<SessionStreamOpenResponse, String> {
     let handle = get_native_session(registry, session_id)
         .ok_or_else(|| "Session stream not found".to_string())?;
 
-    let (stream_id, connection_state, buffered_messages) = {
-        let mut state = handle.state.lock_recover();
-        let stream_id = state
-            .stream_id
-            .clone()
-            .unwrap_or_else(next_session_stream_id);
-        state.stream_id = Some(stream_id.clone());
-        let buffered_messages = std::mem::take(&mut state.buffered_messages);
-        (stream_id, state.connection_state.clone(), buffered_messages)
-    };
+    attach_native_session_stream(app, &handle, session_id)
+}
+
+fn attach_native_session_stream<E: SessionEventSink>(
+    app: &E,
+    handle: &NativeSessionHandle,
+    session_id: &str,
+) -> Result<SessionStreamOpenResponse, String> {
+    // Hold the state lock through startup replay so the PTY cannot emit a new
+    // status or output ahead of the snapshot or the buffered messages.
+    let mut state = handle.state.lock_recover();
+    if matches!(state.sandbox_start, SandboxStart::Cancelled) {
+        return Err("Sandbox session expired before its terminal attached".to_string());
+    }
+    let stream_id = state
+        .stream_id
+        .clone()
+        .unwrap_or_else(next_session_stream_id);
+    let buffered_messages = std::mem::take(&mut state.buffered_messages);
 
     emit_session_stream_event(
         app,
         SessionStreamEvent {
             data: Some(encode_session_message(
                 "status",
-                json!({ "state": connection_state }),
+                json!({ "state": state.connection_state }),
             )),
             kind: "message",
             message: None,
@@ -2725,6 +2805,11 @@ fn open_native_session_stream(
                 stream_id: stream_id.clone(),
             },
         );
+    }
+    state.stream_id = Some(stream_id.clone());
+    if let SandboxStart::Waiting(signal) = &state.sandbox_start {
+        signal.notify_one();
+        state.sandbox_start = SandboxStart::Attached;
     }
 
     Ok(SessionStreamOpenResponse {
@@ -3112,7 +3197,7 @@ async fn terminal_workspace_copy_key_to_host(
     Ok(copy_key_to_host_join_response(&hostname, result))
 }
 
-/// M03 / #85: macOS dock badge for the active session count. Tauri 2
+/// Set the macOS Dock badge for sessions that need user action. Tauri 2
 /// surfaces this as `WebviewWindow::set_badge_count(Option<i64>)`. A
 /// `count` of 0 (or negative) clears the badge.
 #[tauri::command]
@@ -4471,10 +4556,15 @@ async fn terminal_workspace_create_backend_session(
     }
 
     let session_id = next_native_session_id();
+    let sandbox = SandboxSession::from_protocol(&request.host.protocol).is_some();
+    let wait_for_attach = sandbox.then(|| Arc::new(Condvar::new()));
     let state = Arc::new(Mutex::new(NativeSessionState {
-        buffered_messages: Vec::new(),
         connection_state: "connecting".to_string(),
-        stream_id: None,
+        sandbox_start: wait_for_attach
+            .clone()
+            .map(SandboxStart::Waiting)
+            .unwrap_or_default(),
+        ..NativeSessionState::default()
     }));
     let native_registry = native_sessions.inner().clone();
     let forward_registry = native_forwards.inner().clone();
@@ -4515,14 +4605,29 @@ async fn terminal_workspace_create_backend_session(
         },
     );
 
-    let is_external = matches!(
-        host.protocol.as_str(),
-        "localShell" | "telnet" | "serial" | "mosh"
-    );
+    let is_external = sandbox
+        || matches!(
+            host.protocol.as_str(),
+            "localShell" | "telnet" | "serial" | "mosh"
+        );
     let has_jump_host = host.jump_host.is_some();
 
     if is_external {
         thread::spawn(move || {
+            // A health check or missing launcher can exit before the create
+            // IPC returns. Attach the terminal first so teardown cannot drop
+            // its output. An abandoned renderer never launches a process.
+            if wait_for_attach.is_some_and(|start| {
+                !wait_for_sandbox_stream(
+                    &native_registry,
+                    &session_id_for_thread,
+                    &state_for_thread,
+                    &start,
+                    Duration::from_secs(10),
+                )
+            }) {
+                return;
+            }
             run_external_command_session_loop(
                 app_handle,
                 native_registry,
@@ -4692,6 +4797,7 @@ const WINDOW_CLOSE_ACK_TIMEOUT_MS: u64 = 2_000;
 fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let about = AboutMetadataBuilder::new()
         .name(Some("Terminal Workspace".to_string()))
+        .copyright(app.config().bundle.copyright.clone())
         .build();
 
     let app_submenu = SubmenuBuilder::new(app, "Terminal Workspace")
@@ -4742,51 +4848,18 @@ fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .select_all()
         .build()?;
 
-    // The View submenu's section items and accelerators must mirror
-    // navigationItems in apps/desktop/src/lib/navigation.ts: AppKit gives
-    // menu key-equivalents precedence over the webview keydown handler, so a
-    // mismatch here silently wins in the native shell (issue #454 review).
+    // Keep number shortcuts in the webview, where they honor the shortcut
+    // preference and leave focused text fields and terminals alone. Native
+    // menu accelerators would consume those keystrokes before the webview.
     let view_submenu = SubmenuBuilder::new(app, "View")
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-hosts", "Hosts")
-                .accelerator("CmdOrCtrl+1")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-sessions", "Sessions")
-                .accelerator("CmdOrCtrl+2")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-snippets", "Snippets")
-                .accelerator("CmdOrCtrl+3")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-keys", "Keys")
-                .accelerator("CmdOrCtrl+4")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-runbooks", "Runbooks")
-                .accelerator("CmdOrCtrl+5")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-transfers", "Transfers")
-                .accelerator("CmdOrCtrl+6")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-tunnels", "Tunnels")
-                .accelerator("CmdOrCtrl+7")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("menu:nav-settings", "Settings")
-                .accelerator("CmdOrCtrl+8")
-                .build(app)?,
-        )
+        .item(&MenuItemBuilder::with_id("menu:nav-hosts", "Hosts").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-sessions", "Sessions").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-snippets", "Snippets").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-keys", "Keys").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-runbooks", "Runbooks").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-transfers", "Transfers").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-tunnels", "Tunnels").build(app)?)
+        .item(&MenuItemBuilder::with_id("menu:nav-settings", "Settings").build(app)?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("menu:command-palette", "Command Palette")
@@ -7179,18 +7252,39 @@ mod tests {
     }
 
     #[test]
+    fn local_shell_advertises_the_terminal_panes_capabilities() {
+        let mut host = minimal_ssh_host();
+        host.protocol = "localShell".to_string();
+        let spec = build_external_command_session_spec(&host, "local-terminal-fixture")
+            .expect("local shell spec should build");
+
+        assert_eq!(
+            spec.command.get_env("TERM"),
+            Some(std::ffi::OsStr::new("xterm-256color"))
+        );
+        assert_eq!(
+            spec.command.get_env("COLORTERM"),
+            Some(std::ffi::OsStr::new("truecolor"))
+        );
+    }
+
+    #[test]
     fn local_shell_keeps_explicit_session_environment() {
         let mut host = minimal_ssh_host();
         host.protocol = "localShell".to_string();
-        host.environment = Some(HashMap::from([(
-            "TRUST_BOUNDARY_FIXTURE".to_string(),
-            "retained".to_string(),
-        )]));
+        host.environment = Some(HashMap::from([
+            ("TRUST_BOUNDARY_FIXTURE".to_string(), "retained".to_string()),
+            ("TERM".to_string(), "vt100".to_string()),
+        ]));
         let spec = build_external_command_session_spec(&host, "local-environment-fixture")
             .expect("local shell supports explicit environment");
         assert_eq!(
             spec.command.get_env("TRUST_BOUNDARY_FIXTURE"),
             Some(std::ffi::OsStr::new("retained"))
+        );
+        assert_eq!(
+            spec.command.get_env("TERM"),
+            Some(std::ffi::OsStr::new("vt100"))
         );
     }
 

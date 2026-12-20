@@ -67,20 +67,20 @@ it("renders the default 50/50 split when no measurement is available", () => {
 
 it("clamps a small persisted ratio up to the pixel floor", () => {
   const { grid } = renderTwoPanes(0.05);
-  emitContainerSize(800); // floor = 320px / 800px = 0.4
+  emitContainerSize(806); // floor = 320px / 800px = 0.4
   expect(gridTemplate(grid)).toBe("0.4fr 6px 0.6fr");
 });
 
 it("clamps a large persisted ratio down to the pixel floor", () => {
   const { grid } = renderTwoPanes(0.97);
-  emitContainerSize(800); // ceil = 1 - 0.4 = 0.6
+  emitContainerSize(806); // ceil = 1 - 0.4 = 0.6
   expect(gridTemplate(grid)).toBe("0.6fr 6px 0.4fr");
 });
 
 it("ignores the pixel floor until the container has been measured", () => {
   const { grid } = renderTwoPanes(0.2);
   expect(gridTemplate(grid)).toBe("0.2fr 6px 0.8fr");
-  emitContainerSize(1600); // 0.2 * 1600 = 320px — exactly at the floor, kept
+  emitContainerSize(1606); // 0.2 * 1600 = 320px — exactly at the floor, kept
   expect(gridTemplate(grid)).toBe("0.2fr 6px 0.8fr");
 });
 
@@ -92,7 +92,7 @@ it("splits evenly when the container cannot fit two minimum panes", () => {
 
 it("exposes the pixel floor as the separator's ARIA bounds", () => {
   const { separator } = renderTwoPanes();
-  emitContainerSize(800);
+  emitContainerSize(806);
   expect(separator.getAttribute("aria-valuemin")).toBe("40");
   expect(separator.getAttribute("aria-valuemax")).toBe("60");
 });
@@ -103,9 +103,9 @@ it("clamps mouse drags to the pixel floor", () => {
   vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
     left: 0,
     top: 0,
-    width: 800,
+    width: 806,
     height: 600,
-    right: 800,
+    right: 806,
     bottom: 600,
     x: 0,
     y: 0,
@@ -122,7 +122,21 @@ it("clamps mouse drags to the pixel floor", () => {
 it("keeps keyboard nudges inside the pixel floor", () => {
   const onSplitRatioChange = vi.fn();
   const { separator } = renderTwoPanes(0.4, onSplitRatioChange);
-  emitContainerSize(800); // floor 0.4 — nudging left must not go below it
+  emitContainerSize(806); // floor 0.4 — nudging left must not go below it
   fireEvent.keyDown(separator, { key: "ArrowLeft" });
   expect(onSplitRatioChange).toHaveBeenCalledWith(0.4);
+});
+
+it("observes a newly split tab and keeps both horizontal panes tall enough", () => {
+  const one = <div key="a">A</div>;
+  const two = <div key="b">B</div>;
+  const { rerender, getByRole } = render(
+    <SplitLayout direction="horizontal" panes={[one]} splitRatio={0.1} />
+  );
+  rerender(<SplitLayout direction="horizontal" panes={[one, two]} splitRatio={0.1} />);
+  emitContainerSize(850, 406);
+  const separator = getByRole("separator", { name: "Resize vertical split" });
+  expect(separator.getAttribute("aria-valuenow")).toBe("50");
+  expect(separator.parentElement?.style.minHeight).toBe("406px");
+  expect(separator.parentElement?.style.gridTemplateRows).toBe("0.5fr 6px 0.5fr");
 });

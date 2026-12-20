@@ -1,6 +1,10 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
-import { describeHostRuntime, formatHostAddress } from "../../lib/utils";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
+import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
+import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
+import { PanelResizeHandle } from "../layout/PanelResizeHandle";
+import { useAppStore } from "../../store/app-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useCloseGuardStore } from "../../store/close-guard-store";
 import {
@@ -23,16 +27,54 @@ import { QuickConnectPanel } from "./QuickConnectPanel";
 import { TabContextMenu, type TabContextMenuPayload } from "./TabContextMenu";
 import { TerminalTabView } from "./TerminalTabView";
 
-interface TerminalWorkspaceProps {
-  launchHost?: HostRecord;
+// Keep this threshold in step with the overlay rule in globals.css.
+const narrowSessionWorkspace = "(max-width: 1199px)";
+
+function readNarrowSessionWorkspace() {
+  return window.matchMedia?.(narrowSessionWorkspace).matches ?? false;
 }
 
-export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
+function subscribeToSessionWidth(onChange: () => void) {
+  const media = window.matchMedia?.(narrowSessionWorkspace);
+  media?.addEventListener("change", onChange);
+  return () => media?.removeEventListener("change", onChange);
+}
+
+interface TerminalWorkspaceProps {
+  launchHost?: HostRecord;
+  requestedTabId: string | null;
+  visible: boolean;
+}
+
+export function TerminalWorkspace({ launchHost, requestedTabId, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
+  const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
+  const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
+  const narrowWorkspace = useSyncExternalStore(subscribeToSessionWidth, readNarrowSessionWorkspace, () => false);
+  const terminalFocus = useAppStore((state) => state.terminalFocus);
+  const detailsWidth = useAppStore((state) => state.sessionDetailsWidth);
+  const setDetailsWidth = useAppStore((state) => state.setSessionDetailsWidth);
+  const [previewDetailsWidth, setPreviewDetailsWidth] = useState<number | null>(null);
+  const showDetails = !terminalFocus && (detailsPreference ?? !narrowWorkspace);
+  const panelWidth = previewDetailsWidth ?? detailsWidth ?? (narrowWorkspace ? 288 : SESSION_DETAILS_WIDTH.default);
+  const detailsTriggerRef = useRef<HTMLButtonElement>(null);
+  const detailsCloseRef = useRef<HTMLButtonElement>(null);
+  const [visitedTabIds, setVisitedTabIds] = useState<string[]>([]);
+  // Mount a tab only after its first visit, then retain its xterm buffer and stream
+  // while another tab is visible. Closing the tab still unmounts its panes.
+  if (activeTab && !visitedTabIds.includes(activeTab.id)) {
+    setVisitedTabIds([...visitedTabIds.filter((id) => tabs.some((tab) => tab.id === id)), activeTab.id]);
+  }
+  const detailsId = useId();
+  const tabIdPrefix = useId();
+  const panelId = useId();
   // T08: right-click context menu for tabs. The payload holds the
   // clicked tab id + cursor coordinates so the menu renders at the
   // press point. null = closed.
   const [tabMenu, setTabMenu] = useState<TabContextMenuPayload | null>(null);
+  if (!visible && tabMenu) {
+    setTabMenu(null);
+  }
   const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   // Broadcast: what you type goes to every pane taking part, so the same
@@ -52,12 +94,15 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
     () => {
       // Without a registered terminal there is nothing that can receive a
       // broadcast, whatever the sessions say.
-      if (senderCount === 0) {
+      if (!visible || senderCount === 0) {
         return [];
       }
-      return selectLiveBroadcastPanes(sessionPanes, hasBroadcastSender);
+      return selectLiveBroadcastPanes(
+        sessionPanes,
+        (paneId) => Boolean(activeTab?.paneIds.includes(paneId)) && hasBroadcastSender(paneId)
+      );
     },
-    [sessionPanes, senderCount]
+    [activeTab?.paneIds, sessionPanes, senderCount, visible]
   );
   // The membership follows the live panes: a session that opens joins the
   // broadcast, and a session that closes leaves it. Without this the banner
@@ -98,6 +143,8 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
 
   const activeHost = hosts[activeTab.hostId];
   const activePane = panes[activeTab.activePaneId];
+  // A history entry can select a different tab after the workspace becomes visible.
+  const returnFocusTab = tabs.find(({ id }) => id === requestedTabId) ?? activeTab;
 
   // T08 actions — Close others / Close to the right are derived from
   // the current tabs array. We snapshot the array before iterating so
@@ -130,11 +177,12 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-2.5">
-      <div className="rounded-[20px] border border-slate-800/80 bg-slate-950/45 p-2">
+      <div className="rounded-control border border-slate-700/80 bg-slate-950/30 p-2">
         <TerminalTabView
           tabs={tabs}
           panes={panes}
-          hosts={hosts}
+          idPrefix={tabIdPrefix}
+          panelId={panelId}
           activeTabId={activeTab.id}
           onSelect={selectTab}
           onClose={closeSingleTab}
@@ -162,26 +210,23 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
       ) : null}
 
       <div
-        id={`terminal-panel-${activeTab.id}`}
-        role="tabpanel"
-        aria-labelledby={`terminal-tab-${activeTab.id}`}
-        tabIndex={0}
-        className="grid min-h-0 flex-1 gap-2.5 rounded-[20px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/50 xl:grid-cols-[minmax(0,1fr)_272px]"
+        className={cn("tw-session-workspace", !showDetails && "tw-session-workspace-wide")}
+        style={{ "--details-width": `${panelWidth}px` } as CSSProperties}
       >
-        <div className="rounded-[20px] border border-slate-800/80 bg-slate-950/45 p-2">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
-                Session workspace
+        <div
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={`${tabIdPrefix}-${activeTab.id}`}
+          className="tw-terminal-main flex min-h-0 min-w-0 flex-col overflow-auto rounded-control border border-slate-700/80 bg-slate-950/30 p-2"
+        >
+          <div className="tw-session-toolbar">
+            <div className="min-w-0">
+              <h3 title={activeTab.title} className="truncate text-sm font-semibold text-slate-50">{activeTab.title}</h3>
+              <p className="truncate text-[11px] text-slate-400">
+                {activePanes.length} pane{activePanes.length === 1 ? "" : "s"} · {activeTab.splitDirection} split
               </p>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <h3 className="text-base font-semibold text-slate-50">{activeTab.title}</h3>
-                <p className="text-[11px] text-slate-500">
-                  {activePanes.length} pane{activePanes.length === 1 ? "" : "s"} · {activeTab.splitDirection} split
-                </p>
-              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 aria-pressed={broadcastEnabled}
@@ -208,8 +253,8 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                 }
                 className={
                   broadcastEnabled
-                    ? "rounded-lg border border-amber-400/60 bg-amber-400/10 px-3 py-1 text-sm text-amber-100 transition"
-                    : "rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:border-slate-800 disabled:text-slate-600"
+                    ? "tw-workspace-action tw-session-broadcast border-amber-400/60 bg-amber-400/10 text-amber-100"
+                    : "tw-workspace-action tw-session-broadcast"
                 }
               >
                 {broadcastEnabled ? "Broadcast on" : "Broadcast"}
@@ -222,7 +267,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                     duplicateSession(activeHost);
                   }
                 }}
-                className="rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:border-slate-800 disabled:text-slate-600"
+                className="tw-workspace-action"
               >
                 Duplicate tab
               </button>
@@ -234,7 +279,7 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                     activeTab.splitDirection === "vertical" ? "horizontal" : "vertical"
                   )
                 }
-                className="rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-200 transition hover:border-slate-500 hover:text-white"
+                className="tw-workspace-action tw-session-split"
               >
                 {activeTab.splitDirection === "vertical" ? "Horizontal split" : "Vertical split"}
               </button>
@@ -245,56 +290,106 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                     splitTab(activeTab.id, activeHost);
                   }
                 }}
-                className="rounded-lg bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
+                className="tw-workspace-action tw-workspace-action-primary"
               >
                 Add pane
               </button>
+              {!showDetails && !terminalFocus ? (
+                <button
+                  type="button"
+                  ref={detailsTriggerRef}
+                  aria-expanded="false"
+                  aria-controls={detailsId}
+                  onClick={() => {
+                    setShowDetails(true);
+                    window.requestAnimationFrame(() => detailsCloseRef.current?.focus());
+                  }}
+                  className="tw-workspace-action"
+                >
+                  Show session details
+                </button>
+              ) : null}
             </div>
           </div>
 
-          <SplitLayout
-            direction={activeTab.splitDirection}
-            splitRatio={activeTab.splitRatio}
-            onSplitRatioChange={(next) => setSplitRatio(activeTab.id, next)}
-            panes={activePanes
-              .map((pane) => {
-                const host = hosts[pane.hostId];
-                if (!host) {
-                  return null;
-                }
-                return (
-                  // #UX-3: one crashing pane is contained by its own
-                  // boundary — the sibling panes in the split (and their
-                  // live sessions) keep running.
-                  <ErrorBoundary
-                    key={pane.id}
-                    fallback={(error, retry) => (
-                      <ScopedErrorFallback error={error} onRetry={retry} />
-                    )}
-                  >
-                    <TerminalPane
-                      host={host}
-                      pane={pane}
-                      active={activeTab.activePaneId === pane.id}
-                      onActivate={() => selectPane(activeTab.id, pane.id)}
-                      onSplit={() => splitTab(activeTab.id, host)}
-                      onClose={() => closePane(activeTab.id, pane.id)}
-                    />
-                  </ErrorBoundary>
-                );
-              })
-              .filter((node): node is NonNullable<typeof node> => node !== null)}
-          />
+          {tabs.filter((tab) => visitedTabIds.includes(tab.id)).map((tab) => {
+            const paneVisible = visible && tab.id === activeTab.id;
+            return (
+              <div
+                key={tab.id}
+                hidden={!paneVisible}
+                className={paneVisible ? "flex min-h-0 min-w-0 flex-1 flex-col" : undefined}
+              >
+                <SplitLayout
+                  direction={tab.splitDirection}
+                  splitRatio={tab.splitRatio}
+                  onSplitRatioChange={(next) => setSplitRatio(tab.id, next)}
+                  panes={tab.paneIds.flatMap((paneId) => {
+                    const pane = panes[paneId];
+                    const host = pane && hosts[pane.hostId];
+                    if (!host) return [];
+                    return (
+                      <ErrorBoundary
+                        key={pane.id}
+                        fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                      >
+                        <TerminalPane
+                          host={host}
+                          pane={pane}
+                          active={paneVisible && tab.activePaneId === pane.id}
+                          visible={paneVisible}
+                          workspaceVisible={visible}
+                          restoreFocusOnReturn={tab.id === returnFocusTab.id && pane.id === returnFocusTab.activePaneId}
+                          onActivate={() => selectPane(tab.id, pane.id)}
+                          onSplit={() => splitTab(tab.id, host)}
+                          onClose={() => closePane(tab.id, pane.id)}
+                        />
+                      </ErrorBoundary>
+                    );
+                  })}
+                />
+              </div>
+            );
+          })}
         </div>
 
-        <aside className="min-h-0 overflow-auto rounded-[20px] border border-slate-800/80 bg-slate-950/45 p-2.5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-            Session details
-          </p>
-          <h3 className="mt-1 text-base font-semibold text-slate-50">{activeHost?.label}</h3>
+        {showDetails ? (
+          <PanelResizeHandle
+            side="right" label="Resize session details" controls={detailsId}
+            width={panelWidth} min={SESSION_DETAILS_WIDTH.min} max={SESSION_DETAILS_WIDTH.max}
+            onPreview={setPreviewDetailsWidth} onChange={setDetailsWidth}
+          />
+        ) : null}
+        <aside
+          id={detailsId}
+          aria-label="Session details"
+          hidden={!showDetails}
+          className="tw-session-details"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="min-w-0 truncate text-base font-semibold text-slate-50">{activeHost?.label}</h3>
+            <button
+              type="button"
+              ref={detailsCloseRef}
+              aria-label="Hide session details"
+              aria-expanded="true"
+              aria-controls={detailsId}
+              title="Hide session details"
+              onClick={() => {
+                setShowDetails(false);
+                window.requestAnimationFrame(() => detailsTriggerRef.current?.focus());
+              }}
+              className="tw-workspace-action shrink-0"
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                <path d="m6 4 4 4-4 4" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
           <p className="mt-0.5 text-sm text-slate-400">
-            {activeHost ? formatHostAddress(activeHost) : "No active host"}
+            {activeHost ? (sandboxProtocol(activeHost.id) ? "SureForge Sandbox" : formatHostAddress(activeHost)) : "No active host"}
           </p>
+
           {activePane ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span
@@ -313,36 +408,21 @@ export function TerminalWorkspace({ launchHost }: TerminalWorkspaceProps) {
                 />
                 {formatSessionConnectionState(activePane.connectionState)}
               </span>
-              {activePane.connectionError ? (
-                <p role="alert" className="text-[11px] leading-4 text-rose-200">
-                  {activePane.connectionError}
-                </p>
-              ) : null}
             </div>
           ) : null}
-
-          <div className="mt-2.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-            <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-2.5">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Restore state</p>
-              <p className="mt-1 text-sm leading-5 text-slate-300">
-                Tabs and panes restore locally on relaunch.
-              </p>
-            </div>
-            <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-2.5">
-              <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Runtime</p>
-              <p className="mt-1 text-sm leading-5 text-slate-300">
-                {activeHost
-                  ? describeHostRuntime(activeHost)
-                  : "No runtime selected."}
-              </p>
-            </div>
-          </div>
-
+          {activePane?.connectionError ? (
+            <p role="alert" className="mt-1 break-words text-xs text-rose-200">
+              {activePane.connectionError}
+            </p>
+          ) : null}
           <QuickConnectPanel
             hosts={allHosts}
             onConnect={openSession}
             onNewTab={duplicateSession}
           />
+          {activeHost ? (
+            <p className="mt-1 text-footnote text-slate-400">{sandboxProtocol(activeHost.id) ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>
+          ) : null}
 
           <PortForwardPanel
             key={activePane?.id ?? "no-pane"}

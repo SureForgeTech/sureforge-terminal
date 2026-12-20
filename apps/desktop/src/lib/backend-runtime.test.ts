@@ -252,6 +252,7 @@ describe("backend runtime bridge", () => {
 
   it("opens browser session sockets with the computed websocket URL", async () => {
     const sockets: { url: string }[] = [];
+    const send = vi.fn();
 
     class FakeWebSocket {
       static CONNECTING = 0;
@@ -266,7 +267,7 @@ describe("backend runtime bridge", () => {
 
       addEventListener() {}
       close() {}
-      send() {}
+      send = send;
     }
 
     setWindowStub({ location: { host: "workspace.local:5173", protocol: "http:" } });
@@ -276,7 +277,10 @@ describe("backend runtime bridge", () => {
       writable: true,
     });
 
-    await openSessionSocket("session-123");
+    const socket = await openSessionSocket("session-123");
+    socket.sendInput("pwd\r");
+
+    expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: "pwd\r" }));
 
     expect(sockets[0]?.url).toBe(["ws", "://workspace.local:5173/ws/sessions/session-123"].join(""));
   });
@@ -330,6 +334,33 @@ describe("backend runtime bridge", () => {
     expect(messages).toEqual(["hello from pty"]);
   });
 
+  it("replays the native handshake in order after listeners are installed", async () => {
+    const emit = (event: object) => eventBus.emit({
+      sessionId: "sess-1",
+      streamId: "stream-1",
+      ...event,
+    });
+    const connected = JSON.stringify({ type: "status", state: "connected" });
+    const invoke = vi.fn(async () => {
+      emit({ kind: "message", data: connected });
+      return { ok: true, streamId: "stream-1" };
+    });
+    setWindowStub({ __TAURI_INTERNALS__: { invoke } });
+
+    const socket = await openSessionSocket("sess-1");
+    emit({ kind: "message", data: "shell prompt" });
+    const received: string[] = [];
+    socket.addEventListener("message", (message) => received.push(message.data));
+    socket.addEventListener("error", (error) => received.push(error.message ?? ""));
+    socket.addEventListener("close", () => received.push("closed"));
+    emit({ kind: "error", message: "shell ended" });
+    emit({ kind: "close" });
+    await Promise.resolve();
+
+    expect(received).toEqual([connected, "shell prompt", "shell ended", "closed"]);
+    expect(socket.readyState).toBe(WebSocket.CLOSED);
+  });
+
   it("native socket ignores events for a different session or stream", async () => {
     const invoke = vi.fn(async (command: string) =>
       command === "terminal_workspace_open_backend_session_stream"
@@ -349,7 +380,7 @@ describe("backend runtime bridge", () => {
     expect(messages).toEqual([]);
   });
 
-  it("native socket send() forwards input through the tauri bridge", async () => {
+  it("native session sends raw input and control keys over the Tauri bridge", async () => {
     const invoke = vi.fn(async (command: string) =>
       command === "terminal_workspace_open_backend_session_stream"
         ? { ok: true, streamId: "stream-1" }
@@ -358,10 +389,10 @@ describe("backend runtime bridge", () => {
     setWindowStub({ __TAURI_INTERNALS__: { invoke } });
 
     const socket = await openSessionSocket("sess-1");
-    socket.send("ls -la\n");
+    socket.sendInput("\u001b[A\r");
 
     expect(invoke).toHaveBeenCalledWith("terminal_workspace_send_backend_session_stream", {
-      request: { data: "ls -la\n", sessionId: "sess-1", streamId: "stream-1" },
+      request: { data: "\u001b[A\r", sessionId: "sess-1", streamId: "stream-1" },
     });
   });
 

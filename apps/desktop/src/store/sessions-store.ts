@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createMigratingLocalStorage } from "../lib/persistence";
+import { sandboxProtocol } from "../lib/sandbox-targets";
 import type { HostRecord } from "../types/host";
 import {
   createSessionPane,
@@ -151,7 +152,7 @@ function forgetDroppedCommandOutput(commandHistory: SessionCommandHistoryEntry[]
 function normalizePersistedPane(pane: SessionPane): SessionPane {
   return {
     ...pane,
-    persistOutputPreview: pane.persistOutputPreview ?? true,
+    persistOutputPreview: !sandboxProtocol(pane.hostId) && (pane.persistOutputPreview ?? true),
   };
 }
 
@@ -185,7 +186,8 @@ function sanitizePersistedWorkspace(
             connectionError: undefined,
             queuedCommands: [],
             reconnectOnRestore:
-              normalizedPane.connectionState === "connected" || normalizedPane.reconnectOnRestore,
+              !sandboxProtocol(pane.hostId) &&
+              (normalizedPane.connectionState === "connected" || normalizedPane.reconnectOnRestore),
           },
         ];
       })
@@ -197,7 +199,7 @@ export function sanitizePersistedCommandHistory(
   commandHistory: SessionCommandHistoryEntry[],
   panes: Record<string, SessionPane>
 ) {
-  return limitCommandHistory(commandHistory).map<SessionCommandHistoryEntry>((entry) => {
+  return limitCommandHistory(commandHistory.filter((entry) => !sandboxProtocol(entry.hostId))).map<SessionCommandHistoryEntry>((entry) => {
     const persistOutputPreview = resolvePersistOutputPreview(entry, panes);
     if (persistOutputPreview) {
       return {
@@ -443,7 +445,8 @@ export function updatePaneConnectionState(
             : connectionState === "disconnected"
               ? connectionError
               : undefined,
-        reconnectOnRestore: connectionState === "connected" || pane.reconnectOnRestore,
+        reconnectOnRestore: !sandboxProtocol(pane.hostId) &&
+          (connectionState === "connected" || pane.reconnectOnRestore),
       }),
     },
   };
@@ -463,7 +466,7 @@ export function updatePaneReconnectPreference(
     ...state,
     panes: {
       ...state.panes,
-      [paneId]: touchPane(pane, { reconnectOnRestore }),
+      [paneId]: touchPane(pane, { reconnectOnRestore: !sandboxProtocol(pane.hostId) && reconnectOnRestore }),
     },
   };
 }
@@ -483,7 +486,7 @@ export function updatePanePreviewPersistence<
   persistOutputPreview: boolean
 ): T {
   const pane = state.panes[paneId];
-  if (!pane) {
+  if (!pane || sandboxProtocol(pane.hostId)) {
     return state;
   }
 
@@ -548,7 +551,7 @@ export function queuePaneCommand(
   label?: string
 ): SessionWorkspaceState {
   const pane = state.panes[paneId];
-  if (!pane) {
+  if (!pane || sandboxProtocol(pane.hostId)) {
     return state;
   }
 
@@ -689,7 +692,7 @@ export function recordPaneCommandHistory(
 ) {
   const pane = state.panes[paneId];
   const trimmedCommand = command.trim();
-  if (!pane || !trimmedCommand) {
+  if (!pane || !trimmedCommand || sandboxProtocol(pane.hostId)) {
     return state;
   }
 
@@ -883,7 +886,9 @@ export const useSessionsStore = create<SessionsState>()(
       consumePaneCommand: (paneId, commandId) =>
         set((state) => consumePaneCommand(state, paneId, commandId)),
       recordPaneCommand: (paneId, command, source = "queued") => {
-        const nextState = recordPaneCommandHistory(get(), paneId, command, source);
+        const previousState = get();
+        const nextState = recordPaneCommandHistory(previousState, paneId, command, source);
+        if (nextState === previousState) return undefined;
         forgetDroppedCommandOutput(nextState.commandHistory);
         // The output of the previous command in THIS pane is finished, so a
         // value that was still open is masked the way the whole-text
@@ -999,6 +1004,7 @@ export const useSessionsStore = create<SessionsState>()(
         };
       },
       merge: (persistedState, currentState) => {
+        if (persistedState === undefined) return currentState;
         const persistedWorkspace = sanitizePersistedWorkspace(
           persistedState as Pick<
             SessionWorkspaceState,

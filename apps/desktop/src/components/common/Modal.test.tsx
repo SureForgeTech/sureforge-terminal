@@ -100,7 +100,7 @@ describe("Modal", () => {
     const backdrop = screen.getByLabelText("Close dialog");
     expect(backdrop.getAttribute("tabindex")).toBe("-1");
 
-    const escButton = screen.getByRole("button", { name: "Esc" });
+    const escButton = screen.getByRole("button", { name: "Dismiss dialog" });
     const actionB = screen.getByRole("button", { name: "Action B" });
 
     // Focus last focusable element and press Tab -> should wrap to first focusable element
@@ -200,12 +200,14 @@ describe("Modal", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("keeps a dark surface in every theme so pale dialog contents stay legible (#UX-2)", () => {
+  it("applies the shared appearance to the dialog frame", () => {
     render(
-      <Modal open={true} title="Dark surface" onClose={vi.fn()}>
+      <Modal open={true} title="Shared appearance" onClose={vi.fn()}>
         <div>Body</div>
       </Modal>
     );
-    expect(screen.getByRole("dialog").classList.contains("tw-modal-surface")).toBe(true);
+    const frame = screen.getByRole("dialog");
+    expect(frame.classList.contains("tw-overlay-theme")).toBe(true);
+    expect(frame.classList.contains("tw-overlay-panel")).toBe(true);
   });
 });

@@ -182,9 +182,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       [[ -n "$target" ]] || continue
       # #284: any change to the pin — including a deletion, so this runs
       # before the file-exists filter — forces a whole-repository scan below.
-      # The submodule is patterns and deliberately-vulnerable fixtures, not
-      # code to scan, and explicit targets would bypass .semgrepignore.
-      if [[ "$target" == .semgrep/* || "$target" == .gitmodules ]]; then
+      # Configuration files are not scan targets. Explicit targets would
+      # otherwise bypass .semgrepignore.
+      if [[ "$target" == .semgrep/* || "$target" == .gitmodules || "$target" == scripts/semgrep-rule-files.py ]]; then
         SEMGREP_RULESET_CHANGED=1
         continue
       fi
@@ -224,32 +224,8 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     # (`docker buildx imagetools inspect semgrep/semgrep:1.172.0`) rather than
     # copied from a doc page.
     #
-    # #284: the ruleset is pinned too. .semgrep/rules is a git submodule of
-    # semgrep/semgrep-rules held at one commit (a reference, not a copy — the
-    # rules are Semgrep Rules License v1.0, which forbids redistribution, so
-    # they are never committed here), and .semgrep/rules.tsv names exactly the
-    # rule files that made up the registry's c/auto response at the snapshot.
-    # See .semgrep/README.md for owner, cadence and the refresh procedure.
-    #
-    # Nothing here falls back to the registry: a missing file in the manifest
-    # is a hard failure, and --metrics=off makes the registry auto-config impossible
-    # (semgrep refuses to build an auto config with metrics off).
-    semgrep_rules_dir="${SEMGREP_SCAN_ROOT}/.semgrep/rules"
-    if [[ ! -f "${semgrep_rules_dir}/LICENSE" ]]; then
-      # CI checks out without submodules; a fresh clone has an empty directory.
-      # This fetches one pinned commit from git, never rules from the registry.
-      git -C "${SEMGREP_SCAN_ROOT}" submodule update --init --depth 1 -- .semgrep/rules >&2 || {
-        printf 'FAIL: semgrep ruleset submodule (.semgrep/rules) could not be initialised\n' >"$SEMGREP_STATUS_FILE"
-        echo "[validate] .semgrep/rules is empty and 'git submodule update --init' failed; see .semgrep/README.md." >&2
-        exit 1
-      }
-    fi
-    semgrep_submodule_status="$(git -C "${SEMGREP_SCAN_ROOT}" submodule status -- .semgrep/rules 2>/dev/null || true)"
-    if [[ "$semgrep_submodule_status" == +* || "$semgrep_submodule_status" == -* ]]; then
-      printf 'FAIL: .semgrep/rules is not at the pinned commit\n' >"$SEMGREP_STATUS_FILE"
-      echo "[validate] .semgrep/rules checkout differs from the pinned commit (${semgrep_submodule_status}); run 'git submodule update -- .semgrep/rules'." >&2
-      exit 1
-    fi
+    # Fetch only the pinned YAML configs. No rule repository checkout is
+    # created, and only manifest-listed blobs are requested from upstream.
     # A pin nobody bumps is silent decay. The manifest header records the
     # snapshot date; warn past the 90-day cadence, fail past 120.
     semgrep_snapshot="$(sed -n 's/^# .*snapshot: \([0-9-]*\).*/\1/p' "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | head -n1)"
@@ -258,11 +234,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       echo "[validate] .semgrep/rules.tsv header is missing its 'snapshot: YYYY-MM-DD' field." >&2
       exit 1
     fi
-    semgrep_manifest_commit="$(sed -n 's/^# .*submodule: \([0-9a-f]*\).*/\1/p' "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | head -n1)"
-    semgrep_gitlink_commit="$(git -C "${SEMGREP_SCAN_ROOT}" rev-parse HEAD:.semgrep/rules 2>/dev/null || true)"
-    if [[ -z "$semgrep_manifest_commit" || "$semgrep_manifest_commit" != "$semgrep_gitlink_commit" ]]; then
-      printf 'FAIL: .semgrep/rules.tsv was generated for submodule %s but the pinned gitlink is %s\n' "${semgrep_manifest_commit:-?}" "${semgrep_gitlink_commit:-?}" >"$SEMGREP_STATUS_FILE"
-      echo "[validate] the manifest header and the .semgrep/rules gitlink disagree; re-run scripts/semgrep-refresh-rules.sh so they describe the same snapshot." >&2
+    semgrep_manifest_commit="$(sed -n 's/^# .*upstream: \([0-9a-f]*\).*/\1/p' "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" | head -n1)"
+    if [[ ! "$semgrep_manifest_commit" =~ ^[0-9a-f]{40}$ ]]; then
+      printf 'FAIL: .semgrep/rules.tsv has no exact upstream commit\n' >"$SEMGREP_STATUS_FILE"
       exit 1
     fi
     semgrep_snapshot_epoch="$(date -u -d "${semgrep_snapshot}" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d' "${semgrep_snapshot}" +%s)"
@@ -312,11 +286,19 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     # Some upstream files hold several rules, so a file may appear on more
     # than one row; it is passed to semgrep once.
     semgrep_seen_files=" "
-    # Existence is checked against the submodule's index, not the filesystem:
-    # on a case-insensitive disk a wrongly-cased path would pass here and
-    # fail on the Linux runner.
-    semgrep_index_file="${VALIDATION_ARTIFACT_DIR}/semgrep-rules-index.txt"
-    git -C "${semgrep_rules_dir}" ls-files >"$semgrep_index_file"
+    semgrep_tmp="$(mktemp -d "${SEMGREP_SCAN_ROOT}/${VALIDATION_ARTIFACT_DIR}/semgrep-config.XXXXXX")"
+    trap 'rm -rf -- "$semgrep_tmp"' EXIT
+    semgrep_rules_dir="$semgrep_tmp/rules"
+    semgrep_index_file="$semgrep_tmp/index"
+    if ! python3 -B "$ROOT/tests/semgrep-rule-files-test.py"; then
+      printf 'FAIL: Semgrep YAML selection regression check failed\n' >"$SEMGREP_STATUS_FILE"
+      exit 1
+    fi
+    if ! python3 "$ROOT/scripts/semgrep-rule-files.py" "$semgrep_manifest_commit" "$semgrep_rules_dir" \
+      "${SEMGREP_SCAN_ROOT}/.semgrep/rules.tsv" >"$semgrep_index_file"; then
+      printf 'FAIL: pinned Semgrep YAML could not be prepared\n' >"$SEMGREP_STATUS_FILE"
+      exit 1
+    fi
     # Same guard as the duplicate check above: a last line with no trailing
     # newline must still be validated and scanned, not silently dropped.
     while IFS=$'\t' read -r semgrep_rule_id semgrep_rule_file || [[ -n "$semgrep_rule_id" ]]; do
@@ -327,7 +309,7 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
         exit 1
       fi
       # Registry ids are lower-case; a few upstream files are not, so the
-      # path rule is compared case-insensitively while the index lookup below
+      # path rule is compared case-insensitively while the selected-file lookup below
       # is exact.
       semgrep_expected_file="${semgrep_rule_id%.*}"
       semgrep_expected_file="${semgrep_expected_file//./\/}"
@@ -338,8 +320,8 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
         exit 1
       fi
       if ! grep -Fxq -- "$semgrep_rule_file" "$semgrep_index_file"; then
-        printf 'FAIL: semgrep rule file missing from the pinned submodule: %s\n' "$semgrep_rule_file" >"$SEMGREP_STATUS_FILE"
-        echo "[validate] .semgrep/rules.tsv names ${semgrep_rule_file} (${semgrep_rule_id}) but it is not in .semgrep/rules; re-run scripts/semgrep-refresh-rules.sh." >&2
+        printf 'FAIL: semgrep rule file missing from the pinned ruleset: %s\n' "$semgrep_rule_file" >"$SEMGREP_STATUS_FILE"
+        echo "[validate] .semgrep/rules.tsv names ${semgrep_rule_file} (${semgrep_rule_id}) but it is not in the pinned ruleset; re-run scripts/semgrep-refresh-rules.sh." >&2
         exit 1
       fi
       semgrep_rule_leaf="${semgrep_rule_id##*.}"
@@ -364,7 +346,8 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       echo "[validate] only ${semgrep_manifest_rules} rules in .semgrep/rules.tsv (floor ${SEMGREP_MANIFEST_MIN_RULES}); a shrunken manifest is a hollowed-out gate, not a pin." >&2
       exit 1
     fi
-    if docker run --rm -v "${SEMGREP_SCAN_ROOT}":/src -w /src \
+    if docker run --rm -v "${SEMGREP_SCAN_ROOT}":/src \
+      -v "${semgrep_rules_dir}":/src/.semgrep/rules:ro -w /src \
       semgrep/semgrep:1.172.0@sha256:65dcd4408adda7c183a6b4550cb1e9b19f7f627a6fbb7e0559bd466bedc44d7b \
       semgrep scan "${SEMGREP_CONFIGS[@]}" --metrics=off --disable-version-check --error "${SEMGREP_TARGETS[@]}" >"$SEMGREP_OUTPUT_FILE" 2>&1; then
       printf 'PASS: semgrep completed successfully

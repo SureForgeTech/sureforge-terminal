@@ -1,7 +1,9 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { type IDisposable, type Terminal } from "xterm";
 import { type SessionSocketLike } from "../../lib/api";
+import { isPrimaryShortcut } from "../../lib/shortcuts";
 import { broadcastInput, useBroadcastStore } from "../../store/broadcast-store";
+import { useSessionsStore } from "../../store/sessions-store";
 import { type SessionConnectionState, type SessionTransport } from "../../types/session";
 
 export interface TerminalContextMenuPosition {
@@ -50,6 +52,7 @@ export function pasteIntoTerminal(terminal: ClipboardTerminal, notify: (message:
 interface TerminalPaneInputWiringOptions {
   /** This pane's id, so a broadcast always includes the pane being typed in. */
   paneId: string;
+  allowBroadcast?: boolean;
   commandBufferRef: MutableRefObject<string>;
   connectionStateRef: MutableRefObject<SessionConnectionState>;
   container: HTMLDivElement;
@@ -72,6 +75,7 @@ interface TerminalPaneInputWiring {
 
 export function attachTerminalPaneInputWiring({
   paneId,
+  allowBroadcast = true,
   commandBufferRef,
   connectionStateRef,
   container,
@@ -100,8 +104,7 @@ export function attachTerminalPaneInputWiring({
     if (event.type !== "keydown") {
       return true;
     }
-    const isMeta = event.metaKey || event.ctrlKey;
-    if (isMeta && (event.key === "f" || event.key === "F")) {
+    if (isPrimaryShortcut(event, "f") && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       setSearchOpen(true);
       return false;
@@ -115,18 +118,21 @@ export function attachTerminalPaneInputWiring({
       // same command can be run on several hosts at once. It is off by
       // default and says so on screen while it is on.
       const broadcast = useBroadcastStore.getState();
-      if (broadcast.enabled) {
-        // The other panes taking part get the input as well. The pane being
-        // typed in is NOT one of them: it sends to its own session below, so
-        // its input never depends on the broadcast reaching it, and it is
-        // never delivered twice.
-        broadcastInput(
-          broadcast.paneIds.filter((candidate) => candidate !== paneId),
-          data
-        );
+      if (allowBroadcast && broadcast.enabled) {
+        // Hidden terminals can still generate protocol replies. Keep those on
+        // their own stream, and check tab membership before sending so a
+        // stale broadcast list cannot send input to the previous tab.
+        const { activeTabId, tabs } = useSessionsStore.getState();
+        const activePaneIds = (tabs.find((tab) => tab.id === activeTabId) ?? tabs[0])?.paneIds;
+        if (activePaneIds?.includes(paneId)) {
+          broadcastInput(
+            broadcast.paneIds.filter((candidate) => candidate !== paneId && activePaneIds.includes(candidate)),
+            data
+          );
+        }
       }
       if (socketRef.current?.readyState === WebSocket.OPEN) {
-        socketRef.current.send(JSON.stringify({ type: "input", data }));
+        socketRef.current.sendInput(data);
         return;
       }
     }

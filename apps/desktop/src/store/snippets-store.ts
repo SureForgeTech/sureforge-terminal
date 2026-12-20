@@ -1,5 +1,7 @@
+import { demoWorkspace, withoutUntouchedSamples } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import {
@@ -51,7 +53,7 @@ interface SnippetsState {
 export const useSnippetsStore = create<SnippetsState>()(
   persist(
     (set, get) => ({
-      snippets: sortSnippets(sampleSnippets),
+      snippets: demoWorkspace ? sortSnippets(sampleSnippets) : [],
       createSnippet: (values) => {
         const snippet = createSnippetRecord(values);
         set((state) => ({
@@ -183,7 +185,16 @@ export const useSnippetsStore = create<SnippetsState>()(
     }),
     {
       name: "terminal-workspace-snippets",
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-snippets")),
+      skipHydration: isTauriRuntime(),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-snippets", { requireNativeRead: true })),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<typeof current> | undefined;
+        return {
+          ...current,
+          ...saved,
+          snippets: withoutUntouchedSamples(saved?.snippets ?? current.snippets, sampleSnippets),
+        };
+      },
       // UX-13: the undo stash is session-only; a persisted stash would
       // outlive the window it belongs to.
       partialize: (state) => ({ snippets: state.snippets }),

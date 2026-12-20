@@ -1,31 +1,18 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/utils";
-import type { HostRecord } from "../../types/host";
-import {
-  formatSessionConnectionState,
-  type SessionPane,
-  type SessionTab,
-} from "../../types/session";
+import { formatSessionConnectionState, type SessionPane, type SessionTab } from "../../types/session";
 
 interface TerminalTabViewProps {
   tabs: SessionTab[];
   panes: Record<string, SessionPane>;
-  hosts: Record<string, HostRecord>;
+  idPrefix: string;
+  panelId: string;
   activeTabId?: string;
   onSelect: (tabId: string) => void;
   onClose: (tabId: string) => void;
-  /**
-   * Bonus parity round: drag-and-drop tab reorder. Wired through to
-   * `useSessionsStore.reorderTab` (which is a no-op for out-of-range or
-   * identity moves). When omitted, tabs are not draggable — used by
-   * snapshot tests that don't care about reorder state.
-   */
+  /** Drag-and-drop tab reorder. When omitted, tabs are not draggable. */
   onReorder?: (fromIndex: number, toIndex: number) => void;
-  /**
-   * T08: right-click context menu. Called with the clicked tab id and
-   * cursor coordinates when the user right-clicks (or two-finger taps) a
-   * tab. Parent renders the actual menu UI.
-   */
+  /** Called when the user right-clicks (or two-finger taps) a tab. */
   onContextMenu?: (tabId: string, x: number, y: number) => void;
 }
 
@@ -34,7 +21,8 @@ const DRAG_DATA_KEY = "application/x-terminal-workspace-tab-index";
 export function TerminalTabView({
   tabs,
   panes,
-  hosts,
+  idPrefix,
+  panelId,
   activeTabId,
   onSelect,
   onClose,
@@ -43,15 +31,15 @@ export function TerminalTabView({
 }: TerminalTabViewProps) {
   const [dragSourceIndex, setDragSourceIndex] = useState<number | null>(null);
   const [dragTargetIndex, setDragTargetIndex] = useState<number | null>(null);
-  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const tabButtons = useRef(new Map<string, HTMLButtonElement>());
   const draggable = Boolean(onReorder);
 
   const focusTab = (tabId: string) => {
     onSelect(tabId);
-    tabRefs.current.get(tabId)?.focus();
+    tabButtons.current.get(tabId)?.focus();
   };
 
-  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (tabs.length < 2) {
       return;
     }
@@ -91,10 +79,7 @@ export function TerminalTabView({
   };
 
   const handleDragOver = (event: React.DragEvent, index: number) => {
-    if (!draggable) {
-      return;
-    }
-    if (!event.dataTransfer.types.includes(DRAG_DATA_KEY)) {
+    if (!draggable || !event.dataTransfer.types.includes(DRAG_DATA_KEY)) {
       return;
     }
     event.preventDefault();
@@ -107,8 +92,7 @@ export function TerminalTabView({
       return;
     }
     event.preventDefault();
-    const raw = event.dataTransfer.getData(DRAG_DATA_KEY);
-    const fromIndex = Number.parseInt(raw, 10);
+    const fromIndex = Number.parseInt(event.dataTransfer.getData(DRAG_DATA_KEY), 10);
     if (Number.isFinite(fromIndex)) {
       onReorder?.(fromIndex, index);
     }
@@ -127,11 +111,10 @@ export function TerminalTabView({
       role="tablist"
       aria-label="Terminal sessions"
       aria-orientation="horizontal"
-      className="flex gap-1.5 overflow-x-auto pb-0.5"
+      className="tw-session-tabs"
     >
       {tabs.map((tab, index) => {
         const activePane = panes[tab.activePaneId];
-        const host = hosts[tab.hostId];
         const selected = tab.id === activeTabId;
         const tabStop = selected || (!activeTabId && index === 0);
         const isDragSource = dragSourceIndex === index;
@@ -141,31 +124,35 @@ export function TerminalTabView({
           activePane?.connectionState === "error" ? activePane.connectionError : undefined;
         const connectionStatus = activePane
           ? formatSessionConnectionState(activePane.connectionState)
-          : "unknown";
-        const statusText =
-          connectionStatus === "unknown"
-            ? "Status unknown"
-            : connectionStatus.charAt(0).toUpperCase() + connectionStatus.slice(1);
+          : "Status unknown";
+        const statusText = `${connectionStatus.charAt(0).toUpperCase()}${connectionStatus.slice(1)}`;
 
         return (
           <div
             key={tab.id}
             role="presentation"
-            className="group flex shrink-0 items-stretch"
+            className={cn(
+              "tw-session-tab",
+              selected
+                ? "border-blue-300/45 bg-blue-300/10"
+                : "border-slate-800 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-900/80",
+              isDragSource && "opacity-40",
+              isDragTarget && "border-blue-300 ring-2 ring-blue-300/40"
+            )}
           >
             <button
-              ref={(node) => {
-                if (node) {
-                  tabRefs.current.set(tab.id, node);
+              ref={(button) => {
+                if (button) {
+                  tabButtons.current.set(tab.id, button);
                 } else {
-                  tabRefs.current.delete(tab.id);
+                  tabButtons.current.delete(tab.id);
                 }
               }}
-              id={`terminal-tab-${tab.id}`}
               type="button"
               role="tab"
+              id={`${idPrefix}-${tab.id}`}
+              aria-controls={panelId}
               aria-selected={selected}
-              aria-controls={`terminal-panel-${tab.id}`}
               aria-label={`${tab.title}, ${statusText}${connectionError ? `: ${connectionError}` : ""}`}
               tabIndex={tabStop ? 0 : -1}
               title={connectionError ? `Connection error: ${connectionError}` : tab.title}
@@ -184,19 +171,12 @@ export function TerminalTabView({
               }
               onClick={() => onSelect(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
-              className={cn(
-                "group flex min-w-0 items-center gap-2.5 rounded-l-[16px] border px-2.5 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70",
-                selected
-                  ? "border-emerald-400/50 bg-emerald-400/10"
-                  : "border-slate-800 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-900/80",
-                isDragSource && "opacity-40",
-                isDragTarget && "border-emerald-300 ring-2 ring-emerald-300/40"
-              )}
+              className="min-w-0 flex-1 rounded-control px-2 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  "h-2.5 w-2.5 shrink-0 rounded-full",
+                  "mr-2 inline-block h-2 w-2 rounded-full",
                   activePane?.connectionState === "connected" && "bg-emerald-300",
                   activePane?.connectionState === "connecting" && "bg-amber-300",
                   activePane?.connectionState === "pendingSecrets" && "bg-cyan-300",
@@ -204,18 +184,15 @@ export function TerminalTabView({
                   activePane?.connectionState === "error" && "bg-rose-300"
                 )}
               />
-              <span className="min-w-0">
-                <span className="block truncate text-[13px] font-medium text-slate-100">
-                  {tab.title}
-                </span>
-                <span className="mt-0.5 block truncate text-[11px] text-slate-400">
-                  {statusText} · {tab.paneIds.length} pane
-                  {tab.paneIds.length === 1 ? "" : "s"} · {host?.hostname}
-                </span>
-                {connectionError ? (
-                  <span className="sr-only">Connection error: {connectionError}</span>
-                ) : null}
+              <span title={tab.title} className="block truncate text-[13px] font-medium text-slate-100">
+                {tab.title}
               </span>
+              <span className="block truncate text-xs text-slate-400">
+                {statusText} · {tab.paneIds.length} pane{tab.paneIds.length === 1 ? "" : "s"}
+              </span>
+              {connectionError ? (
+                <span className="sr-only">Connection error: {connectionError}</span>
+              ) : null}
             </button>
             <button
               type="button"
@@ -225,9 +202,9 @@ export function TerminalTabView({
                 event.stopPropagation();
                 onClose(tab.id);
               }}
-              className="rounded-r-[16px] border border-l-0 border-slate-800 bg-slate-950/50 px-2 py-1 text-[10px] text-slate-400 transition hover:border-slate-700 hover:bg-slate-900/80 hover:text-white focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70"
+              className="h-7 w-7 shrink-0 rounded-control text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
             >
-              Close
+              <span aria-hidden="true">×</span>
             </button>
           </div>
         );

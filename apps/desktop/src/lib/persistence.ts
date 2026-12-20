@@ -1,3 +1,4 @@
+import { demoWorkspace } from "./demo-workspace";
 import type { StateStorage } from "zustand/middleware";
 import { invokeTauriCommand, isTauriRuntime } from "./backend-runtime";
 import type { VaultDeletionMap } from "../store/vault-sync-store";
@@ -19,6 +20,12 @@ export type PersistedStoreName =
   | "terminal-workspace-identities"
   | "terminal-workspace-snippets"
   | "terminal-workspace-runbooks";
+
+const failedNativeStoreReads = new Set<PersistedStoreName>();
+
+export function hadNativeStoreReadFailure(names: readonly PersistedStoreName[]) {
+  return names.some((name) => failedNativeStoreReads.has(name));
+}
 
 const LEGACY_STORAGE_PREFIX = "termsnip-";
 const STORAGE_PREFIX = "terminal-workspace-";
@@ -54,6 +61,8 @@ function getLocalStorageItem(name: string) {
     return null;
   }
 
+  if (demoWorkspace) return window.sessionStorage.getItem(name);
+
   const current = window.localStorage.getItem(name);
   if (current !== null) {
     return current;
@@ -76,13 +85,13 @@ function getLocalStorageItem(name: string) {
 
 function setLocalStorageItem(name: string, value: string) {
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(name, value);
+    (demoWorkspace ? window.sessionStorage : window.localStorage).setItem(name, value);
   }
 }
 
 function removeLocalStorageItem(name: string) {
   if (typeof window !== "undefined") {
-    window.localStorage.removeItem(name);
+    (demoWorkspace ? window.sessionStorage : window.localStorage).removeItem(name);
   }
 }
 
@@ -215,7 +224,20 @@ export function createMigratingLocalStorage(): StateStorage {
   };
 }
 
-export function createTermsnipStorage(name: PersistedStoreName): StateStorage {
+export function createTermsnipStorage(
+  name: PersistedStoreName,
+  { requireNativeRead = false } = {}
+): StateStorage {
+  let nativeWrites = Promise.resolve();
+  function writeNative(write: () => Promise<void>) {
+    if (!requireNativeRead) return write();
+    // These writes replace the whole store snapshot. Keep older snapshots
+    // from committing after a later action scheduled while hydration finishes.
+    const queued = nativeWrites.then(write);
+    nativeWrites = queued.catch(() => undefined);
+    return queued;
+  }
+
   return {
     getItem: async () => {
       if (!isTauriRuntime()) {
@@ -224,7 +246,11 @@ export function createTermsnipStorage(name: PersistedStoreName): StateStorage {
       try {
         return await getNativeStoreItem(name);
       } catch (error) {
+        failedNativeStoreReads.add(name);
         logPersistenceFallback("getItem", name, error);
+        // An older browser copy must not flow into a migration write after a
+        // native read failed. Keep other stores' existing fallback behavior.
+        if (requireNativeRead) throw error;
         return getLocalStorageItem(name);
       }
     },
@@ -233,8 +259,11 @@ export function createTermsnipStorage(name: PersistedStoreName): StateStorage {
         setLocalStorageItem(name, value);
         return;
       }
+      if (requireNativeRead && failedNativeStoreReads.has(name)) {
+        throw new Error("Workspace storage could not be read. Reopen Terminal before saving.");
+      }
       try {
-        await setNativeStoreItem(name, value);
+        await writeNative(() => setNativeStoreItem(name, value));
       } catch (error) {
         logPersistenceError("setItem", name, error);
         throw error;
@@ -246,7 +275,7 @@ export function createTermsnipStorage(name: PersistedStoreName): StateStorage {
         return;
       }
       try {
-        await removeNativeStoreItem(name);
+        await writeNative(() => removeNativeStoreItem(name));
       } catch (error) {
         logPersistenceError("removeItem", name, error);
         throw error;

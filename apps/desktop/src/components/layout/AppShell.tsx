@@ -1,6 +1,6 @@
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
-import { useEffect } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, useEffect, useState } from "react";
+import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAppShellTheme } from "../../hooks/useAppShellTheme";
 import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
@@ -49,28 +49,47 @@ export function formatAppTitle(host: { label: string; protocol: HostProtocol } |
   return host ? `${APP_TITLE} — ${host.label} (${formatHostProtocol(host.protocol)})` : APP_TITLE;
 }
 
-export function AppShell() {
+interface AppShellProps {
+  renderSessions?: (visible: boolean) => ReactNode;
+}
+
+export function AppShell({ renderSessions }: AppShellProps) {
   useAppShellTheme();
+  const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
+  const setSidebarCollapsed = useAppStore((state) => state.setSidebarCollapsed);
+  const terminalFocus = useAppStore((state) => state.terminalFocus);
+  const setTerminalFocus = useAppStore((state) => state.setTerminalFocus);
   useCommandPalette();
   useKeyboardCheatsheet();
-  // T18 + T17 audit fix: wire the previously-dead notification and
-  // dock badge helpers to their actual triggers. Both internally
-  // short-circuit when the user has the corresponding opt-in toggle
-  // off, so unmounting them isn't needed when disabled.
-  useDockBadgeSync();
+  const { pendingCount, firstPendingTab } = useDockBadgeSync();
   useDisconnectNotifications();
-  // T19 audit fix: one-shot auto-check on launch when the user
-  // opted in. Result banner is surfaced from the Settings page on
-  // demand (and via future toast wiring — placeholder).
+  // T19 audit fix: one-shot auto-check on launch, unless turned off in
+  // Settings. UpdateAvailableBanner below shows what it finds.
   useAutoUpdateCheck();
 
   const location = useLocation();
+  const sessionsVisible = useMatch("/sessions") !== null;
+  const toggleSidebar = (collapsed: boolean) => {
+    setSidebarCollapsed(collapsed);
+    window.requestAnimationFrame(() => {
+      document.getElementById(collapsed ? "show-workspace-sidebar" : "hide-workspace-sidebar")?.focus();
+    });
+  };
+  const [sessionsVisited, setSessionsVisited] = useState(false);
+  if (sessionsVisible && !sessionsVisited) {
+    setSessionsVisited(true);
+  }
   const navigate = useNavigate();
   const palette = useCommandPaletteRows();
   const { setPaletteQuery, setPaletteSelectedIndex, inputRef, activeSessionTab } = palette;
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const hosts = useHostsStore((state) => state.hosts);
   const sessionTabs = useSessionsStore((state) => state.tabs);
+  const hasSessions = sessionTabs.length > 0;
+  const terminalFocused = sessionsVisible && terminalFocus && hasSessions;
+  useEffect(() => {
+    if (!hasSessions && terminalFocus) setTerminalFocus(false);
+  }, [hasSessions, terminalFocus, setTerminalFocus]);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
   const selectSessionTab = useSessionsStore((state) => state.selectTab);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
@@ -434,85 +453,97 @@ export function AppShell() {
     setPaletteQuery,
   ]);
 
-  // #112: mark the document for the native shell so macOS-only chrome
-  // (window vibrancy, traffic-light inset, translucent sidebar) is applied
-  // via CSS only under Tauri — the browser build stays visually identical.
-  useEffect(() => {
-    if (isTauriRuntime()) {
-      document.documentElement.setAttribute("data-tauri", "");
-    }
-  }, []);
-
   return (
-    <div className="tw-shell flex h-screen w-screen overflow-hidden bg-transparent text-slate-100">
-      {/*
-        #112: native title bar. Zero-height in the browser build (so the
-        e2e/web layout is unchanged); on macOS the `data-tauri` marker gives
-        it the title-bar height, making a full-width drag region that clears
-        the overlaid traffic lights. `data-tauri-drag-region` lets the user
-        drag the window from this strip since titleBarStyle is Overlay.
-      */}
-      <div data-tauri-drag-region className="tw-titlebar" />
+    <div className="tw-shell flex h-screen w-screen overflow-hidden text-slate-100">
       <SessionRestoreManager />
-      <Sidebar />
+      <Sidebar hidden={sidebarCollapsed || terminalFocused} onHide={() => toggleSidebar(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <PreviewBanner />
         <DemoModeBanner />
         <ConnectErrorBanner />
         <UpdateAvailableBanner />
-        <main
-          className={cn(
-            "min-h-0 flex-1",
-            workspaceDensity === "compact" ? "p-2" : "p-3"
-          )}
-        >
-          <div className="tw-workspace-panel flex h-full min-h-0 flex-col rounded-[20px] border border-slate-800/90 bg-slate-900/60 shadow-2xl shadow-slate-950/40 backdrop-blur-xl">
-            <div
-              className={cn(
-                "tw-workspace-header flex items-center justify-between gap-3 border-b border-slate-800/90",
-                workspaceDensity === "compact" ? "px-3 py-2" : "px-4 py-3"
-              )}
-            >
-              <div className="min-w-0">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <h1 className="text-[17px] font-semibold text-slate-50">{activeItem.label}</h1>
-                  <p className="truncate text-[11px] text-slate-500">{activeItem.description}</p>
-                </div>
+        <main className="min-h-0 flex-1">
+          <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
+            <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                {sidebarCollapsed && !terminalFocused ? (
+                  <button
+                    id="show-workspace-sidebar"
+                    type="button"
+                    aria-label="Show sidebar"
+                    aria-controls="workspace-navigation"
+                    aria-expanded="false"
+                    title="Show sidebar"
+                    onClick={() => toggleSidebar(false)}
+                    className="tw-workspace-action shrink-0"
+                  >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+                      <path d="M6 3v10" />
+                    </svg>
+                  </button>
+                ) : null}
+                <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
+                {firstPendingTab ? (
+                  <button
+                    type="button"
+                    className="tw-workspace-action shrink-0"
+                    onClick={() => {
+                      const { tabId, paneId } = firstPendingTab;
+                      useSessionsStore.getState().selectPane(tabId, paneId);
+                      selectSessionTab(tabId);
+                      navigate(`/sessions?tabId=${tabId}`);
+                    }}
+                  >
+                    {pendingCount === 1
+                      ? "1 tab needs sign-in"
+                      : `${pendingCount} tabs need sign-in`}
+                  </button>
+                ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {sectionShortcutsEnabled ? (
-                  <span className="hidden rounded-full border border-slate-700 bg-slate-950/80 px-2 py-1 text-[10px] uppercase tracking-[0.16em] text-slate-400 sm:inline-flex">
-                    {formatPrimaryShortcut("1")} through{" "}
-                    {formatPrimaryShortcut(String(navigationItems.length))}
-                  </span>
+                {sessionsVisible && hasSessions ? (
+                  <button
+                    type="button"
+                    aria-pressed={terminalFocused}
+                    onClick={() => setTerminalFocus(!terminalFocused)}
+                    className="tw-workspace-action"
+                  >
+                    {terminalFocused ? "Exit focus" : "Focus terminal"}
+                  </button>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={openCommandPalette}
-                  className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-[12px] text-slate-200 transition hover:border-slate-500 hover:text-white"
-                >
-                  Command Palette {formatPrimaryShortcut("k")}
+                <button type="button" onClick={openCommandPalette} className="tw-palette-trigger">
+                  <span>Command Palette</span>
+                  <kbd>{formatPrimaryShortcut("k")}</kbd>
                 </button>
               </div>
-            </div>
+            </header>
+            <FirstRunTour />
             <div
               className={cn(
                 "min-h-0 flex-1 overflow-hidden",
-                workspaceDensity === "compact" ? "px-3 py-2.5" : "px-4 py-3.5"
+                workspaceDensity === "compact" ? "px-4 py-3" : "px-5 py-4"
               )}
             >
-              {/*
-                #UX-3: a render crash inside any single route view is caught
-                here and recovers in place, so a bad surface never white-screens
-                the whole shell (and never disturbs live terminal sessions in
-                other tabs).
-              */}
-              <ErrorBoundary
-                resetKey={location.pathname}
-                fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
-              >
-                <Outlet />
-              </ErrorBoundary>
+              {/* Keep the session views and their live streams attached while another module is open. */}
+              {renderSessions && (sessionsVisible || sessionsVisited) ? (
+                <div className="h-full min-h-0" hidden={!sessionsVisible}>
+                  <ErrorBoundary
+                    resetKey={sessionsVisible ? "sessions" : "hidden"}
+                    fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                  >
+                    {renderSessions(sessionsVisible)}
+                  </ErrorBoundary>
+                </div>
+              ) : null}
+              {!sessionsVisible || !renderSessions ? (
+                <ErrorBoundary
+                  resetKey={location.pathname}
+                  fallback={(error, retry) => <ScopedErrorFallback error={error} onRetry={retry} />}
+                >
+                  <Outlet />
+                </ErrorBoundary>
+              ) : null}
             </div>
           </div>
         </main>
@@ -524,7 +555,6 @@ export function AppShell() {
       <CloseGuardDialog />
       <ToastViewport />
       <KeyboardCheatsheet />
-      <FirstRunTour />
     </div>
   );
 }

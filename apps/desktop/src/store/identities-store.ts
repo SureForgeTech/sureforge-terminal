@@ -1,3 +1,4 @@
+import { demoWorkspace } from "../lib/demo-workspace";
 // Persisted catalogue of reusable connection identities. See
 // docs/parity-and-hardening-plan.md P2-DM1 (batch 1). The store is purely
 // additive in this batch: nothing in the runtime reads an Identity yet,
@@ -10,6 +11,7 @@ import {
   applyIdentityAssignments,
   migrateHostsToIdentities,
 } from "../lib/identity-migration";
+import { isTauriRuntime } from "../lib/backend-runtime";
 import { createTermsnipStorage } from "../lib/persistence";
 import { cancelUndoWindow, expireUndoWindowNow, restoredUpdatedAt, startUndoWindow } from "../lib/undo-delete";
 import {
@@ -72,7 +74,7 @@ interface IdentitiesState {
    * Run the host→identity migration once per session. Idempotent: re-running
    * with a fully migrated set is a no-op. Safe to call from anywhere.
    */
-  ensureMigrated: () => void;
+  ensureMigrated: () => Promise<void>;
 }
 
 interface PersistedIdentitiesState {
@@ -132,7 +134,7 @@ function finalizeIdentityDeletion(
 export const useIdentitiesStore = create<IdentitiesState>()(
   persist(
     (set, get) => ({
-      identities: sortIdentities(sampleIdentities),
+      identities: demoWorkspace ? sortIdentities(sampleIdentities) : [],
       migrationCompleted: false,
       pendingPassphraseCleanupIds: [],
       upsertIdentity: (input) => {
@@ -248,7 +250,7 @@ export const useIdentitiesStore = create<IdentitiesState>()(
           }
         }
       },
-      ensureMigrated: () => {
+      ensureMigrated: async () => {
         if (get().migrationCompleted) {
           return;
         }
@@ -262,7 +264,7 @@ export const useIdentitiesStore = create<IdentitiesState>()(
           });
 
           if (result.identitiesToAdd.length > 0) {
-            set((state) => ({
+            await set((state) => ({
               identities: sortIdentities([...state.identities, ...result.identitiesToAdd]),
             }));
           }
@@ -273,11 +275,11 @@ export const useIdentitiesStore = create<IdentitiesState>()(
               result.assignmentsByHostId
             );
             if (nextHosts !== hostsState.hosts) {
-              useHostsStore.setState({ hosts: nextHosts });
+              await useHostsStore.setState({ hosts: nextHosts });
             }
           }
 
-          set({ migrationCompleted: true });
+          await set({ migrationCompleted: true });
 
           if (
             result.identitiesToAdd.length > 0 ||
@@ -289,16 +291,15 @@ export const useIdentitiesStore = create<IdentitiesState>()(
           }
         } catch (error) {
           logIdentityError("ensureMigrated", error);
-          // Mark complete to avoid infinite retry; the next session will
-          // try again after a code change.
-          set({ migrationCompleted: true });
+          // Leave the saved inventory alone if a migration write fails.
         }
       },
     }),
     {
       name: "terminal-workspace-identities",
+      skipHydration: isTauriRuntime(),
       version: 1,
-      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-identities")),
+      storage: createJSONStorage(() => createTermsnipStorage("terminal-workspace-identities", { requireNativeRead: true })),
       partialize: (state): PersistedIdentitiesState => ({
         identities: state.identities,
         pendingPassphraseCleanupIds: state.pendingPassphraseCleanupIds,
@@ -326,12 +327,3 @@ export const useIdentitiesStore = create<IdentitiesState>()(
     }
   )
 );
-
-/**
- * Fire the identity migration eagerly. Imported by the app entry so it runs
- * once per session right after stores hydrate. Safe to call repeatedly —
- * `ensureMigrated` short-circuits when already done.
- */
-export function ensureIdentitiesMigrated(): void {
-  useIdentitiesStore.getState().ensureMigrated();
-}

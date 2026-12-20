@@ -7,15 +7,16 @@ import type { HostRecord } from "../../types/host";
 interface SnippetEditorProps {
   open: boolean;
   snippet?: SnippetRecord;
+  initialCommand?: string;
   hosts: HostRecord[];
   onClose: () => void;
   onSave: (values: SnippetFormValues) => void;
 }
 
-export function SnippetEditor({ open, snippet, hosts, onClose, onSave }: SnippetEditorProps) {
+export function SnippetEditor({ open, snippet, initialCommand = "", hosts, onClose, onSave }: SnippetEditorProps) {
   const formId = useId();
   const [draft, setDraft] = useState<SnippetFormValues>(
-    snippet ? snippetToFormValues(snippet) : emptySnippetFormValues
+    snippet ? snippetToFormValues(snippet) : { ...emptySnippetFormValues, command: initialCommand }
   );
   // The save button used to disable itself while required fields were blank,
   // leaving no clue which field was at fault. Validate on submit instead,

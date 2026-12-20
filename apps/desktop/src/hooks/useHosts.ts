@@ -23,7 +23,7 @@ export function useHosts(filters: ActiveHostFilters) {
       activeGroup: filters.activeGroup,
       activeTag: filters.activeTag,
       favoritesOnly: filters.favoritesOnly,
-    }),
+    }).sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id)),
     groups: collectHostGroups(hosts),
     tags: collectHostTags(hosts),
   };

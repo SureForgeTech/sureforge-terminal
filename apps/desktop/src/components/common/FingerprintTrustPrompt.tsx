@@ -26,34 +26,23 @@ function FingerprintTrustPromptForm({ pendingRequest }: { pendingRequest: Finger
   );
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!selected) {
-          return;
-        }
-        clearPrompt(selected);
-      }}
-    >
-      <p className="text-sm leading-6 text-slate-300">
+    <>
+      <p className="text-sm leading-5 text-slate-300">
         First connection to{" "}
-        <code className="rounded bg-slate-900 px-1 py-0.5 text-slate-100">
-          {pendingRequest.hostname}:{pendingRequest.port}
-        </code>
-        . Verify the fingerprint matches what the host operator has published
-        before trusting. Future connections will reject this host until you
-        scan and trust it again.
+        <code className="break-all text-slate-100">{pendingRequest.hostname}:{pendingRequest.port}</code>.
+        Compare the fingerprint with one you obtained independently from the host operator.
       </p>
 
-      <fieldset className="mt-4 space-y-2">
+      <fieldset className="mt-3 space-y-1.5">
+        <legend className="sr-only">Host key fingerprint</legend>
         {pendingRequest.candidates.map((candidate) => {
           const checked = candidate.algorithm === selectedAlgorithm;
           return (
             <label
               key={candidate.algorithm}
-              className={`flex cursor-pointer flex-col gap-1 rounded-2xl border px-4 py-3 transition ${
+              className={`flex cursor-pointer flex-col gap-1 rounded-control border px-3 py-2 transition ${
                 checked
-                  ? "border-emerald-400/60 bg-emerald-400/10"
+                  ? "border-blue-300/55 bg-blue-300/10"
                   : "border-slate-800 bg-slate-950/60 hover:border-slate-600"
               }`}
             >
@@ -64,7 +53,7 @@ function FingerprintTrustPromptForm({ pendingRequest }: { pendingRequest: Finger
                   value={candidate.algorithm}
                   checked={checked}
                   onChange={() => setSelectedAlgorithm(candidate.algorithm)}
-                  className="h-4 w-4 accent-emerald-400"
+                  className="h-4 w-4 accent-blue-300"
                 />
                 <span className="text-sm font-medium text-slate-100">
                   {candidate.algorithm}
@@ -78,31 +67,24 @@ function FingerprintTrustPromptForm({ pendingRequest }: { pendingRequest: Finger
         })}
       </fieldset>
 
-      <div className="mt-5 rounded-2xl border border-amber-400/20 bg-amber-400/5 px-4 py-3 text-sm leading-6 text-amber-100">
-        Trusting a key here is equivalent to scanning and trusting the host
-        in the Keys workspace. Reject if the fingerprint does not match the
-        operator's published value — the connection will not proceed.
-      </div>
+      <p className="mt-3 border-l-2 border-amber-400/60 pl-2.5 text-sm leading-5 text-amber-100">
+        If the fingerprint differs or you can’t verify it, reject the key to stop the connection.
+      </p>
 
-      <div className="mt-6 border-t border-slate-800 pt-5">
-        <div className="flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={() => clearPrompt(null)}
-            className="rounded-2xl border border-rose-500/40 px-4 py-2 text-sm text-rose-100 transition hover:border-rose-400 hover:text-white"
-          >
-            Reject
-          </button>
-          <button
-            type="submit"
-            disabled={!selected}
-            className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-          >
-            Trust this key
-          </button>
-        </div>
+      <div className="mt-4 flex justify-end gap-2 border-t border-[var(--shell-border)] pt-3">
+        <button type="button" autoFocus onClick={() => clearPrompt(null)} className="tw-workspace-action">
+          Reject
+        </button>
+        <button
+          type="button"
+          disabled={!selected}
+          onClick={() => { if (selected) clearPrompt(selected); }}
+          className="tw-workspace-action tw-workspace-action-primary"
+        >
+          Trust this key
+        </button>
       </div>
-    </form>
+    </>
   );
 }
 
@@ -127,11 +109,6 @@ export function FingerprintTrustPrompt() {
     <Modal
       open={Boolean(pendingRequest)}
       title={pendingRequest ? `Trust ${pendingRequest.hostLabel}?` : "Trust host key"}
-      description={
-        pendingRequest
-          ? `Pick the algorithm to trust. The fingerprint must match the value the host operator has published.`
-          : undefined
-      }
       onClose={() => clearPrompt(null)}
       className="max-w-xl"
     >

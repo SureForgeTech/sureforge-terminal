@@ -1,3 +1,4 @@
+import { sandboxProtocol } from "./sandbox-targets";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { SESSION_STREAM_EVENT_NAME } from "./tauri-events";
 import type {
@@ -90,7 +91,7 @@ export interface SessionSocketLike {
     listener: SessionSocketListener<TEventName>
   ): void;
   close: () => void;
-  send: (data: string) => void;
+  sendInput: (data: string) => void;
 }
 
 export interface Backend {
@@ -276,7 +277,15 @@ async function openBrowserSessionSocket(sessionId: string) {
     throw new Error("Browser window is unavailable.");
   }
 
-  return new WebSocket(buildBrowserSessionSocketUrl(window.location, sessionId));
+  const socket = new WebSocket(buildBrowserSessionSocketUrl(window.location, sessionId));
+  return {
+    get readyState() {
+      return socket.readyState;
+    },
+    addEventListener: socket.addEventListener.bind(socket),
+    close: socket.close.bind(socket),
+    sendInput: (data: string) => socket.send(JSON.stringify({ type: "input", data })),
+  };
 }
 
 async function listenToSessionStreamEvents(
@@ -298,6 +307,7 @@ class NativeSessionSocket implements SessionSocketLike {
     message: new Set<(event: SessionMessageEvent) => void>(),
   };
   private pendingEvents: SessionStreamEventPayload[] = [];
+  private listening = false;
   private streamId?: string;
   private unlisten?: UnlistenFn;
 
@@ -315,15 +325,18 @@ class NativeSessionSocket implements SessionSocketLike {
   ) {
     if (type === "message") {
       this.listeners.message.add(listener as SessionSocketListener<"message">);
-      return;
-    }
-
-    if (type === "error") {
+    } else if (type === "error") {
       this.listeners.error.add(listener as SessionSocketListener<"error">);
-      return;
+    } else {
+      this.listeners.close.add(listener as SessionSocketListener<"close">);
     }
 
-    this.listeners.close.add(listener as SessionSocketListener<"close">);
+    if (!this.listening) {
+      this.listening = true;
+      // The native bridge can emit status, data, and close before open resolves.
+      // Let the caller register its message, error, and close handlers together.
+      if (this.pendingEvents.length) queueMicrotask(() => this.flushPendingEvents());
+    }
   }
 
   close = () => {
@@ -349,7 +362,7 @@ class NativeSessionSocket implements SessionSocketLike {
       });
   };
 
-  send = (data: string) => {
+  sendInput = (data: string) => {
     if (this.readyState !== WebSocket.OPEN || !this.streamId) {
       return;
     }
@@ -418,11 +431,11 @@ class NativeSessionSocket implements SessionSocketLike {
   }
 
   private handleStreamEvent(event: SessionStreamEventPayload) {
-    if (event.sessionId !== this.sessionId) {
+    if (this.closed || event.sessionId !== this.sessionId) {
       return;
     }
 
-    if (!this.streamId) {
+    if (!this.streamId || !this.listening || this.pendingEvents.length > 0) {
       this.pendingEvents.push(event);
       return;
     }
@@ -464,7 +477,6 @@ class NativeSessionSocket implements SessionSocketLike {
 
       this.streamId = response.streamId;
       this.readyState = WebSocket.OPEN;
-      this.flushPendingEvents();
     } catch (error) {
       this.emit("error", {
         type: "error",
@@ -607,6 +619,9 @@ export async function createSession(host: BackendHostConnection) {
     });
   }
 
+  if (sandboxProtocol(host.protocol)) {
+    throw new Error("Sandbox sessions are available in the macOS desktop app.");
+  }
   return browserFetchJson<CreateSessionResponse>("/api/backend/sessions", {
     method: "POST",
     body: JSON.stringify({ host }),

@@ -1,6 +1,7 @@
 import type { PortForwardRecord } from "../types/forward";
 import type { HostAuthMethod, HostKeyPolicy, HostProtocol } from "../types/host";
 import type { KeyGenerationType } from "../types/key";
+import type { SandboxProtocol } from "./sandbox-targets";
 import type { RemoteFileEntry } from "../types/transfer";
 
 export interface BackendStatusResponse {
@@ -40,7 +41,7 @@ export interface BackendHostConnection {
   passphrase: string;
   port: number;
   privateKeyPath: string;
-  protocol: HostProtocol;
+  protocol: HostProtocol | SandboxProtocol;
   sftpRoot?: string;
   username: string;
 }

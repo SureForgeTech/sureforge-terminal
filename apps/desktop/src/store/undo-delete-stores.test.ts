@@ -1,5 +1,8 @@
 // UX-13: soft-delete + undo behaviour for the inventory stores.
 
+import { sampleKeys } from "../types/key";
+import { sampleSnippets } from "../types/snippet";
+import { sampleIdentities } from "../types/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyImportedLocalConfigBundle, buildLocalConfigBundle } from "../lib/local-config";
 import { useIdentitiesStore } from "./identities-store";
@@ -14,9 +17,9 @@ const KEY_ID = "key-prod-ed25519";
 const IDENTITY_ID = "identity-prod-bastion-ops";
 
 const initial = {
-  snippets: useSnippetsStore.getState().snippets,
-  keys: useKeysStore.getState().keys,
-  identities: useIdentitiesStore.getState().identities,
+  snippets: sampleSnippets,
+  keys: sampleKeys,
+  identities: sampleIdentities,
   deletions: useVaultSyncStore.getState().deletions,
 };
 

@@ -27,6 +27,72 @@ a dated version section at release time.
 
 - None.
 
+## 0.5.4 — 2026-12-19
+
+### [FIX]
+
+- Offer the install button after Settings checks for updates, and check for updates on launch in new Mac installs (#224)
+
+## 0.5.3 — 2026-12-19
+
+### [FIX]
+
+- Restore moving the Mac window by dragging its title bar. (#739)
+
+## 0.5.2 — 2026-12-19
+
+### [FEATURE]
+
+- Open Sandbox OpenCode, Cursor, sign-in, and health checks from Terminal. (#716)
+
+### [FIX]
+
+- Move Automation history into Runbooks and let users save a recorded command as a reusable snippet. (#711)
+- Use the Dock badge only for tabs that need sign-in, with an in-app link to the waiting session. (#715)
+- Show only eligible hosts for SSH key actions and explain what each key action changes. (#720)
+- Match search, shared dialogs, keyboard help, and terminal menus to the app appearance. (#734)
+- Show where snippets will run and review targets before broadcasting to multiple hosts. (#718)
+- Fetch only the pinned Semgrep YAML rules during validation so Terminal worktrees and build checkouts stay free of upstream scanner test fixtures. (#712)
+- Keep section shortcuts from interrupting terminal input and return keyboard focus to the running shell when reopening Sessions. (#709)
+
+### [SECURITY]
+
+- Update vite to 8.4.2 to remediate GHSA-p4f5-76q4-ffq7. (#697)
+
+## 0.5.1 — 2026-12-19
+
+### [FIX]
+
+- Start live workspaces empty and isolate browser demo data (#685)
+- Give Terminal a new app icon for macOS and the browser. (#706)
+- Make both workspace panels resizable, put hide controls inside them, and add a terminal focus view. (#707)
+
+## 0.5.0 — 2026-12-19
+
+### [FEATURE]
+
+- Collapse the left sidebar and right session details independently (#701)
+
+### [FIX]
+
+- Advertise local terminal capabilities to interactive tools and keep Control-F available to macOS shells. (#696)
+- Preserve terminal output and in-progress input when switching session tabs. (#698)
+- Keep running terminals and their screen contents intact when switching workspace modules. (#702)
+
+## 0.4.1 — 2026-12-18
+
+### [FIX]
+
+- Send real keystrokes to native shells and retain browser WebSocket framing. (#684)
+- Keep host inventory rows and session tabs steady, with readable group names and more terminal space at the minimum window size. (#688)
+- Keep the initial native shell status and prompt when they arrive before the terminal starts listening. (#684)
+
+## 0.4.0 — 2026-12-18
+
+### [FEATURE]
+
+- Streamline the workspace and dialogs, make Graphite the default, and keep group actions in place on hover (#690)
+
 ## 0.3.0 — 2026-12-08
 
 ### [BREAKING]
@@ -117,6 +183,8 @@ a dated version section at release time.
 - Stop defaulting new and quick-connected hosts to the `root` user (quick connect now blocks with an inline hint until a username is typed), terminate the mock terminal's typed command line so response output no longer runs onto the prompt, dismiss the first-run tour on the first real route change, confirm host saves in place, and move advanced host-editor fields behind a disclosure so the form fits a laptop viewport (#463)
 - Replace the remaining legacy names users see: default key comments, exported config and trust-policy filenames, the demo-mode key comment and the Help-menu README link (#450)
 - A host key refused for being too weak now says so, instead of reading as a changed key. (#625)
+- Make Terminal Workspace sidebar and Settings legible in macOS light mode (#683)
+- Preserve a quoted message's closing quote when its embedded credential is masked.
 
 ### [INTERNAL]
 
@@ -170,6 +238,8 @@ a dated version section at release time.
 - Gate the Tauri event names against one-sided drift between the native shell and the renderer (#631)
 - State in the v0.2.0 release notes that the tag was never published, so the notes no longer read as release notes for a live download (#440)
 - Make the v0.2.1 release notes release-ready: add a pending-publication status banner, fix the stale pre-rename app name in the install steps, and add the missing bundle-identifier fix to What changed (#442)
+- Warm the cargo-audit cache when validation changes and follow the repository's default branch. (#657)
+- Stage the signed macOS installer and updater on GitHub-hosted runners for owner verification (#682)
 
 ### [SECURITY]
 
@@ -203,6 +273,13 @@ a dated version section at release time.
 - Take url 2.5.9 for RUSTSEC-2026-0592, a stack overflow in `Url::origin()` on nested `blob:` URLs (#636)
 - Replace the unmaintained Chrono dependency in the native timestamp code.
 - Label the vault-sync envelope's unkeyed SHA-256 as the corruption check it is, and keep the envelope's wire format unchanged (#642)
+- in a streamed output preview, mask a credential assignment before a private-key marker and avoid swallowing a later real key block after a non-key marker (#666)
+- do not let a secret assignment swallow a nested secret assignment in whole-text redaction (#671)
+- mask a credential whose name run is longer than 64 characters, or that begins after a dash or a dot, in a streamed output preview (#664)
+- do not let a secret bare value swallow a nested secret assignment in a streamed output preview (#670)
+- Reject malformed Vault sync envelope count summaries.
+- Require ISO-8601 UTC timestamps in Vault sync trust policies.
+- Reject malformed Vault sync trust policy timestamps and empty key IDs.
 
 ## 0.2.1 — 2026-10-24
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { cn } from "../../lib/utils";
 
 interface ModalProps {
@@ -6,6 +6,7 @@ interface ModalProps {
   title: string;
   description?: string;
   onClose: () => void;
+  dismissButtonRef?: Ref<HTMLButtonElement>;
   children?: ReactNode;
   footer?: ReactNode;
   className?: string;
@@ -19,6 +20,7 @@ export function Modal({
   title,
   description,
   onClose,
+  dismissButtonRef,
   children,
   footer,
   className,
@@ -158,7 +160,7 @@ export function Modal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs sm:px-6 sm:py-10">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:px-6 sm:py-8">
       <button
         type="button"
         tabIndex={-1}
@@ -181,11 +183,6 @@ export function Modal({
         shrinks the visual viewport and when the user sizes the window near
         the new minimum (960x600).
 
-        #UX-2: the chrome reads shell theme tokens (--shell-*) and the frame
-        carries .tw-modal-surface, which pins those tokens to their dark
-        values. Dialog contents (forms, prompts) are written for a dark
-        surface (pale slate/amber text), so the dialog stays dark in both
-        themes instead of turning white under pale text.
       */}
       <div
         ref={dialogRef}
@@ -195,29 +192,28 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          "tw-modal-surface relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-[32px] border border-[color:var(--shell-border)] bg-[color:var(--shell-panel)] shadow-2xl shadow-slate-950/70 outline-none sm:max-h-[calc(100dvh-5rem)]",
+          "tw-overlay-theme tw-overlay-panel relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-surface shadow-xl shadow-black/35 outline-none sm:max-h-[calc(100dvh-4rem)]",
           className
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-4 pb-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.26em] text-[color:var(--shell-accent)]">
-              Local Workspace
-            </p>
-            <h2 id={titleId} className="mt-2 text-2xl font-semibold text-[color:var(--shell-text)]">{title}</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-[color:var(--shell-text)]">{title}</h2>
             {description ? <p id={descriptionId} className="mt-2 text-sm text-[color:var(--shell-muted)]">{description}</p> : null}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-2xl border border-[color:var(--shell-border)] bg-[color:var(--shell-base)] px-3 py-2 text-sm text-[color:var(--shell-text)] transition hover:border-[color:var(--shell-muted)]"
+            aria-label="Dismiss dialog"
+            ref={dismissButtonRef}
+            className="tw-workspace-action"
           >
-            Esc
+            ×
           </button>
         </div>
-        {children ? <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">{children}</div> : null}
+        {children ? <div className="tw-dialog-body min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div> : null}
         {footer ? (
-          <div className="shrink-0 border-t border-[color:var(--shell-border)] bg-[color:var(--shell-panel)] px-6 py-5">
+          <div className="shrink-0 border-t border-[color:var(--shell-border)] bg-[color:var(--shell-panel)] px-5 py-3">
             {footer}
           </div>
         ) : null}

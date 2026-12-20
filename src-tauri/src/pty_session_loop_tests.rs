@@ -99,8 +99,16 @@ impl RecordingSink {
     }
 
     pub(crate) fn wait_for_output(&self, needle: &str) {
+        self.wait_for_output_after(0, needle);
+    }
+
+    fn wait_for_output_after(&self, offset: usize, needle: &str) {
         let deadline = Instant::now() + LOOP_TIME_LIMIT;
-        while !self.output().contains(needle) {
+        while !self
+            .output()
+            .get(offset..)
+            .is_some_and(|new_output| new_output.contains(needle))
+        {
             assert!(
                 Instant::now() < deadline,
                 "timed out waiting for {needle:?}; output so far: {:?}",
@@ -165,6 +173,7 @@ fn new_state() -> Arc<Mutex<NativeSessionState>> {
         buffered_messages: Vec::new(),
         connection_state: "connecting".to_string(),
         stream_id: Some("stream-1".to_string()),
+        sandbox_start: SandboxStart::Unmanaged,
     }))
 }
 
@@ -324,6 +333,164 @@ fn closed_loopback_port() -> u16 {
 // ---- external-command loop -------------------------------------------------
 
 #[test]
+fn opening_a_session_replays_buffered_events_before_live_pty_output() {
+    struct StartupSink {
+        state: Arc<Mutex<NativeSessionState>>,
+        recording: RecordingSink,
+    }
+
+    impl SessionEventSink for StartupSink {
+        fn emit_stream_event(&self, event: SessionStreamEvent) {
+            // A producer needs this lock before it can send a live event.
+            assert!(
+                self.state.try_lock().is_err(),
+                "startup must exclude live emitters"
+            );
+            self.recording.emit_stream_event(event);
+        }
+    }
+
+    let registry = NativeSessionRegistry::default();
+    let session_id = next_session_id("startup");
+    let (command_sender, _receiver) = channel(NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY);
+    let state = Arc::new(Mutex::new(NativeSessionState {
+        buffered_messages: vec![encode_session_message(
+            "data",
+            json!({ "data": "prompt> " }),
+        )],
+        connection_state: "connecting".to_string(),
+        stream_id: None,
+        sandbox_start: SandboxStart::Unmanaged,
+    }));
+    insert_native_session(
+        &registry,
+        &session_id,
+        NativeSessionHandle {
+            command_sender,
+            host: local_host("localShell"),
+            state: state.clone(),
+        },
+    );
+    let sink = StartupSink {
+        state: state.clone(),
+        recording: RecordingSink::new(None),
+    };
+
+    let opened = open_native_session_stream(&sink, &registry, &session_id).expect("stream opens");
+    set_native_session_connection_state(&sink.recording, &session_id, &state, "connected");
+
+    assert_eq!(
+        state.lock_recover().stream_id.as_deref(),
+        Some(opened.stream_id.as_str())
+    );
+    assert_eq!(
+        sink.recording.timeline(),
+        ["status:connecting", "data", "status:connected"]
+    );
+    assert_eq!(sink.recording.output(), "prompt> ");
+}
+
+#[test]
+fn short_sandbox_process_waits_for_attachment_then_reports_its_output() {
+    let registry = NativeSessionRegistry::default();
+    let id = next_session_id("sandbox-check");
+    let host = local_host("sandbox-check");
+    let (command_sender, _receiver) = channel(NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY);
+    let signal = Arc::new(Condvar::new());
+    let state = Arc::new(Mutex::new(NativeSessionState {
+        connection_state: "connecting".to_string(),
+        sandbox_start: SandboxStart::Waiting(signal.clone()),
+        ..NativeSessionState::default()
+    }));
+    insert_native_session(
+        &registry,
+        &id,
+        NativeSessionHandle {
+            command_sender,
+            host: host.clone(),
+            state: state.clone(),
+        },
+    );
+    assert!(matches!(
+        state.lock_recover().sandbox_start,
+        SandboxStart::Waiting(_)
+    ));
+    let sink = RecordingSink::new(None);
+    open_native_session_stream(&sink, &registry, &id).expect("attach opens the gate");
+    assert!(wait_for_sandbox_stream(
+        &registry,
+        &id,
+        &state,
+        &signal,
+        Duration::ZERO
+    ));
+
+    let (_commands, receiver) = mpsc::channel();
+    run_external_command_session_loop_with_spec(
+        sink.clone(),
+        registry.clone(),
+        NativeForwardRegistry::default(),
+        id.clone(),
+        state,
+        host,
+        receiver,
+        |_, _| {
+            Ok(shell_spec(
+                "printf 'Sandbox ready'",
+                "Sandbox check",
+                Vec::new(),
+                None,
+            ))
+        },
+    );
+    assert_eq!(sink.output(), "Sandbox ready");
+    assert_eq!(
+        sink.timeline(),
+        [
+            "status:connecting",
+            "status:connected",
+            "data",
+            "status:disconnected",
+            "close"
+        ]
+    );
+    assert!(get_native_session(&registry, &id).is_none());
+}
+
+#[test]
+fn expired_sandbox_attachment_removes_the_unstarted_session() {
+    let registry = NativeSessionRegistry::default();
+    let id = next_session_id("sandbox-abandoned");
+    let (command_sender, _receiver) = channel(NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY);
+    let signal = Arc::new(Condvar::new());
+    insert_native_session(
+        &registry,
+        &id,
+        NativeSessionHandle {
+            command_sender,
+            host: local_host("sandbox-open"),
+            state: Arc::new(Mutex::new(NativeSessionState {
+                sandbox_start: SandboxStart::Waiting(signal.clone()),
+                ..NativeSessionState::default()
+            })),
+        },
+    );
+    // Model an opener that fetched its handle immediately before timeout.
+    let stale = get_native_session(&registry, &id).expect("registered session");
+    assert!(!wait_for_sandbox_stream(
+        &registry,
+        &id,
+        &stale.state,
+        &signal,
+        Duration::ZERO
+    ));
+    assert!(get_native_session(&registry, &id).is_none());
+    let sink = RecordingSink::new(None);
+    assert!(attach_native_session_stream(&sink, &stale, &id).is_err());
+    assert!(sink.timeline().is_empty());
+}
+
+#[test]
 fn external_loop_streams_output_and_ends_cleanly_when_the_command_exits() {
     let run = start_external(
         Ok(shell_spec(
@@ -346,10 +513,10 @@ fn external_loop_streams_output_and_ends_cleanly_when_the_command_exits() {
 }
 
 #[test]
-fn external_loop_writes_input_to_the_process() {
+fn external_loop_executes_a_command_typed_into_a_real_shell() {
     let run = start_external(
         Ok(shell_spec(
-            "printf 'ready> '; read -r line; printf 'got:%s:end' \"$line\"",
+            "stty -echo; printf 'ready> '; exec env -i PATH=/usr/bin:/bin /bin/sh -s",
             "Test command",
             Vec::new(),
             None,
@@ -357,14 +524,132 @@ fn external_loop_writes_input_to_the_process() {
         None,
     );
     run.sink.wait_for_output("ready> ");
-    run.send(NativeSessionCommand::Input("typed-input\n".to_string()));
+    for key in "printf '%s%s\\n' native- shell-ok; exit\r".chars() {
+        run.send(NativeSessionCommand::Input(key.to_string()));
+    }
     run.finish();
 
     assert!(
-        run.sink.output().contains("got:typed-input:end"),
+        run.sink.output().contains("native-shell-ok"),
         "{:?}",
         run.sink.output()
     );
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+#[test]
+fn external_loop_passes_terminal_control_bytes_to_a_raw_pty() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf 'key-probe-ready'; od -An -tx1 -N 4",
+            "Key probe",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("key-probe-ready");
+    run.send(NativeSessionCommand::Input("\x1b[A\x03".to_string()));
+    run.finish();
+
+    let output = run.sink.output();
+    let bytes: Vec<_> = output
+        .split_once("key-probe-ready")
+        .expect("key probe banner")
+        .1
+        .split_whitespace()
+        .collect();
+    assert_eq!(bytes, ["1b", "5b", "41", "03"]);
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+#[test]
+#[ignore = "requires OpenCode and Cursor Agent CLI installed"]
+fn external_loop_runs_installed_agent_clis() {
+    let root = temp_cleanup_dir("agent-cli");
+    let mut spec = shell_spec(
+        "stty -echo; printf 'agent-cli-ready'; exec env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=\"$PWD\" TERM=xterm-256color AGENT_CLI_CREDENTIAL_STORE=file /bin/sh -s",
+        "Agent CLI smoke test",
+        Vec::new(),
+        Some(root.clone()),
+    );
+    spec.command.cwd(root);
+    let run = start_external(Ok(spec), None);
+    run.sink.wait_for_output("agent-cli-ready");
+    run.send(NativeSessionCommand::Input(
+        "opencode --version && cursor-agent --version && printf '%s%s' agent-clis- ready; exit\r"
+            .to_string(),
+    ));
+    run.finish();
+
+    assert!(
+        run.sink.output().contains("agent-clis-ready"),
+        "{:?}",
+        run.sink.output()
+    );
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+fn start_isolated_agent_cli(label: &str, command: &str) -> LoopRun {
+    let root = temp_cleanup_dir("agent-tui");
+    let script = format!(
+        concat!(
+            "exec env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin ",
+            "HOME=\"$PWD\" TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8 ",
+            "OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 ",
+            "AGENT_CLI_CREDENTIAL_STORE=file CURSOR_NO_AUTO_UPDATE=1 NO_OPEN_BROWSER=1 ",
+            "/bin/sh -c {}",
+        ),
+        shell_quote(&format!(
+            "{command}; status=$?; printf 'shell-returned:%s:%s:end\\n' \"$status\" \"$(stty size)\"; exit \"$status\""
+        )),
+    );
+    let mut spec = shell_spec(&script, label, Vec::new(), Some(root.clone()));
+    spec.command.cwd(root);
+    start_external(Ok(spec), None)
+}
+
+#[test]
+#[ignore = "interactive UI landmarks verified with OpenCode 2.5.1"]
+fn external_loop_runs_interactive_opencode_and_returns_to_the_shell() {
+    let run = start_isolated_agent_cli("OpenCode TUI", "opencode --standalone");
+    run.sink.wait_for_output("ctrl+p");
+    assert!(run.sink.output().contains("\x1b[?1049h"));
+
+    // Type into the real composer without submitting a request to a provider.
+    let marker = "terminal-input-probe";
+    run.send(NativeSessionCommand::Input(marker.to_string()));
+    run.sink.wait_for_output(marker);
+    run.send(NativeSessionCommand::Resize { cols: 80, rows: 22 });
+    // First Ctrl+C clears the composer. A second on an empty prompt exits.
+    let before_clear = run.sink.output().len();
+    run.send(NativeSessionCommand::Input("\x03".to_string()));
+    run.sink.wait_for_output_after(before_clear, "Ask anything");
+    run.send(NativeSessionCommand::Input("\x03".to_string()));
+    run.finish();
+
+    assert!(run.sink.output().contains("\x1b[?1049l"));
+    assert!(run.sink.output().contains("shell-returned:0:22 80:end"));
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+#[test]
+#[ignore = "login screen landmark verified with Cursor Agent 2026.12.15-99da7c2"]
+fn external_loop_runs_cursor_agent_login_screen_and_returns_to_the_shell() {
+    let run = start_isolated_agent_cli("Cursor Agent TUI", "cursor-agent");
+    run.sink.wait_for_output("Press any key to log in");
+
+    run.send(NativeSessionCommand::Resize { cols: 80, rows: 22 });
+    // Ctrl+C exits the unauthenticated screen without initiating a browser login.
+    run.send(NativeSessionCommand::Input("\x03".to_string()));
+    run.finish();
+
+    assert!(run.sink.output().contains("shell-returned:0:22 80:end"));
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
     assert_torn_down(&run);
 }
 

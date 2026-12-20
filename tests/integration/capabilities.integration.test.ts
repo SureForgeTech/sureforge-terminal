@@ -130,14 +130,14 @@ describe("src-tauri/capabilities/default.json", () => {
     expect(capability.windows).toContain("main");
   });
 
-  it("#UX-2: the Modal surface class re-declares the dark shell tokens", () => {
-    // Dialog contents are written for a dark surface (pale slate/amber text),
-    // so .tw-modal-surface must pin the dark tokens or light mode paints a
-    // white panel under them.
+  it("shared pop-ups take their panel and text colors from the window appearance", () => {
     const css = readFileSync(join(repoRoot, "apps/desktop/src/styles/globals.css"), "utf8");
-    const block = /\.tw-modal-surface\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(block).toContain("--shell-panel: #0d1724");
-    expect(block).toContain("--shell-text: #ebf2ff");
+    const theme = /\.tw-overlay-theme\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const panel = /\.tw-overlay-panel\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(theme).toContain("--shell-panel: var(--chrome-sidebar)");
+    expect(theme).toContain("--shell-text: var(--chrome-text)");
+    expect(theme).toContain("--color-slate-100: var(--chrome-text)");
+    expect(panel).toContain("background: var(--chrome-sidebar)");
   });
 
   it("#UX-2: banners sit on a theme-aware surface, not a bare tint over the dark body", () => {

@@ -37,9 +37,9 @@
   --text-title--line-height: 1.5rem;
 
   /* Three-step radius scale — controls, surfaces, panels. */
-  --radius-control: 0.625rem; /* 10px — buttons, inputs, list rows */
-  --radius-surface: 0.875rem; /* 14px — sections, cards */
-  --radius-panel: 1.25rem; /* 20px — large containers */
+  --radius-control: 0.3125rem;
+  --radius-surface: 0.5rem;
+  --radius-panel: 0.625rem;
 
   /* Collapsed to two values (was 0.14–0.26em scattered across the app). */
   --tracking-label: 0.16em; /* section eyebrows / uppercase labels */
@@ -75,24 +75,6 @@ html[data-app-theme="light"] {
   --shell-accent: #1a9474;
   --shell-danger: #be123c;
   --shell-danger-strong: #e11d48;
-}
-
-/*
- * #UX-2: dialogs stay dark in every theme. Their contents are written for a
- * dark surface (pale slate/amber text), so the Modal frame re-declares the
- * dark shell tokens for itself and everything inside it.
- */
-.tw-modal-surface {
-  color-scheme: dark;
-  --shell-base: #07111b;
-  --shell-panel: #0d1724;
-  --shell-border: #1f2c42;
-  --shell-text: #ebf2ff;
-  --shell-muted: #8ea0bd;
-  --shell-accent: #76e4c3;
-  --shell-accent-ink: #06281f;
-  --shell-danger: #fb7185;
-  --shell-danger-strong: #f43f5e;
 }
 
 /*
@@ -139,49 +121,179 @@ body,
   margin: 0;
 }
 
-/*
- * #112: native macOS chrome. Everything here is gated on the `data-tauri`
- * attribute that AppShell sets only under the Tauri shell, so the browser
- * build (and the e2e suite) renders exactly as before. tauri.conf.json gives
- * the window the "sidebar" vibrancy material, an Overlay title bar, and a
- * transparent webview; these rules let that material show through.
- *
- * The drag strip is full-width and zero-height in the browser; under Tauri it
- * takes the title-bar height so the overlaid traffic lights have room and the
- * window can be dragged from the top.
- */
-.tw-titlebar {
-  height: 0;
+:root {
+  --chrome-main: #1b1d21;
+  --chrome-sidebar: #212328;
+  --chrome-line: #393c44;
+  --chrome-text: #e6e8ed;
+  --chrome-muted: #a5aab5;
+  --chrome-hover: #2b2e35;
+  --chrome-selected: #303b4c;
+  --chrome-accent: #aec9fb;
 }
 
-html[data-tauri] body {
-  /* Transparent webview → the window's vibrancy material shows through. */
-  background: transparent;
+html[data-app-theme="light"] {
+  --chrome-main: #fff;
+  --chrome-sidebar: #f3f4f6;
+  --chrome-line: #d1d5dc;
+  --chrome-text: #20242c;
+  --chrome-muted: #535c68;
+  --chrome-hover: #e9ebef;
+  --chrome-selected: #e1eaf9;
+  --chrome-accent: #274d88;
 }
 
-html[data-tauri] .tw-shell {
-  padding-top: 1.75rem;
+.tw-shell { background: var(--chrome-main); }
+
+/* Pop-ups use the window palette, including legacy form utilities inside shared dialogs. */
+.tw-overlay-theme {
+  --shell-base: var(--chrome-main);
+  --shell-panel: var(--chrome-sidebar);
+  --shell-border: var(--chrome-line);
+  --shell-text: var(--chrome-text);
+  --shell-muted: var(--chrome-muted);
+  --shell-accent: var(--chrome-accent);
+  --shell-accent-ink: var(--chrome-main);
+  --shell-danger-strong: #b42343;
+  --shell-danger: #a21c3b;
+  --color-white: var(--chrome-text);
+  --color-slate-50: var(--chrome-text);
+  --color-slate-100: var(--chrome-text);
+  --color-slate-200: var(--chrome-text);
+  --color-slate-300: var(--chrome-text);
+  --color-slate-400: var(--chrome-muted);
+  --color-slate-500: var(--chrome-muted);
+  --color-slate-600: var(--chrome-muted);
+  --color-slate-700: var(--chrome-line);
+  --color-slate-800: var(--chrome-line);
+  --color-slate-900: var(--chrome-sidebar);
+  --color-slate-950: var(--chrome-main);
+  --color-emerald-100: var(--chrome-text);
+  --color-emerald-200: var(--chrome-accent);
+  --color-emerald-300: var(--chrome-accent);
+  --color-emerald-400: var(--chrome-accent);
+  --color-emerald-500: var(--chrome-accent);
+  --color-blue-100: var(--chrome-text);
+  --color-blue-200: var(--chrome-accent);
+  --color-blue-300: var(--chrome-accent);
+  --color-blue-400: var(--chrome-accent);
+  color: var(--chrome-text);
 }
 
-html[data-tauri] .tw-titlebar {
-  position: fixed;
-  inset: 0 0 auto 0;
-  z-index: 50;
-  height: 1.75rem;
+html[data-app-theme="light"] .tw-overlay-theme {
+  --color-amber-50: #553009;
+  --color-amber-100: #553009;
+  --color-amber-200: #553009;
+  --color-amber-300: #653f16;
+  --color-rose-100: #821a35;
+  --color-rose-200: #821a35;
+  --color-rose-300: #982b44;
 }
 
-html[data-tauri] aside {
-  /* Let the macOS sidebar material read through the source list. */
-  background-color: rgba(9, 19, 31, 0.45);
+.tw-overlay-panel {
+  border: 1px solid var(--chrome-line);
+  background: var(--chrome-sidebar);
 }
 
-/* Give light chrome a stable backdrop in the transparent macOS window. */
-html[data-app-theme="light"] .tw-shell {
-  background-color: var(--shell-base);
+.tw-overlay-theme :focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 2px;
 }
 
-html[data-app-theme="light"] .tw-sidebar {
-  background-color: var(--shell-base);
+.tw-overlay-theme .tw-workspace-action {
+  border-color: var(--chrome-line);
+  background: var(--chrome-main);
+  color: var(--chrome-text);
+}
+
+.tw-overlay-theme .tw-workspace-action:hover:enabled {
+  background: var(--chrome-hover);
+}
+
+.tw-overlay-theme .tw-workspace-action-primary {
+  border-color: var(--chrome-accent);
+  background: var(--chrome-selected);
+}
+
+.tw-sidebar {
+  --sidebar-w: var(--sidebar-preferred-width, 226px);
+  border-inline-end: 1px solid var(--chrome-line);
+  background: var(--chrome-sidebar);
+  color: var(--chrome-text);
+}
+
+.tw-sidebar-title {
+  padding-block: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.tw-sidebar-link {
+  color: var(--chrome-muted);
+}
+
+.tw-sidebar-link:hover,
+.tw-sidebar-launch:hover,
+.tw-palette-trigger:hover {
+  background: var(--chrome-hover);
+  color: var(--chrome-text);
+}
+
+.tw-sidebar-selected {
+  box-shadow: inset 2px 0 var(--chrome-accent);
+  background: var(--chrome-selected);
+  color: var(--chrome-text);
+}
+
+.tw-sidebar-launch {
+  min-height: 2rem;
+  border: 1px solid var(--chrome-line);
+  border-radius: var(--radius-control);
+}
+
+.sidebar-scroll :focus-visible { outline-offset: -2px; }
+
+.tw-sidebar svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.tw-workspace-header {
+  border-bottom: 1px solid var(--chrome-line);
+  background: var(--chrome-main);
+  color: var(--chrome-text);
+}
+
+.tw-palette-trigger {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8125rem;
+  border-radius: var(--radius-control);
+}
+
+.tw-palette-trigger kbd,
+.tw-shortcut-hint kbd { color: var(--chrome-muted); }
+
+.tw-shortcut-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  padding: 0.25rem 1rem;
+  border-bottom: 1px solid var(--chrome-line);
+  background: var(--chrome-main);
+  color: var(--chrome-text);
+  font-size: 0.8125rem;
+}
+
+.tw-shortcut-hint button { padding-block: 0.25rem; }
+.tw-shortcut-hint button:hover { text-decoration: underline; }
+
+.tw-shell :where(.tw-sidebar, .tw-workspace-header, .tw-settings) :focus-visible {
+  outline-color: var(--chrome-accent);
 }
 
 /* These surfaces use the existing slate utilities for text and controls. */
@@ -201,33 +313,323 @@ html[data-app-theme="light"] :is(.tw-sidebar, .tw-workspace-header, .tw-settings
   color: var(--shell-text);
 }
 
-html[data-app-theme="light"] .tw-workspace-header {
-  background-color: var(--shell-panel);
-  border-start-start-radius: inherit;
-  border-start-end-radius: inherit;
-}
-
-/* Route views that use dark controls need a solid surface behind them. */
-html[data-app-theme="light"] .tw-workspace-panel {
-  background-color: #0d1724;
-  border-color: var(--shell-border);
-}
-
-html[data-app-theme="light"] .tw-workspace-panel:has(.tw-settings) {
-  background-color: var(--shell-panel);
-}
+/* Legacy route controls still use dark surfaces in either shell appearance. */
+html[data-app-theme="light"] .tw-workspace-panel:not(:has(.tw-settings)) { background: #1b1d21; }
+.tw-workspace-panel:has(.tw-settings) { background: var(--chrome-main); }
 
 body {
-  font-family: "Avenir Next", "SF Pro Display", "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--shell-text);
-  /*
-   * #111: calm, neutral surface. The interface defers to content — a
-   * single, restrained accent wash replaces the two loud emerald + blue
-   * glows that previously competed with everything on screen.
-   */
-  background:
-    radial-gradient(circle at top left, rgba(118, 228, 195, 0.05), transparent 34%),
-    linear-gradient(180deg, #07111b 0%, #0a141f 100%);
+  background: #1b1d21;
+}
+
+/* Host actions and session history sit on the dark workspace surface. */
+.tw-workspace-action {
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid #4c505a;
+  border-radius: var(--radius-control);
+  background: #252830;
+  color: #e4e7ef;
+  font-size: 0.8125rem;
+}
+
+.tw-workspace-action-primary {
+  border-color: #60799d;
+  background: #303e54;
+}
+
+.tw-workspace-action:hover:enabled { background: #38475e; }
+.tw-workspace-action:disabled { opacity: 0.5; }
+
+.tw-host-inventory { scrollbar-gutter: stable; }
+
+.tw-host-row {
+  display: flex;
+  align-items: center;
+  min-height: 3.25rem;
+  gap: 0.625rem;
+  padding: 0.375rem 0.625rem;
+  border-bottom: 1px solid #353944;
+}
+
+.tw-host-row:hover,
+.tw-host-selected { background: #282d36; }
+.tw-host-group { flex: 0 0 25%; }
+.tw-host-search { display: none; }
+
+.tw-session-tabs {
+  display: flex;
+  gap: 0.375rem;
+  overflow-x: auto;
+  padding: 0.125rem 0.125rem 0.25rem;
+}
+
+.tw-session-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 10.5rem;
+  min-width: 0;
+  padding-inline-end: 0.25rem;
+  border-width: 1px;
+  border-radius: var(--radius-control);
+}
+
+.tw-session-workspace {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 10px var(--details-width, 250px);
+}
+
+.tw-session-toolbar {
+  display: grid;
+  grid-template-columns: minmax(min(8rem, 30%), 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  margin-bottom: 0.5rem;
+}
+
+.tw-session-split { inline-size: 8.75rem; }
+.tw-session-broadcast { inline-size: 7rem; }
+.tw-session-broadcast[aria-pressed="true"] {
+  border-color: #9e7c42;
+  background: #3b3123;
+  color: #ffe5b5;
+}
+
+.tw-session-details {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 0.625rem;
+  border: 1px solid #353944;
+  border-radius: var(--radius-control);
+  background: #22252c;
+}
+
+.tw-sidebar[hidden],
+.tw-session-details[hidden] { display: none; }
+
+.tw-panel-resize {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.tw-panel-resize::before {
+  position: absolute;
+  inset: 0 calc(50% - 1px);
+  border-radius: 2px;
+  background: var(--chrome-accent);
+  opacity: 0;
+  content: "";
+}
+
+.tw-panel-resize:hover::before,
+.tw-panel-resize:focus-visible::before { opacity: 1; }
+
+.tw-panel-resize-left {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -5px;
+  width: 10px;
+  z-index: 2;
+}
+
+.tw-session-workspace-wide { grid-template-columns: minmax(0, 1fr); }
+
+@container shell (max-width: 1199px) {
+  .tw-session-workspace { grid-template-columns: minmax(0, 1fr); }
+  .tw-panel-resize-right {
+    position: absolute;
+    inset: 0 min(var(--details-width, 288px), 100%) 0 auto;
+    width: 10px;
+    z-index: 21;
+  }
+  .tw-session-details {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(var(--details-width, 288px), 100%);
+    box-shadow: -8px 0 20px rgb(0 0 0 / 30%);
+  }
+}
+
+@container shell (max-width: 1100px) {
+  .tw-host-group,
+  .tw-host-import-tip { display: none; }
+  .tw-host-search { display: block; }
+}
+
+.tw-settings { scroll-padding-block-start: 3.25rem; }
+
+.settings-layout {
+  max-width: 62rem;
+  margin-inline: auto;
+  padding: 0 clamp(0rem, 2.5vw, 2rem) 2.5rem;
+  color: var(--chrome-text);
+  font-size: 0.875rem;
+}
+
+.settings-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--chrome-main);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+.settings-navigation a {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+  color: var(--chrome-muted);
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+
+.settings-navigation a:hover {
+  color: var(--chrome-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.settings-section { margin-top: 1.375rem; }
+
+.settings-section h2,
+.settings-category {
+  margin-bottom: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  scroll-margin-block-start: 0.5rem;
+}
+
+.settings-category {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--chrome-line);
+}
+
+.settings-subtitle {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 2.75rem;
+  padding-block: 0.375rem;
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+.settings-label { font-weight: 500; }
+
+.settings-description {
+  display: block;
+  margin-top: 0.125rem;
+  color: var(--chrome-muted);
+  font-size: 0.8125rem;
+}
+
+.settings-control { min-width: 0; }
+.settings-toggle { cursor: pointer; }
+
+.settings-toggle input {
+  justify-self: end;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--chrome-accent);
+}
+
+.settings-button,
+.settings-control select,
+.settings-segments {
+  border: 1px solid var(--chrome-line);
+  border-radius: var(--radius-control);
+  background: var(--chrome-sidebar);
+  color: var(--chrome-text);
+  font-size: 0.8125rem;
+}
+
+.settings-button,
+.settings-control select,
+.settings-segments button {
+  min-height: 2rem;
+  padding-inline: 0.625rem;
+}
+
+.settings-button:hover,
+.settings-segments button:hover,
+.settings-segments label:hover > span { background: var(--chrome-hover); }
+
+.settings-button:disabled { opacity: 0.65; }
+
+.settings-control select {
+  max-width: 100%;
+  width: 12rem;
+}
+
+.settings-segments {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0.125rem;
+  gap: 0.125rem;
+}
+
+.settings-segments button,
+.settings-segments label > span {
+  display: flex;
+  align-items: center;
+  min-height: 1.625rem;
+  padding-inline: 0.625rem;
+  border-radius: 0.1875rem;
+  cursor: pointer;
+}
+
+.settings-segments input:focus-visible + span {
+  outline: 2px solid var(--chrome-accent);
+}
+
+.settings-segments button[aria-pressed="true"],
+.settings-segments input:checked + span {
+  background: var(--chrome-selected);
+  color: var(--chrome-text);
+  box-shadow: inset 0 -2px var(--chrome-accent);
+}
+
+.settings-terminal-preview {
+  background: var(--preview-bg-dark);
+  color: var(--preview-fg-dark);
+  --preview-accent: var(--preview-accent-dark);
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--chrome-line);
+  border-radius: var(--radius-control);
+}
+
+.settings-terminal-prompt { color: var(--preview-accent); }
+
+@media (prefers-color-scheme: light) {
+  .settings-terminal-preview {
+    background: var(--preview-bg-light);
+    color: var(--preview-fg-light);
+    --preview-accent: var(--preview-accent-light);
+  }
+}
+
+@media (max-width: 600px) {
+  .settings-row:not(.settings-toggle) { grid-template-columns: minmax(0, 1fr); }
 }
 
 * {
@@ -235,7 +637,7 @@ body {
 }
 
 *::selection {
-  background: rgba(118, 228, 195, 0.24);
+  background: color-mix(in srgb, var(--chrome-accent, var(--shell-accent)) 30%, transparent);
 }
 
 ::-webkit-scrollbar {
@@ -252,13 +654,6 @@ body {
   border: 2px solid transparent;
   background: rgba(125, 145, 176, 0.3);
   background-clip: padding-box;
-}
-
-button,
-input,
-textarea,
-select {
-  font: inherit;
 }
 
 /*
@@ -287,46 +682,13 @@ select {
   }
 }
 
-/*
- * #UX-1 (Phase 1): narrow-window sidebar collapse, driven by a container
- * query on the shell — no JS, and it reacts to any width change (window
- * resize or split-pane drag). Below the threshold the sidebar becomes a
- * 64px icon rail: the brand header, search, and host sections yield to
- * content (HIG: sidebars defer to content) and every surviving control
- * keeps its accessible name via aria-label/title.
- */
 .tw-shell {
   container-type: inline-size;
   container-name: shell;
 }
 
-@container shell (max-width: 1100px) {
-  aside {
-    --sidebar-w: 64px;
-  }
-
-  aside .sidebar-aux {
-    display: none;
-  }
-
-  /* Host list sections inside the single scroll region. */
-  aside .sidebar-scroll > section {
-    display: none;
-  }
-
-  /* Nav rows become centered icon buttons. */
-  aside nav a {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  aside nav a .sidebar-label {
-    display: none;
-  }
-
-  /* Quick-launch becomes an icon-only button; the ❯ glyph is the affordance. */
-  aside .sidebar-icon-only {
-    display: inline-flex;
-  }
+.tw-dialog-body,
+.tw-settings,
+.sidebar-scroll {
+  scrollbar-gutter: stable;
 }

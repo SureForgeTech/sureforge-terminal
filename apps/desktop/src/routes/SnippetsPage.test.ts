@@ -3,7 +3,7 @@
 // #454: the "Create runbook from command" action is exercised through the
 // real page — the button is clicked and the navigation it triggers is
 // observed — so the wiring (and not only the store behind it) is covered.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement, useEffect } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,9 +78,14 @@ describe("#454 snippets page", () => {
   it("#499: displays on-screen error banner when snippet broadcast fails", async () => {
     const { useHostsStore } = await import("../store/hosts-store");
     const { sampleHosts } = await import("../types/host");
+    const { sampleSnippets } = await import("../types/snippet");
+    const { sampleKnownHosts } = await import("../types/known-host");
+    const { useKnownHostsStore } = await import("../store/known-hosts-store");
     const api = await import("../lib/api");
 
     useHostsStore.setState({ hosts: [...sampleHosts] });
+    useKnownHostsStore.setState({ knownHosts: [...sampleKnownHosts] });
+    useSnippetsStore.setState({ snippets: [...sampleSnippets] });
 
     vi.spyOn(api, "executeSnippetOnHosts").mockRejectedValueOnce(
       new Error("Network connection dropped during broadcast")
@@ -94,11 +99,37 @@ describe("#454 snippets page", () => {
       )
     );
 
-    const broadcastButton = screen.getByRole("button", { name: "Broadcast" });
+    const broadcastButton = screen.getByRole("button", { name: "Broadcast to 1 host" });
     fireEvent.click(broadcastButton);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toBeDefined();
     expect(alert.textContent).toContain("Network connection dropped during broadcast");
+  });
+
+  it("shows the login used by a bound identity in the broadcast review", async () => {
+    const { useHostsStore } = await import("../store/hosts-store");
+    const { useIdentitiesStore } = await import("../store/identities-store");
+    const { sampleHosts } = await import("../types/host");
+    const { sampleIdentities } = await import("../types/identity");
+    const [firstHost, secondHost] = sampleHosts;
+    const originalHosts = useHostsStore.getState().hosts;
+    const originalIdentities = useIdentitiesStore.getState().identities;
+    try {
+      useHostsStore.setState({ hosts: [{ ...firstHost, username: "saved-login" }, secondHost] });
+      useIdentitiesStore.setState({ identities: [{ ...sampleIdentities[0], username: "actual-login" }] });
+      useSnippetsStore.setState({
+        snippets: [{ ...sampleSnippets[0], targetHostIds: [firstHost.id, secondHost.id] }],
+      });
+      render(createElement(MemoryRouter, null, createElement(SnippetsPage)));
+      fireEvent.click(screen.getByRole("button", { name: "Broadcast to 2 hosts" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Review broadcast" }));
+      expect(dialog.getByText(/actual-login@/)).toBeTruthy();
+      expect(dialog.queryByText(/saved-login@/)).toBeNull();
+    } finally {
+      cleanup();
+      useHostsStore.setState({ hosts: originalHosts });
+      useIdentitiesStore.setState({ identities: originalIdentities });
+    }
   });
 });

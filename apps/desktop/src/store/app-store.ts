@@ -1,3 +1,5 @@
+import { restorePanelWidth, SESSION_DETAILS_WIDTH, SIDEBAR_WIDTH } from "../lib/panel-widths";
+import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createMigratingLocalStorage } from "../lib/persistence";
@@ -28,6 +30,10 @@ interface AppState {
   commandPaletteOpen: boolean;
   cheatsheetOpen: boolean;
   workspaceDensity: WorkspaceDensity;
+  sidebarCollapsed: boolean;
+  sidebarWidth: number | null;
+  sessionDetailsOpen: boolean | null;
+  sessionDetailsWidth: number | null;
   sectionShortcutsEnabled: boolean;
   demoModeEnabled: boolean;
   terminalTheme: TerminalThemeName;
@@ -82,8 +88,13 @@ interface AppState {
   openCheatsheet: () => void;
   closeCheatsheet: () => void;
   setWorkspaceDensity: (density: WorkspaceDensity) => void;
+  terminalFocus: boolean;
+  setTerminalFocus: (focused: boolean) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  setSidebarWidth: (width: number) => void;
+  setSessionDetailsWidth: (width: number) => void;
+  setSessionDetailsOpen: (open: boolean) => void;
   setSectionShortcutsEnabled: (enabled: boolean) => void;
-  setDemoModeEnabled: (enabled: boolean) => void;
   setTerminalTheme: (theme: TerminalThemeName) => void;
   setTerminalFont: (font: TerminalFontName) => void;
   setTerminalFontSize: (size: number) => void;
@@ -100,6 +111,8 @@ interface AppState {
   setDockBadgeEnabled: (enabled: boolean) => void;
   setAutoUpdateCheckOnLaunch: (enabled: boolean) => void;
   setUpdateResult: (result: UpdateCheckResult | null) => void;
+  /** Result of a check the user asked for: shows its update even if dismissed earlier. */
+  setRequestedUpdateResult: (result: UpdateCheckResult) => void;
   dismissUpdate: () => void;
 }
 
@@ -109,14 +122,13 @@ const fallbackStorage: StateStorage = {
   removeItem: () => undefined,
 };
 
-function getDefaultDemoModeEnabled() {
-  return !isTauriRuntime();
-}
-
 interface PersistedAppState {
-  demoModeEnabled: boolean;
   sectionShortcutsEnabled: boolean;
   workspaceDensity: WorkspaceDensity;
+  sidebarCollapsed: boolean;
+  sidebarWidth: number | null;
+  sessionDetailsOpen: boolean | null;
+  sessionDetailsWidth: number | null;
   terminalTheme: TerminalThemeName;
   /**
    * The terminal's font family and size. The parity matrix named the font
@@ -170,8 +182,11 @@ export function buildBaselineDefaults(state: Partial<PersistedAppState>): Persis
     : DEFAULT_TERMINAL_THEME;
   return {
     workspaceDensity: state.workspaceDensity ?? "compact",
+    sidebarCollapsed: state.sidebarCollapsed ?? false,
+    sidebarWidth: restorePanelWidth(state.sidebarWidth, SIDEBAR_WIDTH),
+    sessionDetailsOpen: state.sessionDetailsOpen ?? null,
+    sessionDetailsWidth: restorePanelWidth(state.sessionDetailsWidth, SESSION_DETAILS_WIDTH),
     sectionShortcutsEnabled: state.sectionShortcutsEnabled ?? true,
-    demoModeEnabled: state.demoModeEnabled ?? getDefaultDemoModeEnabled(),
     terminalTheme: safeTerminalTheme,
     terminalFont: isKnownTerminalFont(state.terminalFont) ? state.terminalFont : DEFAULT_TERMINAL_FONT,
     terminalFontSize: resolveTerminalFontSize(state.terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE),
@@ -211,12 +226,9 @@ export function migrateAppState(
   const baseline = buildBaselineDefaults(state);
 
   if (version < 1) {
-    // v0 → today: a pre-v1 payload predates the Tauri runtime gate
-    // AND the onboarding one-shots. The native ship must never enable
-    // demo mode; the upgrading user has already learned the app.
+    // Pre-v1 users have already learned the app.
     return {
       ...baseline,
-      demoModeEnabled: isTauriRuntime() ? false : baseline.demoModeEnabled,
       sawImportCallout: true,
       sawFirstRunTour: true,
     };
@@ -237,6 +249,10 @@ export function migrateAppState(
   return baseline;
 }
 
+function hasOpenModal(): boolean {
+  return typeof document !== "undefined" && document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
@@ -244,8 +260,13 @@ export const useAppStore = create<AppState>()(
       commandPaletteOpen: false,
       cheatsheetOpen: false,
       workspaceDensity: "compact",
+      sidebarCollapsed: false,
+      sidebarWidth: null,
+      sessionDetailsOpen: null,
+      sessionDetailsWidth: null,
+      terminalFocus: false,
       sectionShortcutsEnabled: true,
-      demoModeEnabled: getDefaultDemoModeEnabled(),
+      demoModeEnabled: demoWorkspace,
       terminalTheme: DEFAULT_TERMINAL_THEME,
       terminalFont: DEFAULT_TERMINAL_FONT,
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
@@ -259,17 +280,27 @@ export const useAppStore = create<AppState>()(
       appShellTheme: "system",
       notificationsEnabled: false,
       dockBadgeEnabled: false,
-      autoUpdateCheckOnLaunch: false,
+      // A new install never runs `migrate`, so the Mac app's default has to be
+      // set here too. Browser preview has no updater and stays off.
+      autoUpdateCheckOnLaunch: isTauriRuntime(),
       updateResult: null,
       dismissedUpdateVersion: null,
       setSidebarSearch: (sidebarSearch) => set({ sidebarSearch }),
-      openCommandPalette: () => set({ commandPaletteOpen: true }),
+      openCommandPalette: () => {
+        if (!hasOpenModal()) set({ commandPaletteOpen: true });
+      },
       closeCommandPalette: () => set({ commandPaletteOpen: false }),
-      openCheatsheet: () => set({ cheatsheetOpen: true }),
+      openCheatsheet: () => {
+        if (!hasOpenModal()) set({ cheatsheetOpen: true });
+      },
       closeCheatsheet: () => set({ cheatsheetOpen: false }),
       setWorkspaceDensity: (workspaceDensity) => set({ workspaceDensity }),
+      setTerminalFocus: (terminalFocus) => set({ terminalFocus }),
+      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      setSidebarWidth: (width) => set({ sidebarWidth: restorePanelWidth(width, SIDEBAR_WIDTH) }),
+      setSessionDetailsWidth: (width) => set({ sessionDetailsWidth: restorePanelWidth(width, SESSION_DETAILS_WIDTH) }),
+      setSessionDetailsOpen: (sessionDetailsOpen) => set({ sessionDetailsOpen }),
       setSectionShortcutsEnabled: (sectionShortcutsEnabled) => set({ sectionShortcutsEnabled }),
-      setDemoModeEnabled: (demoModeEnabled) => set({ demoModeEnabled }),
       setTerminalTheme: (terminalTheme) =>
         set({
           terminalTheme: isKnownTheme(terminalTheme) ? terminalTheme : DEFAULT_TERMINAL_THEME,
@@ -290,6 +321,8 @@ export const useAppStore = create<AppState>()(
       setAutoUpdateCheckOnLaunch: (autoUpdateCheckOnLaunch) =>
         set({ autoUpdateCheckOnLaunch }),
       setUpdateResult: (updateResult) => set({ updateResult }),
+      setRequestedUpdateResult: (updateResult) =>
+        set(updateResult.available ? { updateResult, dismissedUpdateVersion: null } : { updateResult }),
       dismissUpdate: () =>
         set((state) =>
           state.updateResult?.version
@@ -305,8 +338,11 @@ export const useAppStore = create<AppState>()(
       ),
       partialize: (state): PersistedAppState => ({
         workspaceDensity: state.workspaceDensity,
+        sidebarCollapsed: state.sidebarCollapsed,
+        sidebarWidth: state.sidebarWidth,
+        sessionDetailsOpen: state.sessionDetailsOpen,
+        sessionDetailsWidth: state.sessionDetailsWidth,
         sectionShortcutsEnabled: state.sectionShortcutsEnabled,
-        demoModeEnabled: state.demoModeEnabled,
         terminalTheme: state.terminalTheme,
         terminalFont: state.terminalFont,
         terminalFontSize: state.terminalFontSize,
@@ -324,6 +360,11 @@ export const useAppStore = create<AppState>()(
         dismissedUpdateVersion: state.dismissedUpdateVersion,
       }),
       migrate: migrateAppState,
+      merge: (persisted, current) => ({
+        ...current,
+        ...(persisted as Partial<PersistedAppState>),
+        demoModeEnabled: current.demoModeEnabled,
+      }),
     }
   )
 );

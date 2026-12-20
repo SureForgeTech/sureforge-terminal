@@ -20,21 +20,9 @@ fi
 
 mkdir -p "$TARGET_DIR" "$ICONSET_DIR"
 
-if ! qlmanage -t -s 1024 -o "$TMP_DIR" "$SOURCE_ICON" >/dev/null 2>&1; then
-  if [[ -f "$TARGET_DIR/icon.icns" && -f "$TARGET_DIR/icon.png" ]]; then
-    echo "Quick Look could not render icons in this shell; reusing existing generated icons." >&2
-    exit 0
-  fi
-
-  echo "Quick Look failed to render a PNG from $SOURCE_ICON and no generated icons are available." >&2
-  exit 1
-fi
-
-SOURCE_PNG="$TMP_DIR/$(basename "$SOURCE_ICON").png"
-if [[ ! -f "$SOURCE_PNG" ]]; then
-  echo "Quick Look failed to render a PNG from $SOURCE_ICON" >&2
-  exit 1
-fi
+# Convert the SVG directly. Quick Look thumbnails add an opaque white canvas.
+SOURCE_PNG="$TMP_DIR/source.png"
+sips -s format png "$SOURCE_ICON" --out "$SOURCE_PNG" >/dev/null
 
 resize_icon() {
   local size="$1"

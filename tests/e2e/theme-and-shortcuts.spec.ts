@@ -24,20 +24,12 @@ test.describe("section navigation shortcuts", () => {
 test.describe("theme persistence", () => {
   test("Selecting Monokai persists across a page reload", async ({ page }) => {
     await page.goto("/settings");
-    const group = page.getByRole("radiogroup", { name: "Terminal theme" });
-    const monokaiRow = group
-      .getByText("Monokai", { exact: true })
-      .locator("xpath=ancestor::button[1]");
-    await monokaiRow.click();
-    await expect(monokaiRow).toHaveAttribute("aria-checked", "true");
+    const picker = page.getByRole("combobox", { name: "Terminal theme" });
+    await picker.selectOption("monokai");
+    await expect(picker).toHaveValue("monokai");
 
     await page.reload();
-
-    const groupAfter = page.getByRole("radiogroup", { name: "Terminal theme" });
-    const monokaiAfter = groupAfter
-      .getByText("Monokai", { exact: true })
-      .locator("xpath=ancestor::button[1]");
-    await expect(monokaiAfter).toHaveAttribute("aria-checked", "true");
+    await expect(picker).toHaveValue("monokai");
   });
 });
 
@@ -47,18 +39,18 @@ test.describe("sidebar groups (P2-DM2)", () => {
     await expect(page.getByText("Groups", { exact: true })).toBeVisible();
   });
 
-  test("Hover-revealed pencil icon opens an inline rename input", async ({ page }) => {
+  test("showing group actions does not move the group name", async ({ page }) => {
     await page.goto("/hosts");
-    // Find the first group row (▶ collapsed). We hover its parent to
-    // reveal the rename pencil.
-    const collapsed = page.locator("text=▶").first();
-    if ((await collapsed.count()) === 0) {
-      // No groups in the seeded fixture — soft-skip.
-      return;
-    }
-    const groupRow = collapsed.locator("xpath=ancestor::div[contains(@class, \"group\")][1]");
-    await groupRow.hover();
-    // The pencil glyph is visible only on hover; just confirm the row is interactable.
-    await expect(groupRow).toBeVisible();
+    const rename = page.getByRole("button", { name: "Rename group Acme / Production" });
+    const row = rename.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' group ')][1]");
+    const name = row.getByText("Acme / Production", { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((label) => label.scrollHeight <= label.clientHeight)).toBe(true);
+    const before = await name.boundingBox();
+    await row.hover();
+    await expect(rename).toBeVisible();
+    expect(await name.boundingBox()).toEqual(before);
+    await rename.click();
+    await expect(row.getByRole("textbox")).toBeFocused();
   });
 });

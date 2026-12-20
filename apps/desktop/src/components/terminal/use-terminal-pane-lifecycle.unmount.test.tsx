@@ -108,7 +108,7 @@ describe("useTerminalPaneLifecycle unmount", () => {
     const containerRef = createRef<HTMLDivElement>() as MutableRefObject<HTMLDivElement | null>;
     containerRef.current = container;
 
-    const socket = { close: vi.fn(), send: vi.fn() };
+    const socket = { close: vi.fn(), sendInput: vi.fn() };
     const socketRef = ref<unknown>(null) as MutableRefObject<never>;
     const terminalRef = ref(null);
     const fitAddonRef = ref(null);

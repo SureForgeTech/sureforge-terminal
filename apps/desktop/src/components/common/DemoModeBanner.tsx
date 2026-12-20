@@ -25,7 +25,8 @@ export function DemoModeBanner() {
       aria-label="Demo mode"
       className="tw-banner-warn border-b border-amber-300/40 px-4 py-2 text-sm font-semibold text-[color:var(--shell-text)]"
     >
-      Demo mode — connections are simulated and the output you see is fabricated, not real.
+      Demo mode. Connections are simulated and output is fabricated.{" "}
+      <a href="/?demo=0" className="underline">Leave demo</a>
     </div>
   );
 }

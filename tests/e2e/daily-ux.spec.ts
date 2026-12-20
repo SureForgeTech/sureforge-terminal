@@ -9,7 +9,7 @@ test.describe("T08: tab right-click context menu", () => {
   }) => {
     await page.goto("/hosts");
     // Open a host so we have at least one tab to right-click on.
-    await page.getByRole("button", { name: "Open" }).first().click();
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByText("mock · connected").first()).toBeVisible();
 
@@ -17,7 +17,7 @@ test.describe("T08: tab right-click context menu", () => {
     // also renders a "Production Gateway" button which has no
     // onContextMenu handler.
     const firstTab = page
-      .locator('[data-testid="terminal-tab-strip"] button')
+      .getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
       .first();
     // Dispatch contextmenu explicitly — playwright's
     // click({button:"right"}) may not always emit contextmenu in
@@ -41,13 +41,11 @@ test.describe("T08: tab right-click context menu", () => {
 
   test("Duplicate menu item opens a second tab for the same host", async ({ page }) => {
     await page.goto("/hosts");
-    await page.getByRole("button", { name: "Open" }).first().click();
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByText("mock · connected").first()).toBeVisible();
 
-    const tabStripButtons = page.locator(
-      '[data-testid="terminal-tab-strip"] button'
-    );
+    const tabStripButtons = page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab");
     const tabsBefore = await tabStripButtons.count();
     await tabStripButtons
       .first()

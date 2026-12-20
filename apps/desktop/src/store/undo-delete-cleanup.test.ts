@@ -2,6 +2,8 @@
 // survive quitting inside the undo window. These tests mock the native GC
 // call and never touch real secrets.
 
+import { sampleKeys } from "../types/key";
+import { sampleIdentities } from "../types/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nativeMocks = vi.hoisted(() => ({
@@ -51,8 +53,8 @@ const KEY_ID = "key-prod-ed25519";
 const KEY_FINGERPRINT = "SHA256:prodGatewayDemoKey";
 const IDENTITY_ID = "identity-prod-bastion-ops";
 
-const initialKeys = useKeysStore.getState().keys;
-const initialIdentities = useIdentitiesStore.getState().identities;
+const initialKeys = sampleKeys;
+const initialIdentities = sampleIdentities;
 
 describe("deferred passphrase cleanup is durable", () => {
   beforeEach(() => {

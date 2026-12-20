@@ -24,46 +24,48 @@ test.describe("settings page", () => {
     await page.getByRole("button", { name: "Compact" }).click();
   });
 
-  test("Section shortcuts toggle flips its label", async ({ page }) => {
+  test("Section shortcuts switch can be toggled", async ({ page }) => {
     await page.goto("/settings");
-    const toggle = page.getByRole("button", { name: /Section shortcuts/i });
-    await expect(toggle).toBeVisible();
-    const startLabel = await toggle.textContent();
-    await toggle.click();
-    const nextLabel = await toggle.textContent();
-    expect(nextLabel).not.toBe(startLabel);
+    const toggle = page.getByRole("checkbox", { name: "Section shortcuts" });
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await expect(toggle).not.toBeChecked();
   });
 
   test("Runtime mode toggle is present", async ({ page }) => {
     await page.goto("/settings");
-    await expect(page.getByRole("button", { name: "Demo backend" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Demo mode" })).toBeVisible();
   });
 
   test("Terminal theme picker exposes the auto + named themes", async ({ page }) => {
     await page.goto("/settings");
-    const group = page.getByRole("radiogroup", { name: "Terminal theme" });
-    await expect(group).toBeVisible();
-    // The "Auto (match system)" option's description contains "Slate
-    // Emerald" and "High Contrast Light" verbatim — getByText would have
-    // multiple matches inside the radiogroup. Querying the role+label
-    // combination targets the actual button uniquely.
-    await expect(group.getByRole("radio")).toHaveCount(7);
-    await expect(group.getByText("Auto (match system)", { exact: true })).toBeVisible();
-    await expect(group.getByText("Solarized Dark", { exact: true })).toBeVisible();
-    await expect(group.getByText("Solarized Light", { exact: true })).toBeVisible();
-    await expect(group.getByText("Monokai", { exact: true })).toBeVisible();
-    await expect(group.getByText("Nord", { exact: true })).toBeVisible();
-    await expect(group.getByText("High Contrast Light", { exact: true })).toBeVisible();
+    const picker = page.getByRole("combobox", { name: "Terminal theme" });
+    await expect(picker).toBeVisible();
+    await expect(picker.locator("option")).toHaveText([
+      "Auto (match system)", "Slate Emerald", "Graphite", "Solarized Dark", "Solarized Light",
+      "Monokai", "Nord", "High Contrast Light",
+    ]);
   });
 
-  test("Selecting Monokai marks its radio aria-checked=true", async ({ page }) => {
+  test("Graphite updates the terminal preview and survives a reload", async ({ page }) => {
     await page.goto("/settings");
-    const group = page.getByRole("radiogroup", { name: "Terminal theme" });
-    const monokaiRow = group
-      .getByText("Monokai", { exact: true })
-      .locator("xpath=ancestor::button[1]");
-    await monokaiRow.click();
-    await expect(monokaiRow).toHaveAttribute("aria-checked", "true");
+    const picker = page.getByRole("combobox", { name: "Terminal theme" });
+    await expect(picker).toHaveValue("graphite");
+    await picker.selectOption("slate-emerald");
+    await page.reload();
+    await expect(picker).toHaveValue("slate-emerald");
+    await picker.selectOption("graphite");
+    const preview = page.getByLabel("Terminal font and theme preview");
+    await expect(preview).toHaveCSS("background-color", "rgb(23, 25, 29)");
+    await page.reload();
+    await expect(picker).toHaveValue("graphite");
+    await expect(preview).toHaveCSS("color", "rgb(229, 232, 239)");
+  });
+
+  test("Settings section links focus their destination", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("link", { name: "Backup & trust" }).click();
+    await expect(page.getByRole("heading", { name: "Backup & trust" })).toBeFocused();
   });
 
   test("Identities panel: Add identity opens the inline editor", async ({ page }) => {
