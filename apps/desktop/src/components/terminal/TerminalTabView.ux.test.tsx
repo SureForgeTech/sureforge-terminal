@@ -62,7 +62,8 @@ function renderTabs() {
     <TerminalTabView
       tabs={tabs}
       panes={panes}
-      hosts={Object.fromEntries(sampleHosts.map((host) => [host.id, host]))}
+      idPrefix="terminal-tab"
+      panelId="terminal-panel-active"
       activeTabId={tabs[0].id}
       {...handlers}
     />
@@ -80,7 +81,8 @@ describe("TerminalTabView accessibility and navigation", () => {
     const production = screen.getByRole("tab", { name: /Production/ });
     const staging = screen.getByRole("tab", { name: /Staging/ });
     expect(production.getAttribute("aria-selected")).toBe("true");
-    expect(production.getAttribute("aria-controls")).toBe("terminal-panel-tab-production");
+    expect(production.getAttribute("id")).toBe("terminal-tab-tab-production");
+    expect(production.getAttribute("aria-controls")).toBe("terminal-panel-active");
     expect(production.getAttribute("tabindex")).toBe("0");
     expect(staging.getAttribute("aria-selected")).toBe("false");
     expect(staging.getAttribute("tabindex")).toBe("-1");
