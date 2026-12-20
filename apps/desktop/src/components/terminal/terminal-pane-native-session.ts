@@ -326,6 +326,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
     try {
       connectedOnceRef.current = false;
       const reusedExistingSession = Boolean(backendSessionIdRef.current);
+      const latestHost = readLatestHost();
       const sessionId =
         backendSessionIdRef.current ??
         (
@@ -343,11 +344,15 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
                 // connection has to carry it: without it the group's user
                 // name, bastion, environment and SFTP root were ignored on
                 // every new session.
-                group: readLatestHost().group,
+                group: latestHost.group,
                 hostKeyPolicy,
                 hostname,
                 id,
-                jumpHostId: readLatestHost().jumpHostId,
+                // The runtime prefers a bound identity's username, auth method
+                // and key path. Omitting the id silently fell back to the
+                // deprecated per-host copies.
+                identityId: latestHost.identityId,
+                jumpHostId: latestHost.jumpHostId,
                 label,
                 port,
                 privateKeyPath,

@@ -174,6 +174,20 @@ describe("launchHostSession failure reporting", () => {
     });
   });
 
+  it("does not offer an edit action for an unsaved draft host", async () => {
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({
+      ok: false,
+      reason: "scan-empty",
+    });
+
+    await launchHostSession(host("a"), { persistHost: vi.fn((draft) => draft) });
+
+    expect(useConnectErrorStore.getState().message).toBe(
+      "a.example.com:22 returned no host keys to trust."
+    );
+    expect(useConnectErrorStore.getState().action).toBeNull();
+  });
+
   it("publishes a scan failure to the connect-error store", async () => {
     vi.mocked(ensureTrustedHostKey).mockResolvedValue({
       ok: false,

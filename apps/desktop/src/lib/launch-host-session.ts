@@ -131,6 +131,11 @@ async function launchHostSessionInner(
   host: HostRecord,
   options?: LaunchHostSessionOptions
 ): Promise<LaunchHostSessionResult> {
+  // A draft host passed with persistHost is not in the inventory until the
+  // trust step succeeds, so an "Open host" edit link for it would point at
+  // an unsaved id and open nothing.
+  const hostAction = options?.persistHost ? null : openHostAction(host);
+
   if (!isDemoModeEnabled() && hostSupportsCredentialPrompt(host.protocol)) {
     const identity = resolveIdentityForHost(
       host,
@@ -139,7 +144,7 @@ async function launchHostSessionInner(
     const authMethod = identity?.authMethod ?? host.authMethod;
     if (authMethod === "none") {
       const message = `Choose a password or private key for ${host.label} before connecting.`;
-      reportFailure(message, "error", openHostAction(host));
+      reportFailure(message, "error", hostAction);
       return { ok: false, reason: "missing-credentials", errorMessage: message };
     }
   }
@@ -171,17 +176,17 @@ async function launchHostSessionInner(
     }
     if (trustResult.reason === "scan-failed") {
       const message = `Could not scan ${host.hostname}:${host.port}. Check that the host is reachable and try again.`;
-      reportFailure(message, "error", openHostAction(host));
+      reportFailure(message, "error", hostAction);
       return { ok: false, reason: "scan-failed", errorMessage: message };
     }
     if (trustResult.reason === "scan-empty") {
       const message = `${host.hostname}:${host.port} returned no host keys to trust.`;
-      reportFailure(message, "error", openHostAction(host));
+      reportFailure(message, "error", hostAction);
       return { ok: false, reason: "scan-empty", errorMessage: message };
     }
     if (trustResult.reason === "user-non-interactive") {
       const message = `Could not prompt for the host key of ${host.label}. Open the host from the Hosts page to approve it.`;
-      reportFailure(message, "error", openHostAction(host));
+      reportFailure(message, "error", hostAction);
       return { ok: false, reason: "user-non-interactive", errorMessage: message };
     }
     // Other reasons (policy-allows-unknown, etc.) shouldn't surface as

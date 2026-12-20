@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useGroupSettingsStore } from "../../store/group-settings-store";
 import { useHostsStore } from "../../store/hosts-store";
+import { useIdentitiesStore } from "../../store/identities-store";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
+import { sampleIdentities } from "../../types/identity";
 import type { HostRecord } from "../../types/host";
 import { createTerminalPaneNativeSessionController } from "./terminal-pane-native-session";
 
@@ -149,6 +151,44 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(connection?.environment).toEqual({ REGION: "eu-west-1" });
 
     useGroupSettingsStore.getState().clearGroupSettings("Acme / Production");
+  });
+
+  it("uses the bound identity's username and auth method when connecting", async () => {
+    const originalIdentities = useIdentitiesStore.getState().identities;
+    const identity = {
+      ...sampleIdentities[0]!,
+      id: "identity-live",
+      username: "identity-user",
+      authMethod: "password" as const,
+      privateKeyPath: "",
+    };
+    useIdentitiesStore.setState({ identities: [identity] });
+    createBackendSession.mockResolvedValueOnce({ sessionId: "session-1" });
+    openBackendSessionSocket.mockResolvedValue(new FakeSocket());
+
+    try {
+      const controller = makeController(vi.fn(), {
+        authMethod: "none",
+        readLatestHost: () =>
+          ({
+            id: "host-1",
+            group: "",
+            identityId: identity.id,
+            jumpHostId: undefined,
+          }) as never,
+        username: "legacy-user",
+      });
+
+      await controller.connectNativeSession();
+
+      const connection = createBackendSession.mock.calls[0]?.[0] as
+        | { authMethod?: string; username?: string }
+        | undefined;
+      expect(connection?.username).toBe("identity-user");
+      expect(connection?.authMethod).toBe("password");
+    } finally {
+      useIdentitiesStore.setState({ identities: originalIdentities });
+    }
   });
 
   it("launches only the fixed Sandbox target and requires a manual restart after exit", async () => {

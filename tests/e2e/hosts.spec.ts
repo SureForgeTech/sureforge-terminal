@@ -284,6 +284,7 @@ test.describe("hosts page", () => {
     );
     await expect(page.getByText("deploy@unreachable.example.com")).toHaveCount(0);
     await expect(quickConnect).toHaveValue(target);
+    await expect(alert.getByRole("button", { name: "Open host" })).toHaveCount(0);
   });
 
   test("live saved host without a sign-in method offers a way to fix it", async ({ page }) => {
