@@ -1,0 +1,1 @@
+- [FIX] Offer the install button after Settings checks for updates, and check for updates on launch in new Mac installs (#224)

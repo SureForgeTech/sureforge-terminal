@@ -37,6 +37,7 @@ export function SettingsPreferencesSection() {
   const setDockBadgeEnabled = useAppStore((state) => state.setDockBadgeEnabled);
   const autoUpdateCheckOnLaunch = useAppStore((state) => state.autoUpdateCheckOnLaunch);
   const setAutoUpdateCheckOnLaunch = useAppStore((state) => state.setAutoUpdateCheckOnLaunch);
+  const setRequestedUpdateResult = useAppStore((state) => state.setRequestedUpdateResult);
   // T19 audit fix: manual check button status. null = idle (button
   // text shown by default); string = last result.
   const [updateCheckStatus, setUpdateCheckStatus] = useState<string | null>(null);
@@ -50,6 +51,8 @@ export function SettingsPreferencesSection() {
     setUpdateCheckStatus("Checking…");
     try {
       const result = await checkForUpdates();
+      // The banner at the top of the window holds the install button.
+      if (result) setRequestedUpdateResult(result);
       setUpdateCheckStatus(
         !result ? "Update checks are available in the Mac app."
           : result.available ? `Update ${result.version ?? ""} available.`
