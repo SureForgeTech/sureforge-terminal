@@ -49,6 +49,9 @@ describe("TerminalPane error notice (#515)", () => {
     );
 
     expect(screen.getByText("Connection failed: SSH session transport failed.")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Edit host" }).getAttribute("href")).toBe(
+      "/hosts?edit=host-1"
+    );
     const dismissButton = screen.getByRole("button", { name: "Dismiss error notice" });
     expect(dismissButton).toBeDefined();
 

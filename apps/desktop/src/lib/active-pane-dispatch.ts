@@ -1,5 +1,4 @@
 import { sandboxProtocol } from "./sandbox-targets";
-import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 
 /**
@@ -8,8 +7,9 @@ import { useSessionsStore } from "../store/sessions-store";
  * the snippets page, the runbooks page — goes through this helper, so the
  * "which pane is active" rule lives in exactly one file.
  *
- * Returns false when there is no active pane. In that case nothing is queued
- * and no host is marked connected.
+ * Returns false when there is no active pane. In that case nothing is queued.
+ * "Recently connected" is stamped by the pane once its transport reports
+ * connected, not here.
  */
 export function dispatchCommandToActivePane(command: string, label?: string): boolean {
   const sessions = useSessionsStore.getState();
@@ -26,7 +26,6 @@ export function dispatchCommandToActivePane(command: string, label?: string): bo
   }
 
   useSessionsStore.getState().queuePaneCommand(pane.id, command, label);
-  useHostsStore.getState().markConnected(pane.hostId);
 
   return true;
 }

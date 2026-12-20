@@ -5,8 +5,10 @@ import { useListKeyboardNavigation } from "../hooks/useListKeyboardNavigation";
 import { describeHostRuntime, formatEnvironmentVariables, formatHostAddress, formatRelativeTime } from "../lib/utils";
 import { useAppStore } from "../store/app-store";
 import { useConnectionSecretsStore } from "../store/connection-secrets-store";
-import { useHostsStore } from "../store/hosts-store";
+import { createHostRecord, useHostsStore } from "../store/hosts-store";
 import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade-actions";
+import { useIdentitiesStore } from "../store/identities-store";
+import { resolveIdentityForHost } from "../lib/host-identity-resolver";
 import { pushUndoToast } from "../lib/undo-toast";
 import { useKnownHostsStore } from "../store/known-hosts-store";
 import { HostEditor } from "../components/hosts/HostEditor";
@@ -24,53 +26,230 @@ import {
   hostSupportsSftp,
   hostSupportsTrustedKeys,
   emptyHostFormValues,
+  type HostFormValues,
+  type HostRecord,
 } from "../types/host";
 import { launchHostSession } from "../lib/launch-host-session";
 import { importSshConfigText, type SshConfigImportReport } from "../lib/ssh-config-import";
 import { globSshConfigFiles, readSshConfigFile } from "../lib/ssh-config-fs";
 
-// #113: quick-connect parser. Accepts the shapes a user actually types —
-// `ssh user@host -p 2222`, `user@host:2222`, `user@host`, `host:22`, `host`
-// — and returns the SSH fields, or null when there is no hostname. A bare
-// host yields an empty username: quick connect never guesses a user, so the
-// caller must refuse to connect until one is typed. Kept a pure module
-// function so the connect handler stays declarative.
-export function parseQuickConnect(
-  raw: string
-): { username: string; hostname: string; port: string } | null {
-  let rest = raw.trim().replace(/^ssh\s+/i, "");
-  if (!rest) {
-    return null;
+export interface QuickConnectTarget {
+  username: string;
+  hostname: string;
+  port: string;
+}
+
+export type QuickConnectParseResult =
+  | { status: "empty" }
+  | { status: "invalid"; message: string }
+  | { status: "needs-username"; target: QuickConnectTarget }
+  | { status: "ready"; target: QuickConnectTarget };
+
+export const QUICK_CONNECT_FORMAT_HINT =
+  "Supported formats: user@host, user@host:port, or ssh user@host -p port.";
+
+function quickConnectInvalid(message: string): QuickConnectParseResult {
+  return { status: "invalid", message };
+}
+
+function parseQuickConnectPort(raw: string): { port: string } | { error: string } {
+  if (!raw) {
+    return { error: "A port is required after :." };
   }
-  let port = "";
-  const portFlag = rest.match(/\s-p\s+(\d+)/i);
-  if (portFlag) {
-    port = portFlag[1];
-    rest = rest.replace(portFlag[0], "");
+  if (!/^\d+$/.test(raw)) {
+    return {
+      error: `Port "${raw}" must be a whole number between 1 and 65535.`,
+    };
   }
-  const token = rest.trim().split(/\s+/)[0] ?? "";
-  if (!token) {
-    return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
+    return { error: `Port ${raw} must be between 1 and 65535.` };
   }
+  return { port: String(value) };
+}
+
+// #113/#687: quick-connect parser. Accepts the shapes a user actually types —
+// `ssh user@host -p 2222`, `ssh -p 2222 user@host`, `user@host:2222`,
+// `user@host`, `host:22`, `host` — and reports malformed or unsupported input
+// instead of silently dropping parts of it. A bare host yields an empty
+// username: quick connect never guesses a user, so the caller must refuse to
+// connect until one is typed. Kept a pure module function so the connect
+// handler stays declarative.
+export function parseQuickConnect(raw: string): QuickConnectParseResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { status: "empty" };
+  }
+
+  let tokens = trimmed.split(/\s+/);
+  if (tokens[0]?.toLowerCase() === "ssh") {
+    tokens = tokens.slice(1);
+  }
+  if (tokens.length === 0) {
+    return quickConnectInvalid("Enter a destination after ssh, for example user@host.");
+  }
+
+  let explicitPort: string | undefined;
+  let targetToken: string | undefined;
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (token.startsWith("-")) {
+      let rawPort: string | undefined;
+      if (token === "-p") {
+        const next = tokens[index + 1];
+        if (next === undefined || next.startsWith("-")) {
+          return quickConnectInvalid("Missing a port after -p. Use -p 22.");
+        }
+        rawPort = next;
+        index += 1;
+      } else if (token.startsWith("-p") && token.length > 2) {
+        rawPort = token.slice(2);
+      } else {
+        return quickConnectInvalid(
+          `Unsupported option "${token}". Quick Connect accepts only -p for the port.`
+        );
+      }
+
+      if (explicitPort !== undefined) {
+        return quickConnectInvalid("Port is specified more than once. Use one -p value.");
+      }
+      const parsedPort = parseQuickConnectPort(rawPort);
+      if ("error" in parsedPort) {
+        return quickConnectInvalid(parsedPort.error);
+      }
+      explicitPort = parsedPort.port;
+      continue;
+    }
+
+    if (targetToken !== undefined) {
+      return quickConnectInvalid(
+        `Unexpected argument "${token}". Enter one destination, for example user@host.`
+      );
+    }
+    targetToken = token;
+  }
+
+  if (!targetToken) {
+    return quickConnectInvalid("Enter a destination like user@host or user@host:port.");
+  }
+
   let username = "";
-  let hostPart = token;
-  const at = token.lastIndexOf("@");
+  let hostPart = targetToken;
+  const at = targetToken.lastIndexOf("@");
   if (at >= 0) {
-    username = token.slice(0, at);
-    hostPart = token.slice(at + 1);
+    username = targetToken.slice(0, at);
+    hostPart = targetToken.slice(at + 1);
   }
-  if (!port) {
-    const colon = hostPart.lastIndexOf(":");
-    if (colon >= 0 && /^\d+$/.test(hostPart.slice(colon + 1))) {
-      port = hostPart.slice(colon + 1);
-      hostPart = hostPart.slice(0, colon);
+  if (!hostPart) {
+    return quickConnectInvalid("Add a hostname after @, for example deploy@example.com.");
+  }
+
+  let hostname = hostPart;
+  let inlinePort: string | undefined;
+
+  if (hostPart.startsWith("[")) {
+    const closing = hostPart.indexOf("]");
+    if (closing < 0) {
+      return quickConnectInvalid(
+        "Close the IPv6 address with ], for example [2001:db8::1]:22."
+      );
+    }
+    hostname = hostPart.slice(1, closing);
+    const remainder = hostPart.slice(closing + 1);
+    if (remainder && !remainder.startsWith(":")) {
+      return quickConnectInvalid(
+        `Unexpected text "${remainder}" after the IPv6 address.`
+      );
+    }
+    if (remainder.startsWith(":")) {
+      const parsedInlinePort = parseQuickConnectPort(remainder.slice(1));
+      if ("error" in parsedInlinePort) {
+        return quickConnectInvalid(parsedInlinePort.error);
+      }
+      inlinePort = parsedInlinePort.port;
+    }
+  } else {
+    const firstColon = hostPart.indexOf(":");
+    const lastColon = hostPart.lastIndexOf(":");
+    if (firstColon >= 0 && firstColon === lastColon) {
+      hostname = hostPart.slice(0, firstColon);
+      const parsedInlinePort = parseQuickConnectPort(hostPart.slice(firstColon + 1));
+      if ("error" in parsedInlinePort) {
+        return quickConnectInvalid(parsedInlinePort.error);
+      }
+      inlinePort = parsedInlinePort.port;
+    } else if (firstColon >= 0) {
+      // An unbracketed address with more than one colon is a bare IPv6
+      // address; keep it whole and let -p carry the port.
+      if (!/^[0-9A-Fa-f:.%]+$/.test(hostPart)) {
+        return quickConnectInvalid(
+          `"${hostPart}" is not a valid IPv6 address. Use a hostname or an address like [2001:db8::1]:22.`
+        );
+      }
     }
   }
-  const hostname = hostPart.trim();
+
   if (!hostname) {
-    return null;
+    return quickConnectInvalid("Add a hostname before the port, for example user@host:22.");
   }
-  return { username, hostname, port: port || "22" };
+  if (hostPart.startsWith("[") && !/^[0-9A-Fa-f:.%]+$/.test(hostname)) {
+    return quickConnectInvalid(
+      `"${hostname}" is not a valid IPv6 address. Use an address like [2001:db8::1]:22.`
+    );
+  }
+  if (/[\s/@\\[\]]/.test(hostname)) {
+    return quickConnectInvalid(
+      `Hostname "${hostname}" contains characters Quick Connect does not support.`
+    );
+  }
+  if (inlinePort !== undefined && explicitPort !== undefined) {
+    return quickConnectInvalid(
+      "Port is specified twice (host:port and -p). Use one port form."
+    );
+  }
+
+  const port = explicitPort ?? inlinePort ?? "22";
+  const target = { username, hostname, port };
+  if (!username) {
+    return { status: "needs-username", target };
+  }
+  return { status: "ready", target };
+}
+
+export function findQuickConnectHost(
+  hosts: HostRecord[],
+  target: QuickConnectTarget,
+  identities: Parameters<typeof resolveIdentityForHost>[1] = []
+) {
+  const matches = hosts.filter(
+    (host) =>
+      host.protocol === "ssh" &&
+      host.hostname.toLowerCase() === target.hostname.toLowerCase() &&
+      host.port === Number(target.port) &&
+      host.username === target.username
+  );
+  return (
+    matches.find(
+      (host) => (resolveIdentityForHost(host, identities)?.authMethod ?? host.authMethod) !== "none"
+    ) ?? matches[0]
+  );
+}
+
+function hasUsableSshAuth(host: HostRecord) {
+  const identity = resolveIdentityForHost(host, useIdentitiesStore.getState().identities);
+  return (identity?.authMethod ?? host.authMethod) !== "none";
+}
+
+function quickConnectFormValues(target: QuickConnectTarget): HostFormValues {
+  return {
+    ...emptyHostFormValues,
+    protocol: "ssh",
+    label: `${target.username}@${target.hostname}`,
+    hostname: target.hostname,
+    username: target.username,
+    port: target.port,
+  };
 }
 
 export function HostsPage() {
@@ -80,6 +259,8 @@ export function HostsPage() {
   const [activeTag, setActiveTag] = useState("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [quickConnect, setQuickConnect] = useState("");
+  const [quickConnectBusy, setQuickConnectBusy] = useState(false);
+  const [quickConnectDraft, setQuickConnectDraft] = useState<QuickConnectTarget | null>(null);
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   const [hostPendingDelete, setHostPendingDelete] = useState<string | null>(null);
   const [importReport, setImportReport] = useState<SshConfigImportReport | null>(null);
@@ -157,34 +338,105 @@ export function HostsPage() {
     updateParams({ focus: null, details: null });
   };
 
-  // #113: quick-connect. Parse the typed target, persist it as an SSH host
-  // (so it joins the inventory + Recent like any other), then launch through
-  // the shared connect flow that handles the first-connect trust prompt.
-  const quickConnectTarget = parseQuickConnect(quickConnect);
+  // #113/#686/#687: quick-connect. Parse the typed target, reuse a matching
+  // saved host instead of creating duplicates, and only save a new host after
+  // its host key is trusted. With demo mode off a new target opens the host
+  // editor so the user can pick a real SSH sign-in method.
+  const quickConnectParse = parseQuickConnect(quickConnect);
+  const quickConnectTarget =
+    quickConnectParse.status === "ready" ? quickConnectParse.target : null;
   // A parseable target without a username is still not connectable — the
   // parser no longer assumes "root", so the UI blocks and explains instead.
-  const quickConnectNeedsUsername = Boolean(
-    quickConnectTarget && !quickConnectTarget.username
-  );
+  const quickConnectNeedsUsername = quickConnectParse.status === "needs-username";
+  const quickConnectNeedsUsernameTarget =
+    quickConnectParse.status === "needs-username" ? quickConnectParse.target : null;
+  const quickConnectError =
+    quickConnectParse.status === "invalid" ? quickConnectParse.message : null;
+  const quickConnectDescribedBy = [
+    "quick-connect-format",
+    quickConnectError ? "quick-connect-error" : null,
+    quickConnectNeedsUsername ? "quick-connect-username-hint" : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   const handleQuickConnect = async () => {
-    if (!quickConnectTarget || !quickConnectTarget.username) {
+    if (quickConnectBusy || !quickConnectTarget) {
       return;
     }
-    const hostId = createHost({
-      ...emptyHostFormValues,
-      protocol: "ssh",
-      // The guard above rejects an empty username, so the label always
-      // carries it — `user@host` reads as the account being connected as.
-      label: `${quickConnectTarget.username}@${quickConnectTarget.hostname}`,
-      hostname: quickConnectTarget.hostname,
-      username: quickConnectTarget.username,
-      port: quickConnectTarget.port,
+
+    const currentHosts = useHostsStore.getState().hosts;
+    const identities = useIdentitiesStore.getState().identities;
+    const existingHost = findQuickConnectHost(currentHosts, quickConnectTarget, identities);
+    const demoMode = useAppStore.getState().demoModeEnabled;
+
+    if (existingHost && !demoMode && !hasUsableSshAuth(existingHost)) {
+      // A saved host from an older quick-connect build may have no sign-in
+      // method. Take the user straight to the editor that fixes it.
+      updateParams({ edit: existingHost.id, new: null });
+      return;
+    }
+
+    if (!existingHost && !demoMode) {
+      // Ask for a real authentication choice before saving or connecting.
+      setQuickConnectDraft(quickConnectTarget);
+      return;
+    }
+
+    setQuickConnectBusy(true);
+    try {
+      const result = existingHost
+        ? await launchHostSession(existingHost)
+        : await launchHostSession(
+            createHostRecord(quickConnectFormValues(quickConnectTarget)),
+            {
+              persistHost: () => {
+                const existing = findQuickConnectHost(
+                  useHostsStore.getState().hosts,
+                  quickConnectTarget,
+                  useIdentitiesStore.getState().identities
+                );
+                if (existing) {
+                  return existing;
+                }
+                const hostId = createHost(quickConnectFormValues(quickConnectTarget));
+                const created = useHostsStore
+                  .getState()
+                  .hosts.find((entry) => entry.id === hostId);
+                if (!created) {
+                  throw new Error("Could not save the quick-connect host.");
+                }
+                return created;
+              },
+            }
+          );
+
+      if (!result.ok || !result.tabId) {
+        if (result.errorMessage) {
+          console.warn(`[quick-connect] ${result.errorMessage}`);
+        }
+        return;
+      }
+
+      setQuickConnect("");
+      navigate(`/sessions?tabId=${result.tabId}`);
+    } finally {
+      setQuickConnectBusy(false);
+    }
+  };
+
+  const handleQuickConnectDraftSave = async (values: HostFormValues) => {
+    const hostId = createHost(values);
+    setHostSecrets(hostId, {
+      password: values.password,
+      passphrase: values.passphrase,
     });
+    setSaveConfirmation(`Host "${values.label}" created.`);
+    setQuickConnectDraft(null);
     const host = useHostsStore.getState().hosts.find((entry) => entry.id === hostId);
     if (!host) {
       return;
     }
-    setQuickConnect("");
     const result = await launchHostSession(host);
     if (!result.ok || !result.tabId) {
       if (result.errorMessage) {
@@ -192,6 +444,7 @@ export function HostsPage() {
       }
       return;
     }
+    setQuickConnect("");
     navigate(`/sessions?tabId=${result.tabId}`);
   };
 
@@ -433,9 +686,8 @@ export function HostsPage() {
             onChange={(event) => setQuickConnect(event.target.value)}
             placeholder="user@host -p 22"
             aria-label="Quick connect"
-            aria-describedby={
-              quickConnectNeedsUsername ? "quick-connect-username-hint" : undefined
-            }
+            aria-invalid={quickConnectError ? true : undefined}
+            aria-describedby={quickConnectDescribedBy}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -443,16 +695,24 @@ export function HostsPage() {
           />
           <button
             type="submit"
-            disabled={!quickConnectTarget || quickConnectNeedsUsername}
+            disabled={quickConnectBusy || !quickConnectTarget}
             className="tw-workspace-action tw-workspace-action-primary shrink-0"
           >
-            Connect
+            {quickConnectBusy ? "Connecting…" : "Connect"}
           </button>
         </form>
+        <p id="quick-connect-format" className="text-xs text-slate-500">
+          {QUICK_CONNECT_FORMAT_HINT}
+        </p>
+        {quickConnectError ? (
+          <p id="quick-connect-error" role="alert" className="text-xs text-rose-200">
+            {quickConnectError}
+          </p>
+        ) : null}
         {quickConnectNeedsUsername ? (
           <p id="quick-connect-username-hint" className="text-xs text-amber-300">
             Add a username before connecting — quick connect assumes no default user
-            (for example deploy@{quickConnectTarget?.hostname}).
+            (for example deploy@{quickConnectNeedsUsernameTarget?.hostname}).
           </p>
         ) : null}
 
@@ -532,11 +792,32 @@ export function HostsPage() {
       </Modal>
 
       <HostEditor
-        key={editingHost?.id ?? (creatingHost ? "new" : "closed")}
-        open={creatingHost || Boolean(editingHost)}
+        key={
+          editingHost?.id ??
+          (quickConnectDraft
+            ? `quick-connect-${quickConnectDraft.username}-${quickConnectDraft.hostname}-${quickConnectDraft.port}`
+            : creatingHost
+              ? "new"
+              : "closed")
+        }
+        open={creatingHost || Boolean(editingHost) || quickConnectDraft !== null}
         host={editingHost}
-        onClose={() => updateParams({ new: null, edit: null })}
+        initialValues={
+          quickConnectDraft ? quickConnectFormValues(quickConnectDraft) : undefined
+        }
+        requireCredentials={quickConnectDraft !== null}
+        onClose={() => {
+          if (quickConnectDraft) {
+            setQuickConnectDraft(null);
+            return;
+          }
+          updateParams({ new: null, edit: null });
+        }}
         onSave={(values) => {
+          if (quickConnectDraft) {
+            void handleQuickConnectDraftSave(values);
+            return;
+          }
           const hostId = editingHost
             ? updateHost(editingHost.id, values)
             : createHost(values);

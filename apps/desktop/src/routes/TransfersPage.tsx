@@ -10,7 +10,6 @@ import { useTransfersStore } from "../store/transfers-store";
 export function TransfersPage() {
   const navigate = useNavigate();
   const allHosts = useHostsStore((state) => state.hosts);
-  const markConnected = useHostsStore((state) => state.markConnected);
   const openSession = useSessionsStore((state) => state.openSession);
   const activeHostId = useTransfersStore((state) => state.activeHostId);
   const setActiveHost = useTransfersStore((state) => state.setActiveHost);
@@ -68,7 +67,6 @@ export function TransfersPage() {
             <button
               type="button"
               onClick={() => {
-                markConnected(activeHost.id);
                 const tabId = openSession(activeHost);
                 navigate(`/sessions?tabId=${tabId}`);
               }}

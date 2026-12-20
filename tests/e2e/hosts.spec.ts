@@ -162,6 +162,9 @@ test.describe("hosts page", () => {
     await page.goto("/hosts");
     const quickConnect = page.getByLabel("Quick connect");
     await expect(quickConnect).toBeVisible();
+    await expect(page.locator("#quick-connect-format")).toContainText(
+      "user@host, user@host:port, or ssh user@host -p port"
+    );
     // Empty input → Connect is disabled.
     const connect = page.getByRole("button", { name: "Connect" });
     await expect(connect).toBeDisabled();
@@ -176,9 +179,69 @@ test.describe("hosts page", () => {
     await quickConnect.fill("deploy@quick.example.com -p 2200");
     await expect(connect).toBeEnabled();
     await expect(hint).toHaveCount(0);
+    // Invalid ports and unsupported options explain the problem inline and
+    // block submission.
+    await quickConnect.fill("deploy@quick.example.com -p 70000");
+    await expect(connect).toBeDisabled();
+    await expect(page.locator("#quick-connect-error")).toContainText(
+      "Port 70000 must be between 1 and 65535."
+    );
+    await quickConnect.fill("deploy@quick.example.com -J bastion.example.com");
+    await expect(connect).toBeDisabled();
+    await expect(page.locator("#quick-connect-error")).toContainText(
+      'Unsupported option "-J"'
+    );
     // Clearing it disables Connect again.
     await quickConnect.fill("   ");
     await expect(connect).toBeDisabled();
+  });
+
+  test("live quick connect asks for a sign-in choice and saves nothing until submitted", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    const quickConnect = page.getByLabel("Quick connect");
+    await quickConnect.fill("deploy@quick.example.com -p 2222");
+    await page.getByRole("button", { name: "Connect" }).click();
+
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await expect(editor).toBeVisible();
+    await expect(editor.getByPlaceholder("bastion.acme.internal")).toHaveValue(
+      "quick.example.com"
+    );
+    await expect(editor.getByPlaceholder("ops")).toHaveValue("deploy");
+    await expect(editor.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
+    await expect(editor.getByText("Choose how to sign in: Password or Private key.")).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Create host" })).toBeDisabled();
+    await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
+
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByText("deploy@quick.example.com")).toHaveCount(0);
+    await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
+  });
+
+  test("live saved host without a sign-in method offers a way to fix it", async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Add a host manually" }).click();
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await editor.getByPlaceholder("Production Gateway").fill("Needs Sign-in");
+    await editor.getByPlaceholder("bastion.acme.internal").fill("needs-signin.example.com");
+    await editor.getByPlaceholder("ops").fill("deploy");
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeHidden();
+
+    await page.getByRole("main").getByRole("button", { name: "Open", exact: true }).click();
+    const alert = page.getByRole("alert", { name: "Connection failed" });
+    await expect(alert).toContainText(
+      "Choose a password or private key for Needs Sign-in before connecting."
+    );
+    await alert.getByRole("button", { name: "Open host" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit Needs Sign-in" });
+    await expect(edit).toBeVisible();
+    await expect(edit.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
   });
 
   test("Add host: advanced settings hide behind the disclosure and keep typed values", async ({

@@ -142,7 +142,10 @@ export function useTerminalPaneSession({
         : undefined,
     [hostname, knownHosts, port, protocol]
   );
-  const useMockTransport = demoModeEnabled || (protocol === "ssh" && authMethod === "none");
+  // Only the explicit demo workspace simulates a session. An SSH host with
+  // no sign-in choice is a real configuration error, not a reason to show a
+  // convincing "mock · connected" terminal.
+  const useMockTransport = demoModeEnabled;
   const unsupportedTransport =
     !demoModeEnabled &&
     (protocol === "localShell" ||

@@ -7,7 +7,7 @@
 // See docs/parity-and-hardening-plan.md P2-FP.
 
 import { useSyncExternalStore } from "react";
-import { useHostsStore } from "../store/hosts-store";
+import { isDemoModeEnabled } from "../store/app-store";
 import { useSessionsStore } from "../store/sessions-store";
 import {
   reportConnectError,
@@ -15,8 +15,10 @@ import {
   type ConnectErrorAction,
   type ConnectErrorTone,
 } from "../store/connect-error-store";
-import type { HostRecord } from "../types/host";
+import { useIdentitiesStore } from "../store/identities-store";
+import { hostSupportsCredentialPrompt, type HostRecord } from "../types/host";
 import { ensureTrustedHostKey } from "./ensure-trusted-host-key";
+import { resolveIdentityForHost } from "./host-identity-resolver";
 
 interface LaunchHostSessionResult {
   ok: boolean;
@@ -28,7 +30,8 @@ interface LaunchHostSessionResult {
     | "scan-failed"
     | "scan-empty"
     | "trust-scan-threw"
-    | "user-non-interactive";
+    | "user-non-interactive"
+    | "missing-credentials";
   /** Human-readable error suitable for surfacing to the user. */
   errorMessage?: string;
 }
@@ -68,12 +71,24 @@ export function useHostLaunchPending(hostId: string): boolean {
   return useSyncExternalStore(subscribePending, () => isHostLaunchPending(hostId));
 }
 
-export async function launchHostSession(host: HostRecord): Promise<LaunchHostSessionResult> {
+interface LaunchHostSessionOptions {
+  /**
+   * Called after the host key is trusted and before the session opens.
+   * Quick connect uses this to save a draft host only once the trust step
+   * has succeeded, and returns the record the session should open.
+   */
+  persistHost?: (host: HostRecord) => HostRecord;
+}
+
+export async function launchHostSession(
+  host: HostRecord,
+  options?: LaunchHostSessionOptions
+): Promise<LaunchHostSessionResult> {
   const existing = inFlight.get(host.id);
   if (existing) {
     return existing;
   }
-  const promise = launchHostSessionInner(host).finally(() => {
+  const promise = launchHostSessionInner(host, options).finally(() => {
     inFlight.delete(host.id);
     notifyPendingChanged();
   });
@@ -112,7 +127,23 @@ function openHostAction(host: HostRecord): ConnectErrorAction {
   return { label: "Open host", href: `/hosts?edit=${encodeURIComponent(host.id)}` };
 }
 
-async function launchHostSessionInner(host: HostRecord): Promise<LaunchHostSessionResult> {
+async function launchHostSessionInner(
+  host: HostRecord,
+  options?: LaunchHostSessionOptions
+): Promise<LaunchHostSessionResult> {
+  if (!isDemoModeEnabled() && hostSupportsCredentialPrompt(host.protocol)) {
+    const identity = resolveIdentityForHost(
+      host,
+      useIdentitiesStore.getState().identities
+    );
+    const authMethod = identity?.authMethod ?? host.authMethod;
+    if (authMethod === "none") {
+      const message = `Choose a password or private key for ${host.label} before connecting.`;
+      reportFailure(message, "error", openHostAction(host));
+      return { ok: false, reason: "missing-credentials", errorMessage: message };
+    }
+  }
+
   let trustResult: Awaited<ReturnType<typeof ensureTrustedHostKey>>;
   try {
     trustResult = await ensureTrustedHostKey(host);
@@ -161,11 +192,13 @@ async function launchHostSessionInner(host: HostRecord): Promise<LaunchHostSessi
     return { ok: false, reason: "user-non-interactive", errorMessage: message };
   }
 
-  // A successful connect clears any previous failure so a stale banner
-  // never outlives the problem it described.
+  // A successful launch clears any previous failure so a stale banner
+  // never outlives the problem it described. "Recently connected" is not
+  // stamped here: the session pane marks the host connected only after the
+  // live transport (or explicit demo transport) reports connected.
   useConnectErrorStore.getState().clearConnectError();
 
-  useHostsStore.getState().markConnected(host.id);
-  const tabId = useSessionsStore.getState().openSession(host);
+  const sessionHost = options?.persistHost ? options.persistHost(host) : host;
+  const tabId = useSessionsStore.getState().openSession(sessionHost);
   return { ok: true, tabId };
 }

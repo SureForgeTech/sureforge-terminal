@@ -192,6 +192,28 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(createBackendSession).toHaveBeenCalledTimes(2);
   });
 
+  it("stamps the host connected only after the transport reports connected", async () => {
+    const { sampleHosts } = await import("../../types/host");
+    const seeded = { ...sampleHosts[0]!, id: "host-1", lastConnectedAt: undefined };
+    useHostsStore.setState({ hosts: [seeded] });
+    createBackendSession.mockResolvedValueOnce({ sessionId: "session-1" });
+    const socket = new FakeSocket();
+    openBackendSessionSocket.mockResolvedValue(socket);
+    const controller = makeController();
+
+    await controller.connectNativeSession();
+    expect(
+      useHostsStore.getState().hosts.find((entry) => entry.id === "host-1")?.lastConnectedAt
+    ).toBeUndefined();
+
+    socket.dispatch("message", {
+      data: JSON.stringify({ type: "status", state: "connected" }),
+    });
+    expect(
+      useHostsStore.getState().hosts.find((entry) => entry.id === "host-1")?.lastConnectedAt
+    ).toBeTruthy();
+  });
+
   it("schedules a reconnect end to end when a connected socket closes", async () => {
     const sockets: FakeSocket[] = [];
     createBackendSession

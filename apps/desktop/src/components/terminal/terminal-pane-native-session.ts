@@ -11,6 +11,7 @@ import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { buildBackendConnection } from "../../lib/connections";
 import { canRestoreSessionWithoutPrompt, ensureRuntimeSecrets } from "../../lib/runtime-secrets";
 import { classifySshError } from "../../lib/ssh-error-classifier";
+import { useHostsStore } from "../../store/hosts-store";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { type HostRecord } from "../../types/host";
 import { type SessionConnectionState, type SessionPane, type SessionTransport } from "../../types/session";
@@ -390,6 +391,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
         if (message.type === "status") {
           if (message.state === "connected") {
+            if (connectionStateRef.current !== "connected") {
+              useHostsStore.getState().markConnected(id);
+            }
             if (!reusedExistingSession && !connectedOnceRef.current) {
               onSessionConnected(sessionId);
             }
