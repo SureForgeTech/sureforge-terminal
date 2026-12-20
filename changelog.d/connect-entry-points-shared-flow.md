@@ -1,0 +1,1 @@
+- [FIX] Route Transfers Open terminal and Sessions Quick connect through the shared trust and sign-in check (#747)

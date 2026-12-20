@@ -78,6 +78,8 @@ interface LaunchHostSessionOptions {
    * has succeeded, and returns the record the session should open.
    */
   persistHost?: (host: HostRecord) => HostRecord | Promise<HostRecord>;
+  /** Open a fresh tab for the host instead of reusing or selecting its tab. */
+  newTab?: boolean;
 }
 
 export async function launchHostSession(
@@ -204,6 +206,9 @@ async function launchHostSessionInner(
   useConnectErrorStore.getState().clearConnectError();
 
   const sessionHost = options?.persistHost ? await options.persistHost(host) : host;
-  const tabId = useSessionsStore.getState().openSession(sessionHost);
+  const sessions = useSessionsStore.getState();
+  const tabId = options?.newTab
+    ? sessions.duplicateSession(sessionHost, sessionHost.label)
+    : sessions.openSession(sessionHost);
   return { ok: true, tabId };
 }

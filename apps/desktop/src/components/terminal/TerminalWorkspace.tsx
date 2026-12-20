@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
+import { launchHostSession } from "../../lib/launch-host-session";
 import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
@@ -75,7 +76,6 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   if (!visible && tabMenu) {
     setTabMenu(null);
   }
-  const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   // Broadcast: what you type goes to every pane taking part, so the same
   // command can be run on several hosts at once. It is off by default.
@@ -129,8 +129,23 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
       return;
     }
 
-    openSession(launchHost);
-  }, [launchHost, openSession, selectTab, tabs]);
+    let cancelled = false;
+    void launchHostSession(launchHost).then((result) => {
+      if (!cancelled && !result.ok && result.errorMessage) {
+        console.warn(`[sessions] ${result.errorMessage}`);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [launchHost, selectTab, tabs]);
+
+  const connectFromQuickConnect = async (host: HostRecord, newTab = false) => {
+    const result = await launchHostSession(host, newTab ? { newTab: true } : undefined);
+    if (!result.ok && result.errorMessage) {
+      console.warn(`[sessions:quick-connect] ${result.errorMessage}`);
+    }
+  };
 
   if (!activeTab) {
     return (
@@ -417,8 +432,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
           ) : null}
           <QuickConnectPanel
             hosts={allHosts}
-            onConnect={openSession}
-            onNewTab={duplicateSession}
+            onConnect={(host) => void connectFromQuickConnect(host)}
+            onNewTab={(host) => void connectFromQuickConnect(host, true)}
           />
           {activeHost ? (
             <p className="mt-1 text-footnote text-slate-400">{sandboxProtocol(activeHost.id) ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>

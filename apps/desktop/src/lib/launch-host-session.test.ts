@@ -21,10 +21,16 @@ vi.mock("../store/hosts-store", () => ({
   },
 }));
 
+const { duplicateSessionMock, openSessionMock } = vi.hoisted(() => ({
+  duplicateSessionMock: vi.fn(() => "tab-new"),
+  openSessionMock: vi.fn(() => "tab-123"),
+}));
+
 vi.mock("../store/sessions-store", () => ({
   useSessionsStore: {
     getState: () => ({
-      openSession: vi.fn(() => "tab-123"),
+      duplicateSession: duplicateSessionMock,
+      openSession: openSessionMock,
     }),
   },
 }));
@@ -130,6 +136,17 @@ describe("launchHostSession per-host mutex (M07)", () => {
     const accepted = await launchHostSession(host("a"), { persistHost });
     expect(accepted.ok).toBe(true);
     expect(persistHost).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a fresh tab only after trust when newTab is requested", async () => {
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    duplicateSessionMock.mockClear();
+
+    const result = await launchHostSession(host("a"), { newTab: true });
+
+    expect(result).toEqual({ ok: true, tabId: "tab-new" });
+    expect(duplicateSessionMock).toHaveBeenCalledTimes(1);
+    expect(openSessionMock).not.toHaveBeenCalled();
   });
 
   it("clears the mutex when ensureTrustedHostKey rejects", async () => {

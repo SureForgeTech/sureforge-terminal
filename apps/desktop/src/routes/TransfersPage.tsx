@@ -1,16 +1,15 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FileBrowser } from "../components/sftp/FileBrowser";
+import { launchHostSession } from "../lib/launch-host-session";
 import { formatHostAddress } from "../lib/utils";
 import { TransferQueue } from "../components/sftp/TransferQueue";
 import { useHostsStore } from "../store/hosts-store";
-import { useSessionsStore } from "../store/sessions-store";
 import { useTransfersStore } from "../store/transfers-store";
 
 export function TransfersPage() {
   const navigate = useNavigate();
   const allHosts = useHostsStore((state) => state.hosts);
-  const openSession = useSessionsStore((state) => state.openSession);
   const activeHostId = useTransfersStore((state) => state.activeHostId);
   const setActiveHost = useTransfersStore((state) => state.setActiveHost);
   const queue = useTransfersStore((state) => state.queue);
@@ -31,6 +30,17 @@ export function TransfersPage() {
       </section>
     );
   }
+
+  const openTerminal = async () => {
+    const result = await launchHostSession(activeHost);
+    if (!result.ok || !result.tabId) {
+      if (result.errorMessage) {
+        console.warn(`[transfers] ${result.errorMessage}`);
+      }
+      return;
+    }
+    navigate(`/sessions?tabId=${result.tabId}`);
+  };
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-4">
@@ -66,10 +76,7 @@ export function TransfersPage() {
           <div className="flex flex-wrap items-end gap-2 lg:justify-end">
             <button
               type="button"
-              onClick={() => {
-                const tabId = openSession(activeHost);
-                navigate(`/sessions?tabId=${tabId}`);
-              }}
+              onClick={() => void openTerminal()}
               className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
             >
               Open terminal

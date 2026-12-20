@@ -33,6 +33,29 @@ test.describe("transfers page", () => {
     await page.getByRole("button", { name: "Cancel" }).click();
   });
 
+  test("live Open terminal without a sign-in method uses the shared fix banner", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Add a host manually" }).click();
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await editor.getByPlaceholder("Production Gateway").fill("Needs Sign-in");
+    await editor.getByPlaceholder("bastion.acme.internal").fill("needs-signin.example.com");
+    await editor.getByPlaceholder("ops").fill("deploy");
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeHidden();
+
+    await page.getByRole("link", { name: /^Transfers —/ }).click();
+    await page.getByRole("button", { name: "Open terminal" }).click();
+    const alert = page.getByRole("alert", { name: "Connection failed" });
+    await expect(alert).toContainText(
+      "Choose a password or private key for Needs Sign-in before connecting."
+    );
+    await expect(page).toHaveURL(/\/transfers/);
+    await expect(alert.getByRole("button", { name: "Open host" })).toBeVisible();
+  });
+
   test("creates a folder in the demo transfer browser (smoke from baseline)", async ({ page }) => {
     await page.goto("/transfers");
     // Mirror the original sftp.spec coverage so we don't regress the
