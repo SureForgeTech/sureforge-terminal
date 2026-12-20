@@ -37,6 +37,8 @@ interface HostEditorProps {
   initialValues?: Partial<HostFormValues>;
   /** Require a usable SSH sign-in method and key path before saving. */
   requireCredentials?: boolean;
+  /** Keep the dialog open and prevent duplicate submits while a save is in flight. */
+  busy?: boolean;
   onClose: () => void;
   onSave: (values: HostFormValues) => void;
 }
@@ -109,6 +111,7 @@ function HostEditorContent({
   host,
   initialValues,
   requireCredentials,
+  busy,
   runtimeSecrets,
   hydrateHostSecrets,
   onClose,
@@ -298,7 +301,11 @@ function HostEditorContent({
       open={open}
       title={host ? `Edit ${host.label}` : "Add Host"}
       description="Tune connection defaults, trust policy, and local-first metadata in one dense form."
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) {
+          onClose();
+        }
+      }}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-3">
           {validationErrors.length > 0 ? (
@@ -310,15 +317,16 @@ function HostEditorContent({
           ) : null}
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="rounded-2xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white"
+            className="rounded-2xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            disabled={isInvalid}
+            disabled={isInvalid || busy}
             className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
           >
             {host ? "Save changes" : "Create host"}
@@ -828,6 +836,7 @@ export function HostEditor({
   host,
   initialValues,
   requireCredentials,
+  busy,
   onClose,
   onSave,
 }: HostEditorProps) {
@@ -849,6 +858,7 @@ export function HostEditor({
       host={host}
       initialValues={initialValues}
       requireCredentials={requireCredentials}
+      busy={busy}
       runtimeSecrets={runtimeSecrets}
       hydrateHostSecrets={hydrateHostSecrets}
       onClose={onClose}

@@ -4,7 +4,10 @@ import { useHosts } from "../hooks/useHosts";
 import { useListKeyboardNavigation } from "../hooks/useListKeyboardNavigation";
 import { describeHostRuntime, formatEnvironmentVariables, formatHostAddress, formatRelativeTime } from "../lib/utils";
 import { useAppStore } from "../store/app-store";
-import { useConnectionSecretsStore } from "../store/connection-secrets-store";
+import {
+  getHostConnectionSecrets,
+  useConnectionSecretsStore,
+} from "../store/connection-secrets-store";
 import { createHostRecord, useHostsStore } from "../store/hosts-store";
 import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade-actions";
 import { useIdentitiesStore } from "../store/identities-store";
@@ -522,9 +525,12 @@ export function HostsPage() {
           const hostId = existing
             ? updateHost(existing.id, values)
             : createHost(values);
+          const existingSecrets = existing
+            ? getHostConnectionSecrets(existing.id)
+            : undefined;
           setHostSecrets(hostId, {
-            password: values.password,
-            passphrase: values.passphrase,
+            password: values.password || existingSecrets?.password || "",
+            passphrase: values.passphrase || existingSecrets?.passphrase || "",
           });
           const saved = useHostsStore
             .getState()
@@ -910,6 +916,7 @@ export function HostsPage() {
           quickConnectDraft ? quickConnectFormValues(quickConnectDraft) : undefined
         }
         requireCredentials={quickConnectDraft !== null}
+        busy={quickConnectDraft !== null && quickConnectBusy}
         onClose={() => {
           if (quickConnectDraft) {
             setQuickConnectDraft(null);
