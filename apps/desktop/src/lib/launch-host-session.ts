@@ -77,7 +77,7 @@ interface LaunchHostSessionOptions {
    * Quick connect uses this to save a draft host only once the trust step
    * has succeeded, and returns the record the session should open.
    */
-  persistHost?: (host: HostRecord) => HostRecord;
+  persistHost?: (host: HostRecord) => HostRecord | Promise<HostRecord>;
 }
 
 export async function launchHostSession(
@@ -203,7 +203,7 @@ async function launchHostSessionInner(
   // live transport (or explicit demo transport) reports connected.
   useConnectErrorStore.getState().clearConnectError();
 
-  const sessionHost = options?.persistHost ? options.persistHost(host) : host;
+  const sessionHost = options?.persistHost ? await options.persistHost(host) : host;
   const tabId = useSessionsStore.getState().openSession(sessionHost);
   return { ok: true, tabId };
 }

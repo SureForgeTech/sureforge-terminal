@@ -347,6 +347,7 @@ export function HostsPage() {
   const commandPaletteOpen = useAppStore((state) => state.commandPaletteOpen);
   const cheatsheetOpen = useAppStore((state) => state.cheatsheetOpen);
   const setHostSecrets = useConnectionSecretsStore((state) => state.setHostSecrets);
+  const hydrateHostSecrets = useConnectionSecretsStore((state) => state.hydrateHostSecrets);
   const createHost = useHostsStore((state) => state.createHost);
   const updateHost = useHostsStore((state) => state.updateHost);
   const toggleFavorite = useHostsStore((state) => state.toggleFavorite);
@@ -516,7 +517,7 @@ export function HostsPage() {
     };
     try {
       const result = await launchHostSession(draftHost, {
-        persistHost: () => {
+        persistHost: async () => {
           const existing = findQuickConnectHost(
             useHostsStore.getState().hosts,
             target,
@@ -525,13 +526,21 @@ export function HostsPage() {
           const hostId = existing
             ? updateHost(existing.id, values)
             : createHost(values);
-          const existingSecrets = existing
-            ? getHostConnectionSecrets(existing.id)
-            : undefined;
-          setHostSecrets(hostId, {
-            password: values.password || existingSecrets?.password || "",
-            passphrase: values.passphrase || existingSecrets?.passphrase || "",
-          });
+          if (existing) {
+            if (values.password || values.passphrase) {
+              await hydrateHostSecrets(existing.id);
+              const existingSecrets = getHostConnectionSecrets(existing.id);
+              setHostSecrets(hostId, {
+                password: values.password || existingSecrets?.password || "",
+                passphrase: values.passphrase || existingSecrets?.passphrase || "",
+              });
+            }
+          } else {
+            setHostSecrets(hostId, {
+              password: values.password,
+              passphrase: values.passphrase,
+            });
+          }
           const saved = useHostsStore
             .getState()
             .hosts.find((entry) => entry.id === hostId);
