@@ -8,6 +8,8 @@ import { findKnownHostMatch } from "../../lib/connections";
 import { terminalEnvironmentKey, terminalTagsKey } from "../../lib/terminal";
 import { type TerminalAnsiPalette } from "../../lib/terminal-themes";
 import { useAppStore } from "../../store/app-store";
+import { useIdentitiesStore } from "../../store/identities-store";
+import { resolveEffectiveHostCredentials } from "../../lib/host-identity-resolver";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { formatHostProtocol, hostSupportsTrustedKeys, type HostRecord } from "../../types/host";
@@ -37,7 +39,6 @@ export function useTerminalPaneSession({
 }: UseTerminalPaneSessionOptions) {
   const {
     agentForwarding,
-    authMethod,
     environment,
     group,
     hostKeyPolicy,
@@ -45,13 +46,14 @@ export function useTerminalPaneSession({
     id,
     label,
     port,
-    privateKeyPath,
     protocol,
     sftpRoot,
     tags,
     username,
   } =
     host;
+  const identities = useIdentitiesStore((state) => state.identities);
+  const effectiveCredentials = resolveEffectiveHostCredentials(host, identities);
 
   /*
    * #175: the terminal-owning effect below is torn down and rebuilt whenever any
@@ -193,7 +195,7 @@ export function useTerminalPaneSession({
     activeHistoryEntryIdRef,
     agentForwarding,
     appendCommandOutput,
-    authMethod,
+    authMethod: effectiveCredentials.authMethod,
     backendSessionIdRef,
     clipboardNoticeRef,
     screenReaderModeRef,
@@ -225,7 +227,7 @@ export function useTerminalPaneSession({
     // panes at once, and each pane takes part in its own right.
     paneId: pane.id,
     port,
-    privateKeyPath,
+    privateKeyPath: effectiveCredentials.privateKeyPath,
     protocol,
     protocolLabel,
     reconnectAttemptRef,

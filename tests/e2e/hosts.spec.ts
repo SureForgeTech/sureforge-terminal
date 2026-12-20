@@ -276,13 +276,17 @@ test.describe("hosts page", () => {
     await expect(editor).toBeVisible();
     await editor.getByRole("combobox", { name: /^Auth method/ }).selectOption("password");
     await editor.getByRole("button", { name: "Create host" }).click();
-    await expect(editor).toBeHidden();
 
     const alert = page.getByRole("alert", { name: "Connection failed" });
     await expect(alert).toContainText(
       "unreachable.example.com:2222 returned no host keys to trust."
     );
-    await expect(page.getByText("deploy@unreachable.example.com")).toHaveCount(0);
+    // The editor stays open with the entered sign-in details, and no host
+    // was added to the inventory.
+    await expect(editor).toBeVisible();
+    await expect(editor.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("password");
+    await expect(editor.getByRole("button", { name: "Create host" })).toBeEnabled();
+    await expect(page.getByRole("list", { name: "Host inventory" })).toHaveCount(0);
     await expect(quickConnect).toHaveValue(target);
     await expect(alert.getByRole("button", { name: "Open host" })).toHaveCount(0);
   });

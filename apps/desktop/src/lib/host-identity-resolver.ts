@@ -59,3 +59,23 @@ export function resolveIdentityForHost(
   }
   return identities.find((entry) => entry.id === host.identityId);
 }
+
+/**
+ * The credential fields the runtime will actually use for a host: the bound
+ * identity's when one exists, otherwise the deprecated per-host copies.
+ */
+export function resolveEffectiveHostCredentials(
+  host: Pick<HostRecord, "authMethod" | "privateKeyPath" | "identityId">,
+  identities: IdentityRecord[] = useIdentitiesStore.getState().identities
+) {
+  const identity = resolveIdentityForHost(host, identities);
+  const authMethod = identity?.authMethod ?? host.authMethod;
+  return {
+    authMethod,
+    privateKeyPath: identity
+      ? identity.authMethod === "privateKey"
+        ? identity.privateKeyPath || host.privateKeyPath
+        : ""
+      : host.privateKeyPath,
+  };
+}

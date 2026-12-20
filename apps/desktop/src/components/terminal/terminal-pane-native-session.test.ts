@@ -5,6 +5,7 @@ import { useIdentitiesStore } from "../../store/identities-store";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { sampleIdentities } from "../../types/identity";
 import type { HostRecord } from "../../types/host";
+import { ensureRuntimeSecrets } from "../../lib/runtime-secrets";
 import { createTerminalPaneNativeSessionController } from "./terminal-pane-native-session";
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -181,6 +182,7 @@ describe("createTerminalPaneNativeSessionController", () => {
 
       await controller.connectNativeSession();
 
+      expect(ensureRuntimeSecrets).toHaveBeenCalledTimes(1);
       const connection = createBackendSession.mock.calls[0]?.[0] as
         | { authMethod?: string; username?: string }
         | undefined;

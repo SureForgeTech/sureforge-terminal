@@ -501,46 +501,55 @@ export function HostsPage() {
   };
 
   const handleQuickConnectDraftSave = async (values: HostFormValues) => {
+    if (quickConnectBusy) {
+      return;
+    }
+    setQuickConnectBusy(true);
     const draftHost = createHostRecord(values);
-    setQuickConnectDraft(null);
     const target = {
       username: values.username.trim(),
       hostname: values.hostname.trim(),
       port: String(Number(values.port)),
     };
-    const result = await launchHostSession(draftHost, {
-      persistHost: () => {
-        const existing = findQuickConnectHost(
-          useHostsStore.getState().hosts,
-          target,
-          useIdentitiesStore.getState().identities
-        );
-        if (existing) {
-          return existing;
+    try {
+      const result = await launchHostSession(draftHost, {
+        persistHost: () => {
+          const existing = findQuickConnectHost(
+            useHostsStore.getState().hosts,
+            target,
+            useIdentitiesStore.getState().identities
+          );
+          const hostId = existing
+            ? updateHost(existing.id, values)
+            : createHost(values);
+          setHostSecrets(hostId, {
+            password: values.password,
+            passphrase: values.passphrase,
+          });
+          const saved = useHostsStore
+            .getState()
+            .hosts.find((entry) => entry.id === hostId);
+          if (!saved) {
+            throw new Error("Could not save the quick-connect host.");
+          }
+          setSaveConfirmation(`Host "${values.label}" ${existing ? "updated" : "created"}.`);
+          return saved;
+        },
+      });
+      if (!result.ok || !result.tabId) {
+        if (result.errorMessage) {
+          console.warn(`[quick-connect] ${result.errorMessage}`);
         }
-        const hostId = createHost(values);
-        setHostSecrets(hostId, {
-          password: values.password,
-          passphrase: values.passphrase,
-        });
-        const created = useHostsStore
-          .getState()
-          .hosts.find((entry) => entry.id === hostId);
-        if (!created) {
-          throw new Error("Could not save the quick-connect host.");
-        }
-        setSaveConfirmation(`Host "${values.label}" created.`);
-        return created;
-      },
-    });
-    if (!result.ok || !result.tabId) {
-      if (result.errorMessage) {
-        console.warn(`[quick-connect] ${result.errorMessage}`);
+        // Keep the prefilled editor open so a rejected or failed host key
+        // does not discard the sign-in details the person just entered.
+        return;
       }
-      return;
+      setQuickConnectDraft(null);
+      setQuickConnect("");
+      navigate(`/sessions?tabId=${result.tabId}`);
+    } finally {
+      setQuickConnectBusy(false);
     }
-    setQuickConnect("");
-    navigate(`/sessions?tabId=${result.tabId}`);
   };
 
   // Single source of truth for the SSH-config import flow. Used by the

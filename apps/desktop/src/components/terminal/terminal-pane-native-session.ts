@@ -12,6 +12,7 @@ import { buildBackendConnection } from "../../lib/connections";
 import { canRestoreSessionWithoutPrompt, ensureRuntimeSecrets } from "../../lib/runtime-secrets";
 import { classifySshError } from "../../lib/ssh-error-classifier";
 import { useHostsStore } from "../../store/hosts-store";
+import { resolveEffectiveHostCredentials } from "../../lib/host-identity-resolver";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { type HostRecord } from "../../types/host";
 import { type SessionConnectionState, type SessionPane, type SessionTransport } from "../../types/session";
@@ -262,7 +263,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
       return;
     }
 
-    const requiresSecrets = (protocol === "ssh" || protocol === "mosh") && authMethod !== "none";
+    const requiresSecrets =
+      (protocol === "ssh" || protocol === "mosh") &&
+      resolveEffectiveHostCredentials(readLatestHost()).authMethod !== "none";
     const hasReusableBackendSession = Boolean(backendSessionIdRef.current);
     const canConnectWithoutPrompt =
       hasReusableBackendSession || !requiresSecrets || (await canRestoreSessionWithoutPrompt(readLatestHost()));
@@ -480,7 +483,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
           !connectedOnceRef.current &&
           reusedExistingSession &&
           (protocol === "ssh" || protocol === "mosh") &&
-          authMethod !== "none"
+          resolveEffectiveHostCredentials(readLatestHost()).authMethod !== "none"
         ) {
           void connectNativeSession({
             allowPendingSecrets: true,
