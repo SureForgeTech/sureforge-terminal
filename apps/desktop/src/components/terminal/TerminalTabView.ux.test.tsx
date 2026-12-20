@@ -45,8 +45,8 @@ const panes: Record<string, SessionPane> = {
     id: "pane-staging",
     hostId: sampleHosts[1].id,
     title: "Staging",
-    connectionState: "error",
-    connectionError: "Host key changed; verify this host before reconnecting.",
+    connectionState: "disconnected",
+    connectionError: "Reconnect stopped after repeated failures.",
     transport: "ssh",
     queuedCommands: [],
     reconnectOnRestore: false,
@@ -87,7 +87,7 @@ describe("TerminalTabView accessibility and navigation", () => {
     expect(staging.getAttribute("aria-selected")).toBe("false");
     expect(staging.getAttribute("tabindex")).toBe("-1");
     expect(production.getAttribute("aria-label")).toContain("Connected");
-    expect(staging.getAttribute("aria-label")).toContain("Host key changed");
+    expect(staging.getAttribute("aria-label")).toContain("Reconnect stopped after repeated failures");
   });
 
   it("moves focus and selection with arrows, Home and End", () => {

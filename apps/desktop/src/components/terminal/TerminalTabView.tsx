@@ -121,7 +121,9 @@ export function TerminalTabView({
         const isDragTarget =
           dragTargetIndex === index && dragSourceIndex !== null && dragSourceIndex !== index;
         const connectionError =
-          activePane?.connectionState === "error" ? activePane.connectionError : undefined;
+          activePane?.connectionState === "error" || activePane?.connectionState === "disconnected"
+            ? activePane.connectionError
+            : undefined;
         const connectionStatus = activePane
           ? formatSessionConnectionState(activePane.connectionState)
           : "Status unknown";
