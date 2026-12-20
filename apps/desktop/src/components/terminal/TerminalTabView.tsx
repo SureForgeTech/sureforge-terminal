@@ -155,7 +155,8 @@ export function TerminalTabView({
               id={`${idPrefix}-${tab.id}`}
               aria-controls={panelId}
               aria-selected={selected}
-              aria-label={`${tab.title}, ${statusText}${connectionError ? `: ${connectionError}` : ""}`}
+              aria-label={tab.title}
+              aria-describedby={`${idPrefix}-${tab.id}-status`}
               tabIndex={tabStop ? 0 : -1}
               title={connectionError ? `Connection error: ${connectionError}` : tab.title}
               draggable={draggable}
@@ -192,9 +193,10 @@ export function TerminalTabView({
               <span className="block truncate text-xs text-slate-400">
                 {statusText} · {tab.paneIds.length} pane{tab.paneIds.length === 1 ? "" : "s"}
               </span>
-              {connectionError ? (
-                <span className="sr-only">Connection error: {connectionError}</span>
-              ) : null}
+              <span id={`${idPrefix}-${tab.id}-status`} className="sr-only">
+                Status: {statusText}
+                {connectionError ? `. Connection error: ${connectionError}` : ""}
+              </span>
             </button>
             <button
               type="button"

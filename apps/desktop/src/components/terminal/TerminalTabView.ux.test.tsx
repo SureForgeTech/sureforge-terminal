@@ -84,10 +84,18 @@ describe("TerminalTabView accessibility and navigation", () => {
     expect(production.getAttribute("id")).toBe("terminal-tab-tab-production");
     expect(production.getAttribute("aria-controls")).toBe("terminal-panel-active");
     expect(production.getAttribute("tabindex")).toBe("0");
+    expect(production.getAttribute("aria-label")).toBe("Production");
+    const productionDescription = document.getElementById(
+      production.getAttribute("aria-describedby") ?? ""
+    );
+    expect(productionDescription?.textContent).toContain("Connected");
     expect(staging.getAttribute("aria-selected")).toBe("false");
     expect(staging.getAttribute("tabindex")).toBe("-1");
-    expect(production.getAttribute("aria-label")).toContain("Connected");
-    expect(staging.getAttribute("aria-label")).toContain("Reconnect stopped after repeated failures");
+    expect(staging.getAttribute("aria-label")).toBe("Staging");
+    const stagingDescription = document.getElementById(
+      staging.getAttribute("aria-describedby") ?? ""
+    );
+    expect(stagingDescription?.textContent).toContain("Reconnect stopped after repeated failures");
   });
 
   it("moves focus and selection with arrows, Home and End", () => {

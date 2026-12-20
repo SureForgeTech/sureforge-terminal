@@ -43,7 +43,8 @@ test.describe("snippets page", () => {
     await expect(page.getByText("mock · connected")).toBeVisible();
 
     const activeTab = page.getByRole("tab", { selected: true });
-    const tabTitle = await activeTab.locator("span").first().innerText();
+    const tabTitle = (await activeTab.getAttribute("aria-label")) ?? "";
+    expect(tabTitle).not.toBe("");
     await page.getByRole("link", { name: /^Snippets —/ }).click();
     await page.getByRole("button", { name: `Run in ${tabTitle}`, exact: true }).click();
 
