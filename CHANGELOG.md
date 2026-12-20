@@ -27,6 +27,12 @@ a dated version section at release time.
 
 - None.
 
+## 0.5.4 — 2026-12-19
+
+### [FIX]
+
+- Offer the install button after Settings checks for updates, and check for updates on launch in new Mac installs (#224)
+
 ## 0.5.3 — 2026-12-19
 
 ### [FIX]
