@@ -196,6 +196,27 @@ describe("#97 update banner state", () => {
     expect(useAppStore.getState().dismissedUpdateVersion).toBe("9.9.9");
   });
 
+  it("shows a dismissed update again when the user asks for a check", () => {
+    const update = { available: true, version: "9.9.9" };
+    const store = useAppStore.getState();
+    const bannerShows = () => {
+      const state = useAppStore.getState();
+      return shouldShowUpdateBanner(state.updateResult, state.dismissedUpdateVersion);
+    };
+    store.setUpdateResult(update);
+    store.dismissUpdate();
+
+    // The launch check keeps respecting the dismissal.
+    store.setUpdateResult(update);
+    expect(bannerShows()).toBe(false);
+
+    store.setRequestedUpdateResult({ available: false });
+    expect(useAppStore.getState().dismissedUpdateVersion).toBe("9.9.9");
+
+    store.setRequestedUpdateResult(update);
+    expect(bannerShows()).toBe(true);
+  });
+
   it("shouldShowUpdateBanner gates on available + version + not-dismissed", () => {
     expect(shouldShowUpdateBanner(null, null)).toBe(false);
     expect(shouldShowUpdateBanner({ available: false }, null)).toBe(false);

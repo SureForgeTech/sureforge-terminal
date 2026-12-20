@@ -1,11 +1,9 @@
-// One-shot auto-check at app launch when the user has opted in. T19
+// One-shot auto-check at app launch, on by default in the Mac app. T19
 // (audit fix: the checkForUpdates helper shipped in Round 6 was
 // never wired).
 //
 // #97: the result is now written into app-store so UpdateAvailableBanner can
-// surface it top-of-page (not just on the Settings page). Today the updater is
-// a stub returning available:false, so the banner stays hidden until the real
-// tauri-plugin-updater lands (#86).
+// surface it top-of-page (not just on the Settings page).
 
 import { useEffect, useRef } from "react";
 import { checkForUpdates } from "../lib/auto-update";
@@ -21,9 +19,11 @@ export function useAutoUpdateCheck() {
       return;
     }
     fired.current = true;
+    const resultAtStart = useAppStore.getState().updateResult;
     void checkForUpdates()
       .then((result) => {
-        if (result) {
+        // A check from Settings that finished in the meantime is newer.
+        if (result && useAppStore.getState().updateResult === resultAtStart) {
           setUpdateResult(result);
         }
       })

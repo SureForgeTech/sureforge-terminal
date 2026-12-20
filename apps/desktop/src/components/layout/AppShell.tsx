@@ -63,9 +63,8 @@ export function AppShell({ renderSessions }: AppShellProps) {
   useKeyboardCheatsheet();
   const { pendingCount, firstPendingTab } = useDockBadgeSync();
   useDisconnectNotifications();
-  // T19 audit fix: one-shot auto-check on launch when the user
-  // opted in. Result banner is surfaced from the Settings page on
-  // demand (and via future toast wiring — placeholder).
+  // T19 audit fix: one-shot auto-check on launch, unless turned off in
+  // Settings. UpdateAvailableBanner below shows what it finds.
   useAutoUpdateCheck();
 
   const location = useLocation();

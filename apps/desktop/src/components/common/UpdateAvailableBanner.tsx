@@ -1,10 +1,8 @@
 // #97: top-of-page "update available" banner. Driven entirely by app-store
 // state (Option 2): useAutoUpdateCheck writes the check result into the store
 // and this renders when an available, versioned update hasn't been dismissed.
-// Today the updater is a stub (returns available:false), so the banner stays
-// hidden for real users until the real tauri-plugin-updater lands (#86) — no
-// dead UI is shown. The store-driven design makes it fully testable without a
-// working updater.
+// A check from Settings writes there too. The store-driven design makes it
+// fully testable without a working updater.
 
 import { useEffect, useReducer, useState } from "react";
 import {
@@ -105,6 +103,18 @@ export function UpdateAvailableBanner() {
     reduceUpdateInstallProgress,
     INITIAL_UPDATE_INSTALL_PROGRESS,
   );
+
+  // Every check publishes a new result, and each one starts a fresh offer. A
+  // session count or failure from an earlier attempt may no longer be true, and
+  // the count arms a forced restart. An install still running keeps its state.
+  const [offeredResult, setOfferedResult] = useState(updateResult);
+  if (offeredResult !== updateResult) {
+    setOfferedResult(updateResult);
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
