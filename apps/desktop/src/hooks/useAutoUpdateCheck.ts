@@ -19,9 +19,11 @@ export function useAutoUpdateCheck() {
       return;
     }
     fired.current = true;
+    const resultAtStart = useAppStore.getState().updateResult;
     void checkForUpdates()
       .then((result) => {
-        if (result) {
+        // A check from Settings that finished in the meantime is newer.
+        if (result && useAppStore.getState().updateResult === resultAtStart) {
           setUpdateResult(result);
         }
       })

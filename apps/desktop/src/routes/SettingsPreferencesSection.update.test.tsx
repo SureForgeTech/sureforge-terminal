@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const updateMock = vi.hoisted(() => ({
@@ -36,7 +36,7 @@ function checkFromSettings() {
 
 describe("Settings > Check for updates", () => {
   it("offers the install button when an update is available", async () => {
-    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    updateMock.checkForUpdates.mockImplementation(async () => ({ available: true, version: "9.9.9" }));
     checkFromSettings();
 
     expect(await screen.findByRole("button", { name: "Install and restart" })).toBeTruthy();
@@ -45,32 +45,72 @@ describe("Settings > Check for updates", () => {
 
   it("offers an update the user dismissed earlier", async () => {
     useAppStore.setState({ dismissedUpdateVersion: "9.9.9" });
-    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    updateMock.checkForUpdates.mockImplementation(async () => ({ available: true, version: "9.9.9" }));
     checkFromSettings();
 
     expect(await screen.findByRole("button", { name: "Install and restart" })).toBeTruthy();
   });
 
+  const REFUSED = ["live-sessions:1", "Restarting will close 1 live SSH session. Install anyway?"] as const;
+  const FAILED = ["network down", "Update 9.9.9 could not be installed: network down"] as const;
+
   it.each([
-    ["live-sessions:1", "Restarting will close 1 live SSH session. Install anyway?"],
-    ["network down", "Update 9.9.9 could not be installed: network down"],
-  ])("starts fresh after a dismissed install attempt (%s)", async (reason, warning) => {
-    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    [...REFUSED, true],
+    [...REFUSED, false],
+    [...FAILED, true],
+    [...FAILED, false],
+  ] as const)("starts fresh when checked again after %s (%s, dismissed: %s)", async (reason, warning, dismiss) => {
+    updateMock.checkForUpdates.mockImplementation(async () => ({ available: true, version: "9.9.9" }));
     updateMock.installUpdateAndRestart.mockRejectedValue(new Error(reason));
     checkFromSettings();
     fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
     await screen.findByText(warning);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText(warning)).toBeNull();
+    if (dismiss) {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText(warning)).toBeNull();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
 
     const install = await screen.findByRole("button", { name: "Install and restart" });
-    expect(screen.queryByText(warning)).toBeNull();
     fireEvent.click(install);
     await screen.findByText(warning);
     // Never forced: the app has to count the sessions open now.
     expect(updateMock.installUpdateAndRestart.mock.calls).toEqual([[false], [false]]);
+  });
+
+  it.each([REFUSED, FAILED])("starts fresh when a hidden install ends with %s", async (reason, warning) => {
+    let failInstall: (error: Error) => void = () => {};
+    updateMock.checkForUpdates.mockImplementation(async () => ({ available: true, version: "9.9.9" }));
+    updateMock.installUpdateAndRestart.mockImplementation(
+      () => new Promise((_resolve, reject) => { failInstall = reject; })
+    );
+    checkFromSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await act(async () => failInstall(new Error(reason)));
+
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    expect(screen.queryByText(warning)).toBeNull();
+    expect(updateMock.installUpdateAndRestart.mock.calls).toEqual([[false], [false]]);
+  });
+
+  it("keeps showing a running install, and the warning it ends with", async () => {
+    let failInstall: (error: Error) => void = () => {};
+    updateMock.checkForUpdates.mockImplementation(async () => ({ available: true, version: "9.9.9" }));
+    updateMock.installUpdateAndRestart.mockImplementation(
+      () => new Promise((_resolve, reject) => { failInstall = reject; })
+    );
+    checkFromSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+
+    expect(await screen.findByText("Downloading update…")).toBeTruthy();
+    await act(async () => failInstall(new Error(REFUSED[0])));
+    expect(screen.getByText(REFUSED[1])).toBeTruthy();
   });
 
   it("offers no install button when the app is current", async () => {

@@ -104,6 +104,18 @@ export function UpdateAvailableBanner() {
     INITIAL_UPDATE_INSTALL_PROGRESS,
   );
 
+  // Every check publishes a new result, and each one starts a fresh offer. A
+  // session count or failure from an earlier attempt may no longer be true, and
+  // the count arms a forced restart. An install still running keeps its state.
+  const [offeredResult, setOfferedResult] = useState(updateResult);
+  if (offeredResult !== updateResult) {
+    setOfferedResult(updateResult);
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     let unlistenFn: (() => void) | undefined;
@@ -158,17 +170,6 @@ export function UpdateAvailableBanner() {
       // replaced by app.restart(). It matters on every failure path.
       setInstalling(false);
     }
-  };
-
-  const dismissBanner = () => {
-    // The banner stays mounted while hidden, and a check from Settings can show
-    // it again. Start that offer fresh: a session count or failure from before
-    // the dismissal may no longer be true, and the count arms a forced restart.
-    if (!installing) {
-      setLiveSessionCount(null);
-      dispatchInstallProgress({ type: "reset" });
-    }
-    dismissUpdate();
   };
 
   if (!shouldShowUpdateBanner(updateResult, dismissedUpdateVersion)) {
@@ -232,7 +233,7 @@ export function UpdateAvailableBanner() {
         </button>
         <button
           type="button"
-          onClick={dismissBanner}
+          onClick={dismissUpdate}
           className="rounded-control border border-[color:var(--shell-border)] px-3 py-1 text-callout text-[color:var(--shell-text)] transition hover:border-[color:var(--shell-muted)]"
         >
           Dismiss
