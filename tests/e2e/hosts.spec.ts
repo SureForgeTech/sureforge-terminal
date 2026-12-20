@@ -222,6 +222,39 @@ test.describe("hosts page", () => {
     await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
   });
 
+  test("demo quick connect preserves input on rejection and never duplicates a saved host", async ({
+    page,
+  }) => {
+    await page.goto("/hosts");
+    const quickConnect = page.getByLabel("Quick connect");
+    const target = "deploy@dupe.example.com -p 2200";
+    await quickConnect.fill(target);
+    const connect = page.getByRole("button", { name: "Connect", exact: true });
+    await connect.click();
+
+    // Rejecting the host key is a failure: keep the typed target and save nothing.
+    const prompt = page.getByRole("dialog", { name: "Trust deploy@dupe.example.com?" });
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: "Reject" }).click();
+    await expect(prompt).toBeHidden();
+    await expect(quickConnect).toHaveValue(target);
+    const inventory = page.getByRole("list", { name: "Host inventory" });
+    await expect(inventory.getByText("deploy@dupe.example.com", { exact: true })).toHaveCount(0);
+
+    // Retrying and trusting saves the target once and opens its session.
+    await connect.click();
+    await prompt.getByRole("button", { name: "Trust this key" }).click();
+    await expect(page).toHaveURL(/\/sessions\?tabId=/);
+
+    // A second attempt reuses the saved host instead of creating a duplicate.
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await quickConnect.fill(target);
+    await connect.click();
+    await expect(page).toHaveURL(/\/sessions\?tabId=/);
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await expect(inventory.getByText("deploy@dupe.example.com", { exact: true })).toHaveCount(1);
+  });
+
   test("live saved host without a sign-in method offers a way to fix it", async ({ page }) => {
     await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
     await page.goto("/hosts");
