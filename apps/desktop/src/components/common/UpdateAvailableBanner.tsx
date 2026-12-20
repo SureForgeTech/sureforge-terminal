@@ -1,10 +1,8 @@
 // #97: top-of-page "update available" banner. Driven entirely by app-store
 // state (Option 2): useAutoUpdateCheck writes the check result into the store
 // and this renders when an available, versioned update hasn't been dismissed.
-// Today the updater is a stub (returns available:false), so the banner stays
-// hidden for real users until the real tauri-plugin-updater lands (#86) — no
-// dead UI is shown. The store-driven design makes it fully testable without a
-// working updater.
+// A check from Settings writes there too. The store-driven design makes it
+// fully testable without a working updater.
 
 import { useEffect, useReducer, useState } from "react";
 import {
@@ -162,6 +160,17 @@ export function UpdateAvailableBanner() {
     }
   };
 
+  const dismissBanner = () => {
+    // The banner stays mounted while hidden, and a check from Settings can show
+    // it again. Start that offer fresh: a session count or failure from before
+    // the dismissal may no longer be true, and the count arms a forced restart.
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+    dismissUpdate();
+  };
+
   if (!shouldShowUpdateBanner(updateResult, dismissedUpdateVersion)) {
     return null;
   }
@@ -223,7 +232,7 @@ export function UpdateAvailableBanner() {
         </button>
         <button
           type="button"
-          onClick={dismissUpdate}
+          onClick={dismissBanner}
           className="rounded-control border border-[color:var(--shell-border)] px-3 py-1 text-callout text-[color:var(--shell-text)] transition hover:border-[color:var(--shell-muted)]"
         >
           Dismiss
