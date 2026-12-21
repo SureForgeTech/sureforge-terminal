@@ -10,7 +10,7 @@ describe("#454 dispatchCommandToActivePane", () => {
     useHostsStore.setState({ hosts: sampleHosts });
   });
 
-  it("#454: queues the command on the active pane and marks the host connected", () => {
+  it("#454: queues the command on the active pane without stamping a connection", () => {
     const opened = openSessionWorkspace(
       { tabs: [], panes: {}, activeTabId: undefined, lastRestoredAt: undefined },
       sampleHosts[0]
@@ -27,7 +27,7 @@ describe("#454 dispatchCommandToActivePane", () => {
     expect(
       useHostsStore.getState().hosts.find((host) => host.id === sampleHosts[0]?.id)
         ?.lastConnectedAt
-    ).toBeTruthy();
+    ).toBe(sampleHosts[0]?.lastConnectedAt);
   });
 
   it("#454: returns false when no session pane is active", () => {

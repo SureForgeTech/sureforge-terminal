@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useGroupSettingsStore } from "../../store/group-settings-store";
 import { useHostsStore } from "../../store/hosts-store";
+import { useIdentitiesStore } from "../../store/identities-store";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
+import { sampleIdentities } from "../../types/identity";
 import type { HostRecord } from "../../types/host";
+import { ensureRuntimeSecrets } from "../../lib/runtime-secrets";
 import { createTerminalPaneNativeSessionController } from "./terminal-pane-native-session";
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -149,6 +152,108 @@ describe("createTerminalPaneNativeSessionController", () => {
     expect(connection?.environment).toEqual({ REGION: "eu-west-1" });
 
     useGroupSettingsStore.getState().clearGroupSettings("Acme / Production");
+  });
+
+  it("uses the bound identity's username and auth method when connecting", async () => {
+    const originalIdentities = useIdentitiesStore.getState().identities;
+    const identity = {
+      ...sampleIdentities[0]!,
+      id: "identity-live",
+      username: "identity-user",
+      authMethod: "password" as const,
+      privateKeyPath: "",
+    };
+    useIdentitiesStore.setState({ identities: [identity] });
+    createBackendSession.mockResolvedValueOnce({ sessionId: "session-1" });
+    openBackendSessionSocket.mockResolvedValue(new FakeSocket());
+
+    try {
+      const controller = makeController(vi.fn(), {
+        authMethod: "none",
+        readLatestHost: () =>
+          ({
+            id: "host-1",
+            group: "",
+            identityId: identity.id,
+            jumpHostId: undefined,
+          }) as never,
+        username: "legacy-user",
+      });
+
+      await controller.connectNativeSession();
+
+      expect(ensureRuntimeSecrets).toHaveBeenCalledTimes(1);
+      const connection = createBackendSession.mock.calls[0]?.[0] as
+        | { authMethod?: string; username?: string }
+        | undefined;
+      expect(connection?.username).toBe("identity-user");
+      expect(connection?.authMethod).toBe("password");
+    } finally {
+      useIdentitiesStore.setState({ identities: originalIdentities });
+    }
+  });
+
+  it("launches only the fixed Sandbox target and requires a manual restart after exit", async () => {
+    const setPaneState = vi.fn();
+    const socket = new FakeSocket();
+    createBackendSession.mockResolvedValue({ sessionId: "sandbox-session" });
+    openBackendSessionSocket.mockResolvedValue(socket);
+    const controller = makeController(setPaneState, {
+      id: "sandbox-cursor-login",
+      protocol: "localShell",
+      stableEnvironment: { OSS_LANE_TEST: "1" },
+      runtimeStatusRef: ref(null),
+    });
+
+    await Promise.all([
+      controller.connectNativeSession(),
+      controller.connectNativeSession({ announce: true }),
+    ]);
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    expect(createBackendSession).toHaveBeenCalledWith({
+      agentForwarding: false,
+      authMethod: "none",
+      hostname: "",
+      password: "",
+      passphrase: "",
+      port: 0,
+      privateKeyPath: "",
+      protocol: "sandbox-cursor-login",
+      username: "",
+    });
+    socket.dispatch("message", {
+      data: JSON.stringify({ type: "status", state: "connected" }),
+    });
+    socket.dispatch("close");
+    expect(setPaneState).toHaveBeenLastCalledWith("pane-1", "disconnected");
+    await vi.runAllTimersAsync();
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    await controller.connectNativeSession({ automatic: true });
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+    await controller.connectNativeSession({ announce: true });
+    expect(createBackendSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("stamps the host connected only after the transport reports connected", async () => {
+    const { sampleHosts } = await import("../../types/host");
+    const seeded = { ...sampleHosts[0]!, id: "host-1", lastConnectedAt: undefined };
+    useHostsStore.setState({ hosts: [seeded] });
+    createBackendSession.mockResolvedValueOnce({ sessionId: "session-1" });
+    const socket = new FakeSocket();
+    openBackendSessionSocket.mockResolvedValue(socket);
+    const controller = makeController();
+
+    await controller.connectNativeSession();
+    expect(
+      useHostsStore.getState().hosts.find((entry) => entry.id === "host-1")?.lastConnectedAt
+    ).toBeUndefined();
+
+    socket.dispatch("message", {
+      data: JSON.stringify({ type: "status", state: "connected" }),
+    });
+    expect(
+      useHostsStore.getState().hosts.find((entry) => entry.id === "host-1")?.lastConnectedAt
+    ).toBeTruthy();
   });
 
   it("schedules a reconnect end to end when a connected socket closes", async () => {

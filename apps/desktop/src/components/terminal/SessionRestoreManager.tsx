@@ -7,6 +7,7 @@ import { useHostsStore } from "../../store/hosts-store";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { errorMessageFromUnknown } from "../../lib/error-message";
+import { resolveEffectiveHostCredentials } from "../../lib/host-identity-resolver";
 
 export function SessionRestoreManager() {
   const restoringPaneIdsRef = useRef(new Set<string>());
@@ -38,7 +39,7 @@ export function SessionRestoreManager() {
 
       for (const pane of restoreCandidates) {
         const host = hosts.find((entry) => entry.id === pane.hostId);
-        if (!host || host.authMethod === "none") {
+        if (!host || resolveEffectiveHostCredentials(host).authMethod === "none") {
           continue;
         }
 

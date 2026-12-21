@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sandboxTargets } from "../lib/sandbox-targets";
 import { sampleHosts } from "../types/host";
 import { formatSessionConnectionState, type SessionPane, type SessionWorkspaceState } from "../types/session";
 
@@ -47,6 +48,22 @@ describe("sessions store helpers", () => {
     const openedAgain = openSessionWorkspace(opened, sampleHosts[0]);
     expect(openedAgain.tabs).toHaveLength(1);
     expect(openedAgain.activeTabId).toBe(opened.tabs[0]?.id);
+  });
+
+  it("keeps Sandbox panes out of saved history, queued commands and automatic restore", () => {
+    const host = sandboxTargets[0]!.host;
+    const opened = {
+      ...openSessionWorkspace({ tabs: [], panes: {} }, host),
+      commandHistory: [],
+    };
+    const paneId = opened.tabs[0]!.activePaneId;
+    const connected = updatePaneConnectionState(opened, paneId, "connected");
+    expect(connected.panes[paneId]?.reconnectOnRestore).toBe(false);
+    expect(updatePaneReconnectPreference(connected, paneId, true).panes[paneId]?.reconnectOnRestore)
+      .toBe(false);
+    expect(updatePanePreviewPersistence(opened, paneId, true)).toBe(opened);
+    expect(queuePaneCommand(opened, paneId, "a runbook step")).toBe(opened);
+    expect(recordPaneCommandHistory(opened, paneId, "a runbook step", "queued")).toBe(opened);
   });
 
   it("duplicates a session into a new tab with a distinct title", () => {
@@ -382,7 +399,18 @@ describe("sessions store helpers", () => {
       protocol: "mosh" as const,
       authMethod: "none" as const,
     };
+    const sshHost = {
+      ...sampleHosts[0],
+      id: "ssh-host",
+      label: "SSH without sign-in",
+      protocol: "ssh" as const,
+      authMethod: "none" as const,
+    };
 
+    const sshWorkspace = openSessionWorkspace(
+      { tabs: [], panes: {}, activeTabId: undefined, lastRestoredAt: undefined },
+      sshHost
+    );
     const telnetWorkspace = openSessionWorkspace(
       { tabs: [], panes: {}, activeTabId: undefined, lastRestoredAt: undefined },
       telnetHost
@@ -396,6 +424,7 @@ describe("sessions store helpers", () => {
       moshHost
     );
 
+    expect(sshWorkspace.panes[sshWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("ssh");
     expect(telnetWorkspace.panes[telnetWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("telnet");
     expect(serialWorkspace.panes[serialWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("serial");
     expect(moshWorkspace.panes[moshWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("mosh");

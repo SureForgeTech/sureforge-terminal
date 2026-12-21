@@ -149,6 +149,38 @@ describe("HostEditor form validation", () => {
     expect(submit.hasAttribute("disabled")).toBe(false);
   });
 
+  it("requires a real sign-in method when opened for quick connect", () => {
+    const onSave = vi.fn();
+    render(
+      <HostEditor
+        open
+        initialValues={{
+          label: "deploy@example.com",
+          hostname: "example.com",
+          username: "deploy",
+          port: "22",
+        }}
+        requireCredentials
+        onClose={() => {}}
+        onSave={onSave}
+      />
+    );
+
+    expect(screen.getByText("Choose how to sign in: Password or Private key.")).toBeTruthy();
+    const submit = screen.getByRole("button", { name: "Create host" });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+
+    const auth = screen.getByLabelText("Auth method") as HTMLSelectElement;
+    fireEvent.change(auth, { target: { value: "privateKey" } });
+    expect(screen.getByText("Add the private key path for this host.")).toBeTruthy();
+    expect(submit.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.change(screen.getByPlaceholderText("~/.ssh/id_ed25519"), {
+      target: { value: "~/.ssh/id_ed25519" },
+    });
+    expect(submit.hasAttribute("disabled")).toBe(false);
+  });
+
   it("requires a port before the host can be saved", () => {
     renderEditor();
 

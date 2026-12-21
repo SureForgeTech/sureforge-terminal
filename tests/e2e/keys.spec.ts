@@ -58,10 +58,18 @@ test.describe("keys page", () => {
   });
 
   test("Selecting a key reveals the assign-to-host control", async ({ page }) => {
-    await page.goto("/keys");
+    await page.goto("/sessions");
+    await page.getByRole("button", { name: "Open local terminal", exact: true }).click();
+    await expect(page.getByRole("tab", { name: /Local Shell/ })).toBeVisible();
+    await page.getByRole("link", { name: /^Keys —/ }).click();
     // Click the first key card.
     await page.getByText("MacBook Pro ED25519").first().click();
-    await expect(page.getByText("Assign to host").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Assign key" }).first()).toBeVisible();
+    await expect(page.getByText("Default key for a host").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use as default key" }).first()).toBeVisible();
+    for (const label of ["Host to use this key", "Host to scan for a server key"]) {
+      const hosts = page.getByLabel(label);
+      await expect(hosts.locator("option").filter({ hasText: "Local Shell" })).toHaveCount(0);
+      await expect(hosts.locator("option").filter({ hasText: "Billing API" })).toHaveCount(1);
+    }
   });
 });

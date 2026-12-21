@@ -33,6 +33,12 @@ import { errorMessageFromUnknown } from "../../lib/error-message";
 interface HostEditorProps {
   open: boolean;
   host?: HostRecord;
+  /** Pre-filled values for a new host opened from another flow (quick connect). */
+  initialValues?: Partial<HostFormValues>;
+  /** Require a usable SSH sign-in method and key path before saving. */
+  requireCredentials?: boolean;
+  /** Keep the dialog open and prevent duplicate submits while a save is in flight. */
+  busy?: boolean;
   onClose: () => void;
   onSave: (values: HostFormValues) => void;
 }
@@ -82,16 +88,18 @@ interface HostEditorContentProps extends HostEditorProps {
 
 function buildHostEditorValues(
   host?: HostRecord,
-  runtimeSecrets?: Pick<ConnectionSecretRecord, "password" | "passphrase">
+  runtimeSecrets?: Pick<ConnectionSecretRecord, "password" | "passphrase">,
+  initialValues?: Partial<HostFormValues>
 ) {
   if (!host) {
-    return emptyHostFormValues;
+    return { ...emptyHostFormValues, ...initialValues };
   }
 
   return {
     ...hostToFormValues(host),
     password: runtimeSecrets?.password ?? "",
     passphrase: runtimeSecrets?.passphrase ?? "",
+    ...initialValues,
   };
 }
 
@@ -101,13 +109,16 @@ function HostEditorContent({
   identities,
   open,
   host,
+  initialValues,
+  requireCredentials,
+  busy,
   runtimeSecrets,
   hydrateHostSecrets,
   onClose,
   onSave,
 }: HostEditorContentProps) {
   const [values, setValues] = useState<HostFormValues>(() =>
-    buildHostEditorValues(host, runtimeSecrets)
+    buildHostEditorValues(host, runtimeSecrets, initialValues)
   );
   // Density: the everyday connection fields stay in the open form; trust,
   // jump host, agent forwarding, grouping, tags, identity label, SFTP
@@ -187,15 +198,28 @@ function HostEditorContent({
   const portError = supportsNetworkFields
     ? validatePortOrBaudRate(values.port, values.protocol)
     : null;
-  const validationErrors = [labelError, hostnameError, usernameError, portError].filter(
-    (message): message is string => message !== null
-  );
+  const credentialError =
+    requireCredentials && supportsCredentials
+      ? values.authMethod === "none"
+        ? "Choose how to sign in: Password or Private key."
+        : values.authMethod === "privateKey" && !values.privateKeyPath.trim()
+          ? "Add the private key path for this host."
+          : null
+      : null;
+  const validationErrors = [
+    labelError,
+    hostnameError,
+    usernameError,
+    portError,
+    credentialError,
+  ].filter((message): message is string => message !== null);
 
   const isInvalid =
     !values.label.trim() ||
     (supportsNetworkFields && !values.hostname.trim()) ||
     (requiresUsername && !values.username.trim() && !groupUsername) ||
-    portError !== null;
+    portError !== null ||
+    credentialError !== null;
   const jumpHostOptions = hosts.filter(
     (candidate) => candidate.id !== host?.id && candidate.protocol === "ssh"
   );
@@ -277,7 +301,11 @@ function HostEditorContent({
       open={open}
       title={host ? `Edit ${host.label}` : "Add Host"}
       description="Tune connection defaults, trust policy, and local-first metadata in one dense form."
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) {
+          onClose();
+        }
+      }}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-3">
           {validationErrors.length > 0 ? (
@@ -289,15 +317,16 @@ function HostEditorContent({
           ) : null}
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="rounded-2xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white"
+            className="rounded-2xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            disabled={isInvalid}
+            disabled={isInvalid || busy}
             className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
           >
             {host ? "Save changes" : "Create host"}
@@ -518,23 +547,32 @@ function HostEditorContent({
         </label>
         ) : null}
         {supportsCredentials ? (
-        <label className="block">
-          <span className="text-sm text-slate-300">Auth method</span>
-          <select
-            value={values.authMethod}
-            onChange={(event) =>
-              setValues((current) => ({
-                ...current,
-                authMethod: event.target.value as HostFormValues["authMethod"],
-              }))
-            }
-            className={fieldClassName}
-          >
-            <option value="none">None / manual later</option>
-            <option value="password">Password</option>
-            <option value="privateKey">Private key path</option>
-          </select>
-        </label>
+        <div className="block">
+          <label className="block">
+            <span className="text-sm text-slate-300">Auth method</span>
+            <select
+              value={values.authMethod}
+              onChange={(event) =>
+                setValues((current) => ({
+                  ...current,
+                  authMethod: event.target.value as HostFormValues["authMethod"],
+                }))
+              }
+              aria-invalid={credentialError ? true : undefined}
+              aria-describedby={credentialError ? `${formId}-credentials-error` : undefined}
+              className={fieldClassName}
+            >
+              <option value="none">None / manual later</option>
+              <option value="password">Password</option>
+              <option value="privateKey">Private key path</option>
+            </select>
+          </label>
+          {credentialError ? (
+            <p id={`${formId}-credentials-error`} role="alert" className="mt-1 text-xs text-rose-200">
+              {credentialError}
+            </p>
+          ) : null}
+        </div>
         ) : (
           <div className="rounded-2xl border border-slate-800 bg-slate-950/50 px-4 py-3 text-sm text-slate-300">
             {formatHostProtocol(values.protocol)} entries do not store runtime credentials in host
@@ -793,7 +831,15 @@ function HostEditorContent({
   );
 }
 
-export function HostEditor({ open, host, onClose, onSave }: HostEditorProps) {
+export function HostEditor({
+  open,
+  host,
+  initialValues,
+  requireCredentials,
+  busy,
+  onClose,
+  onSave,
+}: HostEditorProps) {
   const hosts = useHostsStore((state) => state.hosts);
   const identities = useIdentitiesStore((state) => state.identities);
   const runtimeSecrets = useConnectionSecretsStore((state) =>
@@ -810,6 +856,9 @@ export function HostEditor({ open, host, onClose, onSave }: HostEditorProps) {
       identities={identities}
       open={open}
       host={host}
+      initialValues={initialValues}
+      requireCredentials={requireCredentials}
+      busy={busy}
       runtimeSecrets={runtimeSecrets}
       hydrateHostSecrets={hydrateHostSecrets}
       onClose={onClose}

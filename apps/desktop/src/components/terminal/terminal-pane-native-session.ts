@@ -7,9 +7,12 @@ import {
   openBackendSessionSocket,
 } from "../../lib/api";
 import { parseSessionFrame } from "../../lib/backend-runtime";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { buildBackendConnection } from "../../lib/connections";
 import { canRestoreSessionWithoutPrompt, ensureRuntimeSecrets } from "../../lib/runtime-secrets";
 import { classifySshError } from "../../lib/ssh-error-classifier";
+import { useHostsStore } from "../../store/hosts-store";
+import { resolveEffectiveHostCredentials } from "../../lib/host-identity-resolver";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { type HostRecord } from "../../types/host";
 import { type SessionConnectionState, type SessionPane, type SessionTransport } from "../../types/session";
@@ -113,6 +116,8 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
     username,
   } = options;
 
+  const sandbox = sandboxProtocol(id);
+
   const clearBackendSession = () => {
     if (isDisposed()) {
       return;
@@ -137,6 +142,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
   const scheduleReconnect = (message?: string) => {
     if (
+      sandbox ||
       isDisposed() ||
       intentionalDisconnectRef.current ||
       useMockTransport ||
@@ -223,7 +229,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
     // #513: after giving up, only the user starts a new attempt. Automatic
     // callers (the retry timer, ensure-connected for a queued command) stay out.
-    if (automatic && gaveUp) {
+    if (automatic && (sandbox || gaveUp)) {
       return;
     }
 
@@ -235,8 +241,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
       reconnectAttemptRef.current = 0;
     }
 
-    const runtimeStatus =
-      runtimeStatusRef.current ?? (await getProtocolRuntimeStatus(protocol));
+    const runtimeStatus = sandbox
+      ? { available: true, message: "Uses the installed oss-lane launcher." }
+      : runtimeStatusRef.current ?? (await getProtocolRuntimeStatus(protocol));
     const nextRuntimeStatus = {
       available: runtimeStatus.available,
       installHint: runtimeStatus.installHint,
@@ -256,7 +263,9 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
       return;
     }
 
-    const requiresSecrets = (protocol === "ssh" || protocol === "mosh") && authMethod !== "none";
+    const requiresSecrets =
+      (protocol === "ssh" || protocol === "mosh") &&
+      resolveEffectiveHostCredentials(readLatestHost()).authMethod !== "none";
     const hasReusableBackendSession = Boolean(backendSessionIdRef.current);
     const canConnectWithoutPrompt =
       hasReusableBackendSession || !requiresSecrets || (await canRestoreSessionWithoutPrompt(readLatestHost()));
@@ -307,17 +316,20 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
     if (announce) {
       terminal.writeln(
-        protocol === "localShell"
-          ? "\r\nOpening local shell..."
-          : protocol === "serial"
-            ? `\r\nOpening serial session for ${hostname}...`
-            : `\r\nOpening ${protocolLabel} session to ${hostname}...`
+        sandbox
+          ? `\r\nOpening ${label}...`
+          : protocol === "localShell"
+            ? "\r\nOpening local shell..."
+            : protocol === "serial"
+              ? `\r\nOpening serial session for ${hostname}...`
+              : `\r\nOpening ${protocolLabel} session to ${hostname}...`
       );
     }
 
     try {
       connectedOnceRef.current = false;
       const reusedExistingSession = Boolean(backendSessionIdRef.current);
+      const latestHost = readLatestHost();
       const sessionId =
         backendSessionIdRef.current ??
         (
@@ -335,11 +347,15 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
                 // connection has to carry it: without it the group's user
                 // name, bastion, environment and SFTP root were ignored on
                 // every new session.
-                group: readLatestHost().group,
+                group: latestHost.group,
                 hostKeyPolicy,
                 hostname,
                 id,
-                jumpHostId: readLatestHost().jumpHostId,
+                // The runtime prefers a bound identity's username, auth method
+                // and key path. Omitting the id silently fell back to the
+                // deprecated per-host copies.
+                identityId: latestHost.identityId,
+                jumpHostId: latestHost.jumpHostId,
                 label,
                 port,
                 privateKeyPath,
@@ -351,6 +367,10 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
             )
           )
         ).sessionId;
+      if (sandbox && isDisposed()) {
+        if (!reusedExistingSession) await closeBackendSession(sessionId).catch(() => undefined);
+        return;
+      }
       backendSessionIdRef.current = sessionId;
       setPaneBackendSession(pane.id, sessionId);
 
@@ -379,11 +399,14 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
         if (message.type === "status") {
           if (message.state === "connected") {
+            if (connectionStateRef.current !== "connected") {
+              useHostsStore.getState().markConnected(id);
+            }
             if (!reusedExistingSession && !connectedOnceRef.current) {
               onSessionConnected(sessionId);
             }
             connectedOnceRef.current = true;
-            reconnectOnRestoreRef.current = true;
+            reconnectOnRestoreRef.current = !sandbox;
             reconnectAttemptRef.current = 0;
             gaveUp = false;
           }
@@ -410,7 +433,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
         // frame carries the category when the backend knows it, so a refused
         // sign-in is still refused after its message became fixed text.
         if (
-          shouldScheduleReconnect(
+          !sandbox && shouldScheduleReconnect(
             classifySshError({ code: message.code, message: message.message }).category,
             {
               connectedOnce: connectedOnceRef.current,
@@ -460,7 +483,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
           !connectedOnceRef.current &&
           reusedExistingSession &&
           (protocol === "ssh" || protocol === "mosh") &&
-          authMethod !== "none"
+          resolveEffectiveHostCredentials(readLatestHost()).authMethod !== "none"
         ) {
           void connectNativeSession({
             allowPendingSecrets: true,
@@ -470,6 +493,11 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
           return;
         }
 
+        if (sandbox) {
+          connectionStateRef.current = "disconnected";
+          setPaneState(pane.id, "disconnected");
+          return;
+        }
         scheduleReconnect();
       });
 
@@ -485,7 +513,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
         }
 
         clearBackendSession();
-        if (connectedOnceRef.current || reconnectOnRestoreRef.current) {
+        if (!sandbox && (connectedOnceRef.current || reconnectOnRestoreRef.current)) {
           scheduleReconnect(`${protocolLabel} session transport failed.`);
           return;
         }
@@ -507,7 +535,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
 
       clearBackendSession();
       if (
-        shouldScheduleReconnect(classified.category, {
+        !sandbox && shouldScheduleReconnect(classified.category, {
           connectedOnce: connectedOnceRef.current,
           reconnectOnRestore: reconnectOnRestoreRef.current,
         })

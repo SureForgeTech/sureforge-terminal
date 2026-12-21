@@ -78,24 +78,6 @@ html[data-app-theme="light"] {
 }
 
 /*
- * #UX-2: dialogs stay dark in every theme. Their contents are written for a
- * dark surface (pale slate/amber text), so the Modal frame re-declares the
- * dark shell tokens for itself and everything inside it.
- */
-.tw-modal-surface {
-  color-scheme: dark;
-  --shell-base: #17191d;
-  --shell-panel: #1b1d21;
-  --shell-border: #393c44;
-  --shell-text: #e6e8ed;
-  --shell-muted: #a5aab5;
-  --shell-accent: #aec9fb;
-  --shell-accent-ink: #1b2130;
-  --shell-danger: #fb7185;
-  --shell-danger-strong: #f43f5e;
-}
-
-/*
  * #UX-2: banner surfaces. The shell is transparent over a hardcoded dark body
  * gradient, so a bare 10% tint under var(--shell-text) (near-black in the
  * light theme) was unreadable. Each banner mixes its 10% tint into the
@@ -139,23 +121,7 @@ body,
   margin: 0;
 }
 
-/* Leave room for the traffic lights and keep the native drag strip. */
-.tw-titlebar { height: 0; }
-
-html[data-tauri] .tw-shell {
-  padding-top: 1.75rem;
-}
-
-html[data-tauri] .tw-titlebar {
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 50;
-  height: 1.75rem;
-  border-bottom: 1px solid var(--chrome-line);
-  background: var(--chrome-sidebar);
-}
-
-.tw-shell {
+:root {
   --chrome-main: #1b1d21;
   --chrome-sidebar: #212328;
   --chrome-line: #393c44;
@@ -164,10 +130,9 @@ html[data-tauri] .tw-titlebar {
   --chrome-hover: #2b2e35;
   --chrome-selected: #303b4c;
   --chrome-accent: #aec9fb;
-  background: var(--chrome-main);
 }
 
-html[data-app-theme="light"] .tw-shell {
+html[data-app-theme="light"] {
   --chrome-main: #fff;
   --chrome-sidebar: #f3f4f6;
   --chrome-line: #d1d5dc;
@@ -176,6 +141,78 @@ html[data-app-theme="light"] .tw-shell {
   --chrome-hover: #e9ebef;
   --chrome-selected: #e1eaf9;
   --chrome-accent: #274d88;
+}
+
+.tw-shell { background: var(--chrome-main); }
+
+/* Pop-ups use the window palette, including legacy form utilities inside shared dialogs. */
+.tw-overlay-theme {
+  --shell-base: var(--chrome-main);
+  --shell-panel: var(--chrome-sidebar);
+  --shell-border: var(--chrome-line);
+  --shell-text: var(--chrome-text);
+  --shell-muted: var(--chrome-muted);
+  --shell-accent: var(--chrome-accent);
+  --shell-accent-ink: var(--chrome-main);
+  --shell-danger-strong: #b42343;
+  --shell-danger: #a21c3b;
+  --color-white: var(--chrome-text);
+  --color-slate-50: var(--chrome-text);
+  --color-slate-100: var(--chrome-text);
+  --color-slate-200: var(--chrome-text);
+  --color-slate-300: var(--chrome-text);
+  --color-slate-400: var(--chrome-muted);
+  --color-slate-500: var(--chrome-muted);
+  --color-slate-600: var(--chrome-muted);
+  --color-slate-700: var(--chrome-line);
+  --color-slate-800: var(--chrome-line);
+  --color-slate-900: var(--chrome-sidebar);
+  --color-slate-950: var(--chrome-main);
+  --color-emerald-100: var(--chrome-text);
+  --color-emerald-200: var(--chrome-accent);
+  --color-emerald-300: var(--chrome-accent);
+  --color-emerald-400: var(--chrome-accent);
+  --color-emerald-500: var(--chrome-accent);
+  --color-blue-100: var(--chrome-text);
+  --color-blue-200: var(--chrome-accent);
+  --color-blue-300: var(--chrome-accent);
+  --color-blue-400: var(--chrome-accent);
+  color: var(--chrome-text);
+}
+
+html[data-app-theme="light"] .tw-overlay-theme {
+  --color-amber-50: #553009;
+  --color-amber-100: #553009;
+  --color-amber-200: #553009;
+  --color-amber-300: #653f16;
+  --color-rose-100: #821a35;
+  --color-rose-200: #821a35;
+  --color-rose-300: #982b44;
+}
+
+.tw-overlay-panel {
+  border: 1px solid var(--chrome-line);
+  background: var(--chrome-sidebar);
+}
+
+.tw-overlay-theme :focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: 2px;
+}
+
+.tw-overlay-theme .tw-workspace-action {
+  border-color: var(--chrome-line);
+  background: var(--chrome-main);
+  color: var(--chrome-text);
+}
+
+.tw-overlay-theme .tw-workspace-action:hover:enabled {
+  background: var(--chrome-hover);
+}
+
+.tw-overlay-theme .tw-workspace-action-primary {
+  border-color: var(--chrome-accent);
+  background: var(--chrome-selected);
 }
 
 .tw-sidebar {
@@ -426,35 +463,6 @@ body {
   .tw-host-group,
   .tw-host-import-tip { display: none; }
   .tw-host-search { display: block; }
-}
-
-.tw-command-history {
-  position: relative;
-  z-index: 30;
-  flex-shrink: 0;
-  border-bottom: 1px solid #3c414b;
-  color: #e4e7ef;
-}
-
-.tw-command-history summary {
-  cursor: pointer;
-  padding: 0.375rem 0.5rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.tw-command-history-content {
-  position: absolute;
-  inset: 100% auto auto 0;
-  width: min(100%, 40rem);
-  max-height: min(45vh, 20rem);
-  overflow: auto;
-  scrollbar-gutter: stable;
-  border: 1px solid #3c414b;
-  border-radius: var(--radius-control);
-  background: #22252c;
-  padding: 0.5rem;
-  box-shadow: 0 8px 20px rgb(0 0 0 / 30%);
 }
 
 .tw-settings { scroll-padding-block-start: 3.25rem; }

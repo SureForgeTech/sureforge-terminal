@@ -167,7 +167,7 @@ export function TerminalContextMenu({
       role="menu"
       aria-label="Terminal actions"
       onKeyDown={onKeyDown}
-      className="fixed z-50 min-w-[160px] rounded-2xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur"
+      className="tw-overlay-theme tw-overlay-panel fixed z-50 min-w-[160px] rounded-surface p-1 shadow-xl shadow-black/35"
       style={{ left: (placed ?? position).x, top: (placed ?? position).y }}
     >
       {items.map((item) => (

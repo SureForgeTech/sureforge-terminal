@@ -61,15 +61,10 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const setTerminalFocus = useAppStore((state) => state.setTerminalFocus);
   useCommandPalette();
   useKeyboardCheatsheet();
-  // T18 + T17 audit fix: wire the previously-dead notification and
-  // dock badge helpers to their actual triggers. Both internally
-  // short-circuit when the user has the corresponding opt-in toggle
-  // off, so unmounting them isn't needed when disabled.
-  useDockBadgeSync();
+  const { pendingCount, firstPendingTab } = useDockBadgeSync();
   useDisconnectNotifications();
-  // T19 audit fix: one-shot auto-check on launch when the user
-  // opted in. Result banner is surfaced from the Settings page on
-  // demand (and via future toast wiring — placeholder).
+  // T19 audit fix: one-shot auto-check on launch, unless turned off in
+  // Settings. UpdateAvailableBanner below shows what it finds.
   useAutoUpdateCheck();
 
   const location = useLocation();
@@ -458,25 +453,8 @@ export function AppShell({ renderSessions }: AppShellProps) {
     setPaletteQuery,
   ]);
 
-  // #112: mark the document for the native shell so macOS-only chrome
-  // (the traffic-light inset and drag region) is applied
-  // via CSS only under Tauri — the browser build stays visually identical.
-  useEffect(() => {
-    if (isTauriRuntime()) {
-      document.documentElement.setAttribute("data-tauri", "");
-    }
-  }, []);
-
   return (
     <div className="tw-shell flex h-screen w-screen overflow-hidden text-slate-100">
-      {/*
-        #112: native title bar. Zero-height in the browser build (so the
-        e2e/web layout is unchanged); on macOS the `data-tauri` marker gives
-        it the title-bar height, making a full-width drag region that clears
-        the overlaid traffic lights. `data-tauri-drag-region` lets the user
-        drag the window from this strip since titleBarStyle is Overlay.
-      */}
-      <div data-tauri-drag-region className="tw-titlebar" />
       <SessionRestoreManager />
       <Sidebar hidden={sidebarCollapsed || terminalFocused} onHide={() => toggleSidebar(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -506,6 +484,22 @@ export function AppShell({ renderSessions }: AppShellProps) {
                   </button>
                 ) : null}
                 <h1 className="min-w-0 truncate text-sm font-semibold">{activeItem.label}</h1>
+                {firstPendingTab ? (
+                  <button
+                    type="button"
+                    className="tw-workspace-action shrink-0"
+                    onClick={() => {
+                      const { tabId, paneId } = firstPendingTab;
+                      useSessionsStore.getState().selectPane(tabId, paneId);
+                      selectSessionTab(tabId);
+                      navigate(`/sessions?tabId=${tabId}`);
+                    }}
+                  >
+                    {pendingCount === 1
+                      ? "1 tab needs sign-in"
+                      : `${pendingCount} tabs need sign-in`}
+                  </button>
+                ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {sessionsVisible && hasSessions ? (

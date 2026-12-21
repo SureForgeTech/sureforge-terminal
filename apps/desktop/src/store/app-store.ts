@@ -111,6 +111,8 @@ interface AppState {
   setDockBadgeEnabled: (enabled: boolean) => void;
   setAutoUpdateCheckOnLaunch: (enabled: boolean) => void;
   setUpdateResult: (result: UpdateCheckResult | null) => void;
+  /** Result of a check the user asked for: shows its update even if dismissed earlier. */
+  setRequestedUpdateResult: (result: UpdateCheckResult) => void;
   dismissUpdate: () => void;
 }
 
@@ -247,6 +249,10 @@ export function migrateAppState(
   return baseline;
 }
 
+function hasOpenModal(): boolean {
+  return typeof document !== "undefined" && document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
@@ -274,13 +280,19 @@ export const useAppStore = create<AppState>()(
       appShellTheme: "system",
       notificationsEnabled: false,
       dockBadgeEnabled: false,
-      autoUpdateCheckOnLaunch: false,
+      // A new install never runs `migrate`, so the Mac app's default has to be
+      // set here too. Browser preview has no updater and stays off.
+      autoUpdateCheckOnLaunch: isTauriRuntime(),
       updateResult: null,
       dismissedUpdateVersion: null,
       setSidebarSearch: (sidebarSearch) => set({ sidebarSearch }),
-      openCommandPalette: () => set({ commandPaletteOpen: true }),
+      openCommandPalette: () => {
+        if (!hasOpenModal()) set({ commandPaletteOpen: true });
+      },
       closeCommandPalette: () => set({ commandPaletteOpen: false }),
-      openCheatsheet: () => set({ cheatsheetOpen: true }),
+      openCheatsheet: () => {
+        if (!hasOpenModal()) set({ cheatsheetOpen: true });
+      },
       closeCheatsheet: () => set({ cheatsheetOpen: false }),
       setWorkspaceDensity: (workspaceDensity) => set({ workspaceDensity }),
       setTerminalFocus: (terminalFocus) => set({ terminalFocus }),
@@ -309,6 +321,8 @@ export const useAppStore = create<AppState>()(
       setAutoUpdateCheckOnLaunch: (autoUpdateCheckOnLaunch) =>
         set({ autoUpdateCheckOnLaunch }),
       setUpdateResult: (updateResult) => set({ updateResult }),
+      setRequestedUpdateResult: (updateResult) =>
+        set(updateResult.available ? { updateResult, dismissedUpdateVersion: null } : { updateResult }),
       dismissUpdate: () =>
         set((state) =>
           state.updateResult?.version

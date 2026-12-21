@@ -1,8 +1,7 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
-import { SearchInput } from "../common/SearchInput";
-import { buildHostSearchText } from "../../lib/utils";
 import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
 import { PanelResizeHandle } from "../layout/PanelResizeHandle";
 import { useAppStore } from "../../store/app-store";
@@ -16,6 +15,7 @@ import {
 } from "../../store/broadcast-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { hostSupportsPortForwarding, type HostRecord } from "../../types/host";
+import { formatSessionConnectionState } from "../../types/session";
 import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
 import { EmptyState } from "../common/EmptyState";
 import { PortForwardPanel } from "./PortForwardPanel";
@@ -23,6 +23,7 @@ import { isBroadcastButtonDisabled, useBroadcastMembership } from "./broadcast-m
 import { selectLiveBroadcastPanes } from "./broadcast-participants";
 import { SplitLayout } from "./SplitLayout";
 import { TerminalPane } from "./TerminalPane";
+import { QuickConnectPanel } from "./QuickConnectPanel";
 import { TabContextMenu, type TabContextMenuPayload } from "./TabContextMenu";
 import { TerminalTabView } from "./TerminalTabView";
 
@@ -47,7 +48,6 @@ interface TerminalWorkspaceProps {
 
 export function TerminalWorkspace({ launchHost, requestedTabId, visible }: TerminalWorkspaceProps) {
   const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
-  const [quickConnectQuery, setQuickConnectQuery] = useState("");
   const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
   const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
   const narrowWorkspace = useSyncExternalStore(subscribeToSessionWidth, readNarrowSessionWorkspace, () => false);
@@ -117,17 +117,6 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   const reorderTab = useSessionsStore((state) => state.reorderTab);
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const allHosts = useHostsStore((state) => state.hosts);
-  const matchingHosts = useMemo(() => {
-    const normalizedQuery = quickConnectQuery.trim().toLowerCase();
-
-    if (!normalizedQuery) {
-      return allHosts;
-    }
-
-    return allHosts
-      .filter((host) => buildHostSearchText(host).includes(normalizedQuery));
-  }, [allHosts, quickConnectQuery]);
-  const quickConnectHosts = matchingHosts.slice(0, quickConnectQuery.trim() ? 8 : 6);
 
   useEffect(() => {
     if (!launchHost) {
@@ -398,63 +387,43 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
             </button>
           </div>
           <p className="mt-0.5 text-sm text-slate-400">
-            {activeHost ? formatHostAddress(activeHost) : "No active host"}
+            {activeHost ? (sandboxProtocol(activeHost.id) ? "SureForge Sandbox" : formatHostAddress(activeHost)) : "No active host"}
           </p>
 
-          {activeHost ? (
-            <p className="mt-1 text-footnote text-slate-400">{describeHostRuntime(activeHost)}</p>
-          ) : null}
-
-          <div className="mt-3 border-t border-slate-700/70 pt-2">
-            <h4 className="text-callout font-medium text-slate-200">Quick connect</h4>
-            <SearchInput
-              value={quickConnectQuery}
-              onChange={setQuickConnectQuery}
-              placeholder="Search hosts to connect"
-              className="mt-2"
-            />
-            <p className="mt-1 text-xs text-slate-400" role="status">
-              {quickConnectHosts.length} of {matchingHosts.length} hosts shown
-            </p>
-            <div className="mt-2 space-y-1.5">
-              {quickConnectHosts.length ? (
-                quickConnectHosts.map((host) => (
-                  <div
-                    key={host.id}
-                    className="flex items-center gap-1.5 border-b border-slate-700/60 px-1 py-1.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openSession(host)}
-                      className="min-w-0 flex-1 text-left transition hover:text-white"
-                    >
-                      <span className="block truncate text-[13px] font-medium text-slate-100">
-                        {host.label}
-                      </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-slate-500">
-                        {formatHostAddress(host)}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => duplicateSession(host)}
-                      className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-200 transition hover:border-slate-500 hover:text-white"
-                    >
-                      New
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <p className="rounded-[14px] border border-dashed border-slate-800 px-2.5 py-2 text-[11px] text-slate-500">
-                  No hosts match the quick-connect query.
-                </p>
-              )}
+          {activePane ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 px-2 py-0.5 text-[11px] text-slate-200"
+              >
+                <span
+                  aria-hidden="true"
+                  className={
+                    activePane.connectionState === "connected"
+                      ? "h-1.5 w-1.5 rounded-full bg-emerald-300"
+                      : activePane.connectionState === "error"
+                        ? "h-1.5 w-1.5 rounded-full bg-rose-300"
+                        : "h-1.5 w-1.5 rounded-full bg-amber-300"
+                  }
+                />
+                {formatSessionConnectionState(activePane.connectionState)}
+              </span>
             </div>
-          </div>
-
-          {activePane?.connectionError ? (
-            <p className="mt-2 break-words text-xs text-rose-200">{activePane.connectionError}</p>
           ) : null}
+          {activePane?.connectionError ? (
+            <p role="alert" className="mt-1 break-words text-xs text-rose-200">
+              {activePane.connectionError}
+            </p>
+          ) : null}
+          <QuickConnectPanel
+            hosts={allHosts}
+            onConnect={openSession}
+            onNewTab={duplicateSession}
+          />
+          {activeHost ? (
+            <p className="mt-1 text-footnote text-slate-400">{sandboxProtocol(activeHost.id) ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>
+          ) : null}
+
           <PortForwardPanel
             key={activePane?.id ?? "no-pane"}
             sessionId={activePane?.backendSessionId}
