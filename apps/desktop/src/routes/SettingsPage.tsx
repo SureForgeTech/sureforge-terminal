@@ -234,7 +234,8 @@ export function SettingsPage() {
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-400">
                 Save hosts, key references, trusted host keys, snippets, and reusable identities to a file.
-                When importing, review what to merge or replace. Applying an import closes open sessions.
+                When importing, review what to merge or replace. Applying an import clears open
+                session tabs, but a live connection can stay open.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

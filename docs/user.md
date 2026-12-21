@@ -40,7 +40,7 @@ flowchart TD
 
 ## Export Behavior
 
-- Hosts, keys, snippets, trusted host keys, and vault snapshot metadata are exportable
+- Hosts, key references, reusable identities, snippets, trusted host keys, and vault snapshot metadata are exportable; private key files are not
 - Runtime passwords and passphrases are not exportable
 - Vault imports adopt the incoming `vaultId` but keep the local device identity, which is the base
   for future sync and conflict handling.

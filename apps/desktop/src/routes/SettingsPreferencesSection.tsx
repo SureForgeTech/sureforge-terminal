@@ -146,7 +146,7 @@ export function SettingsPreferencesSection() {
           checked={sectionShortcutsEnabled} onChange={setSectionShortcutsEnabled} />
         <PreferenceSwitch title="Terminal screen reader support" description="Read terminal output through assistive technology."
           checked={terminalScreenReaderMode} onChange={setTerminalScreenReaderMode} />
-        <PreferenceSwitch title="Mask secrets in saved output previews" description="Looks for passwords and tokens while saving new output previews. Commands are saved as entered."
+        <PreferenceSwitch title="Mask secrets in saved output previews" description="Looks for passwords and tokens while saving new output previews. Commands are not masked."
           checked={redactCommandOutput} onChange={setRedactCommandOutput} />
         <PreferenceSwitch title="Native notifications" label="Enable native notifications" description="Notify me about disconnects and completed snippets in background tabs."
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
