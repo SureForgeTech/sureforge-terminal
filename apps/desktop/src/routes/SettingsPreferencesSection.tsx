@@ -159,8 +159,8 @@ export function SettingsPreferencesSection() {
           </button>
         </PreferenceRow>
         {!nativeRuntime && !demoModeEnabled ? (
-          <PreferenceRow title="Demo workspace" description="Try sample data and simulated connections in a separate tab.">
-            <a className="settings-button" href="/?demo=1" target="_blank" rel="noreferrer">Open demo workspace</a>
+          <PreferenceRow title="Demo workspace" description={<span id="settings-demo-state">Off in this tab, which uses your own hosts. The demo opens in a new tab with sample data and simulated connections.</span>}>
+            <a className="settings-button" href="/?demo=1" target="_blank" rel="noreferrer" aria-describedby="settings-demo-state">Open demo workspace</a>
           </PreferenceRow>
         ) : null}
         <PreferenceRow title="Help">

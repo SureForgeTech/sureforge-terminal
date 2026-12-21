@@ -146,7 +146,7 @@ export function SettingsPage() {
     <section className="tw-settings h-full min-h-0 overflow-auto">
       <div className="settings-layout">
         <nav className="settings-navigation" aria-label="Settings sections">
-          <a href="#settings-appearance">Appearance</a>
+          <a href="#settings-appearance">App appearance</a>
           <a href="#settings-terminal">Terminal appearance</a>
           <a href="#settings-behavior">Behavior</a>
           <a href="#settings-connections">Connections</a>
@@ -365,7 +365,7 @@ export function SettingsPage() {
             <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-3">
               <p className="text-[10px] uppercase tracking-[0.16em] text-slate-500">Export scope</p>
               <p className="mt-1 text-sm leading-5 text-slate-300">
-                Hosts, keys, snippets, known-host trust, vault metadata, and snapshot ancestry are included.
+                Hosts, key references, reusable identities, snippets, known-host trust, vault metadata, and snapshot ancestry are included.
               </p>
             </div>
             <div className="rounded-[16px] border border-slate-800 bg-slate-900/60 p-3">
