@@ -66,7 +66,7 @@ test("keeps demo inventory and sessions out of the live workspace", async ({ pag
   await expect(demo.getByText("mock · connected")).toBeVisible();
 
   await demo.getByRole("link", { name: /^Settings/ }).click();
-  await expect(demo.getByRole("button", { name: "Export config" })).toBeDisabled();
+  await expect(demo.getByRole("button", { name: "Export backup" })).toBeDisabled();
   await demo.getByRole("link", { name: "Leave demo" }).click();
   await expect(demo.getByText("Your inventory is empty")).toBeVisible();
   await expect(demo.getByRole("status", { name: "Demo mode" })).toHaveCount(0);
