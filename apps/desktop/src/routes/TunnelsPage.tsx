@@ -205,7 +205,11 @@ export function TunnelsPage() {
         ) : (
           <p className="text-sm text-slate-400">
             Connect an SSH host in{" "}
-            <Link to="/hosts" className="text-emerald-300 underline-offset-2 hover:underline">
+            <Link
+              autoFocus
+              to="/hosts"
+              className="text-emerald-300 underline-offset-2 hover:underline"
+            >
               Hosts
             </Link>{" "}
             to add a tunnel.
@@ -259,10 +263,16 @@ export function TunnelsPage() {
                 <span className="text-xs uppercase tracking-[0.16em] text-slate-400">
                   {forward.direction}
                 </span>
-                <span className="truncate font-mono text-[12px] text-slate-300">
+                <span
+                  title={`${forward.localHost}:${forward.localPort}`}
+                  className="truncate font-mono text-[12px] text-slate-300"
+                >
                   {forward.localHost}:{forward.localPort}
                 </span>
-                <span className="truncate font-mono text-[12px] text-slate-300">
+                <span
+                  title={`${forward.remoteHost}:${forward.remotePort}`}
+                  className="truncate font-mono text-[12px] text-slate-300"
+                >
                   {forward.remoteHost}:{forward.remotePort}
                 </span>
                 <div className="flex items-center justify-end">

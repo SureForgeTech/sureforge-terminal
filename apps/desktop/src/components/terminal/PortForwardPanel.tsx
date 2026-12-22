@@ -76,6 +76,7 @@ export function PortForwardPanel({ sessionId, disabled = false, onChange }: Port
       onChange?.();
     } catch (error) {
       await loadForwards();
+      onChange?.();
       setErrorMessage(errorMessageFromUnknown(error));
     }
   };
