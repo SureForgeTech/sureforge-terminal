@@ -6,9 +6,10 @@ import { errorMessageFromUnknown } from "../../lib/error-message";
 interface PortForwardPanelProps {
   sessionId?: string;
   disabled?: boolean;
+  onChange?: () => void;
 }
 
-export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPanelProps) {
+export function PortForwardPanel({ sessionId, disabled = false, onChange }: PortForwardPanelProps) {
   const [direction, setDirection] = useState<"local" | "remote">("local");
   const [localHost, setLocalHost] = useState("127.0.0.1");
   const [localPort, setLocalPort] = useState("15432");
@@ -60,6 +61,7 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
         sessionId,
       });
       await loadForwards();
+      onChange?.();
     } catch (error) {
       setErrorMessage(errorMessageFromUnknown(error));
     } finally {
@@ -71,8 +73,10 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
     try {
       await deleteLocalForward(id);
       await loadForwards();
+      onChange?.();
     } catch (error) {
       await loadForwards();
+      onChange?.();
       setErrorMessage(errorMessageFromUnknown(error));
     }
   };
@@ -98,6 +102,7 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
 
       <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
         <select
+          aria-label="Forward direction"
           value={direction}
           onChange={(event) => setDirection(event.target.value as "local" | "remote")}
           disabled={disabled || !sessionId}
@@ -107,6 +112,7 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
           <option value="remote">Remote forward</option>
         </select>
         <input
+          aria-label={direction === "local" ? "Local bind host" : "Local destination host"}
           value={localHost}
           onChange={(event) => setLocalHost(event.target.value)}
           placeholder={direction === "local" ? "Local bind host" : "Local destination host"}
@@ -114,6 +120,7 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
           className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40"
         />
         <input
+          aria-label={direction === "local" ? "Local bind port" : "Local destination port"}
           value={localPort}
           onChange={(event) => setLocalPort(event.target.value)}
           placeholder={direction === "local" ? "Local bind port" : "Local destination port"}
@@ -121,6 +128,7 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
           className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40"
         />
         <input
+          aria-label={direction === "local" ? "Remote destination host" : "Remote bind host"}
           value={remoteHost}
           onChange={(event) => setRemoteHost(event.target.value)}
           placeholder={direction === "local" ? "Remote destination host" : "Remote bind host"}
@@ -128,6 +136,7 @@ export function PortForwardPanel({ sessionId, disabled = false }: PortForwardPan
           className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-sm text-slate-100 outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40"
         />
         <input
+          aria-label={direction === "local" ? "Remote destination port" : "Remote bind port"}
           value={remotePort}
           onChange={(event) => setRemotePort(event.target.value)}
           placeholder={direction === "local" ? "Remote destination port" : "Remote bind port"}

@@ -15,9 +15,11 @@ it("shows a stop error and refreshes the removed forward", async () => {
     localPort: 42000, remoteHost: "localhost", remotePort: 443, createdAt: "",
   }] }).mockResolvedValue({ forwards: [] });
   vi.mocked(deleteLocalForward).mockRejectedValue(new Error("close failed"));
-  render(<PortForwardPanel sessionId="session" />);
+  const onChange = vi.fn();
+  render(<PortForwardPanel sessionId="session" onChange={onChange} />);
   expect(await screen.findByText("localhost:42000")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
   expect(await screen.findByText("close failed")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(onChange).toHaveBeenCalledOnce();
 });
