@@ -68,6 +68,6 @@ it.each([
 ] as const)("does not offer to run a step in a %s pane that cannot take it", (state, hostId, reason) => {
   const { queued, button } = openSession(state, hostId);
   expect(button.disabled).toBe(true);
-  expect(screen.getByText(new RegExp(reason))).toBeTruthy();
+  expect(screen.getByText(reason, { exact: false })).toBeTruthy();
   expect(queued()).toEqual([]);
 });
