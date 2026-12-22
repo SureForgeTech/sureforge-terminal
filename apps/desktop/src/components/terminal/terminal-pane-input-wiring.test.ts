@@ -280,6 +280,7 @@ describe("#756 command-mark jumps", () => {
       container,
       notifyClipboard: vi.fn(),
       onNextCommand,
+      onPasteRequest: vi.fn(),
       onPreviousCommand,
       requestContextMenu: vi.fn(),
       runMockCommand: vi.fn(),
