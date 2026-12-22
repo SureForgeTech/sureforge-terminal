@@ -70,21 +70,27 @@ test.describe("hosts page", () => {
     await expect(confirmation).toHaveCount(0);
   });
 
-  test("Add host: empty Label keeps Create host disabled (form-validation regression guard)", async ({
+  test("Add host: an invalid form submits nothing and explains why (form-validation regression guard)", async ({
     page,
   }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Add host" }).click();
-    // Label is empty by default — Create button must be disabled until
-    // the user supplies one.
-    await expect(page.getByRole("button", { name: "Create host" })).toBeDisabled();
+    const submit = page.getByRole("button", { name: "Create host" });
+    // Submitting is available so an attempt can explain what is missing,
+    // but it must never save an invalid host.
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByRole("heading", { name: "Add Host" })).toBeVisible();
+    await expect(page.getByText("A label is required.")).toBeVisible();
+    await expect(page.getByText("A hostname is required.")).toBeVisible();
+    // A username is required for SSH too: no "root" is assumed anywhere.
+    await expect(page.getByText("A username is required.")).toBeVisible();
+    await expect(page.getByPlaceholder("Production Gateway")).toBeFocused();
+
     await page.getByPlaceholder("Production Gateway").fill("L");
     await page.getByPlaceholder("bastion.acme.internal").fill("h");
-    // A username is required for SSH too: no "root" is assumed anywhere,
-    // so the form stays invalid until one is typed.
-    await expect(page.getByRole("button", { name: "Create host" })).toBeDisabled();
     await page.getByPlaceholder("ops").fill("u");
-    await expect(page.getByRole("button", { name: "Create host" })).toBeEnabled();
+    await expect(page.getByText(/fields still need attention/)).toHaveCount(0);
   });
 
   test("Edit existing host shows the populated form", async ({ page }) => {
@@ -212,8 +218,13 @@ test.describe("hosts page", () => {
     );
     await expect(editor.getByPlaceholder("ops")).toHaveValue("deploy");
     await expect(editor.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
-    await expect(editor.getByText("Choose how to sign in: Password or Private key.")).toBeVisible();
-    await expect(editor.getByRole("button", { name: "Create host" })).toBeDisabled();
+    // The sign-in error waits for interaction, then names the field.
+    await expect(editor.getByText("Choose how to sign in: Password or Private key.")).toHaveCount(0);
+    await editor.getByRole("combobox", { name: /^Auth method/ }).selectOption("privateKey");
+    await expect(editor.getByText("Add the private key path for this host.")).toBeVisible();
+    // Submitting without the key path keeps the editor open and saves nothing.
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeVisible();
     await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
 
     await editor.getByRole("button", { name: "Cancel" }).click();

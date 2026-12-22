@@ -1,0 +1,1 @@
+- [FIX] Keep the welcome tip off host editor controls, focus the first field, and delay validation errors until interaction (#689)

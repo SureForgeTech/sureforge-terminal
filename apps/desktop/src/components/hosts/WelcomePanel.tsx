@@ -56,7 +56,12 @@ export function WelcomePanel({ onAddHost, onImportSshConfig }: WelcomePanelProps
 
       <button
         type="button"
-        onClick={onAddHost}
+        onClick={(event) => {
+          // Keep the trigger focused: on macOS a mouse click does not focus a
+          // button, and the editor returns focus here when it closes (#689).
+          event.currentTarget.focus();
+          onAddHost();
+        }}
         className="rounded-control bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300"
       >
         Add a host manually

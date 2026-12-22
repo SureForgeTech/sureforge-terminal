@@ -5,8 +5,8 @@
 // rail, so it now dismisses on the first real route change — with one
 // exception: the index route's "/" → "/hosts" startup redirect fires
 // while the shell is still booting and must not kill the tour instantly.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Fragment, createElement } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Fragment, createElement, useState } from "react";
 import {
   MemoryRouter,
   Navigate,
@@ -102,5 +102,51 @@ describe("FirstRunTour route dismissal", () => {
     // A remount (e.g. the shell re-rendering) must not resurrect it.
     renderTourApp("/hosts");
     expect(screen.queryByRole("status", { name: tourName })).toBeNull();
+  });
+
+  it("steps aside while a modal is open and comes back when it closes (#689)", async () => {
+    function ModalHost() {
+      const [open, setOpen] = useState(false);
+      return createElement(
+        Fragment,
+        null,
+        createElement(
+          "button",
+          { type: "button", onClick: () => setOpen((value) => !value) },
+          open ? "Close modal" : "Open modal"
+        ),
+        open
+          ? createElement(
+              "div",
+              { role: "dialog", "aria-modal": "true", "aria-label": "Fixture modal" },
+              "Modal body"
+            )
+          : null
+      );
+    }
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/hosts"] },
+        createElement(
+          Fragment,
+          null,
+          createElement(FirstRunTour),
+          createElement(ModalHost)
+        )
+      )
+    );
+    expect(screen.getByRole("status", { name: tourName })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open modal" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: tourName })).toBeNull()
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status", { name: tourName })).toBeTruthy()
+    );
   });
 });

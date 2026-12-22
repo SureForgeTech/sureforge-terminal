@@ -179,4 +179,36 @@ test.describe("T05: FirstRunTour", () => {
     await page.getByRole("button", { name: "All keyboard shortcuts" }).click();
     await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   });
+
+  test("the tour stays out of the Add Host form at 960 × 600 (#689)", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await openLiveWorkspace(page);
+    const tour = page.getByRole("status", { name: "First-run tour" });
+    await expect(tour).toBeVisible();
+
+    const add = page.getByRole("button", { name: "Add a host manually" });
+    await add.click();
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await expect(editor).toBeVisible();
+    await expect(tour).toHaveCount(0);
+    // Focus starts on the first editable field, not the close button.
+    await expect(editor.getByPlaceholder("Production Gateway")).toBeFocused();
+    // Errors wait for interaction.
+    await expect(editor.getByText("A label is required.")).toHaveCount(0);
+    await expect(editor.getByRole("button", { name: "Create host" })).toBeEnabled();
+
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(add).toBeFocused();
+    await expect(tour).toBeVisible();
+
+    // Keyboard path: open with Enter, leave with Escape.
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await expect(editor).toBeVisible();
+    await expect(tour).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+    await expect(add).toBeFocused();
+  });
 });
