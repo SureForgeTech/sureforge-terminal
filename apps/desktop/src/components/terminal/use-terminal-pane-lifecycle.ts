@@ -201,7 +201,15 @@ export function useTerminalPaneLifecycle({
       screenReaderMode: screenReaderModeRef.current,
       // #756: decorations (the failure mark) are a proposed API.
       allowProposedApi: true,
-      linkHandler: { activate: (_event, address) => onLinkRequest(address) },
+      linkHandler: {
+        activate: (event, address) => {
+          // The library also reports the context-menu click and the end of a
+          // drag that selected the link's text.
+          if (event.button === 0 && !event.ctrlKey && !terminal.hasSelection()) {
+            onLinkRequest(address);
+          }
+        },
+      },
     });
     const commandJumps = installCommandMarks(terminal);
     commandJumpsRef.current = commandJumps;

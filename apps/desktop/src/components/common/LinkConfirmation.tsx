@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openTerminalLink, type TerminalLink } from "../../lib/terminal-link";
 import { Modal } from "./Modal";
+
+// The dialog covers the terminal, so a remote program can place a link where
+// the open button will appear. The button stays off for longer than a
+// double-click, so the click that raised the dialog cannot also accept it.
+export const OPEN_DELAY_MS = 800;
 
 interface LinkConfirmationProps {
   link: TerminalLink;
@@ -11,13 +16,25 @@ interface LinkConfirmationProps {
 export function LinkConfirmation({ link, onClose }: LinkConfirmationProps) {
   const [failed, setFailed] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [ready, setReady] = useState(false);
+  const shown = useRef(true);
+
+  useEffect(() => {
+    shown.current = true;
+    const timer = window.setTimeout(() => setReady(true), OPEN_DELAY_MS);
+    return () => {
+      shown.current = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const open = async () => {
     setFailed(false);
     setOpening(true);
     try {
       await openTerminalLink(link);
-      onClose();
+      // Closed while it was opening: a newer dialog may be showing by now.
+      if (shown.current) onClose();
     } catch {
       setFailed(true);
       setOpening(false);
@@ -43,8 +60,10 @@ export function LinkConfirmation({ link, onClose }: LinkConfirmationProps) {
           </button>
           <button
             type="button"
-            disabled={opening}
-            onClick={() => void open()}
+            disabled={!ready || opening}
+            onClick={(event) => {
+              if (event.detail <= 1) void open();
+            }}
             className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:opacity-40"
           >
             Open in browser

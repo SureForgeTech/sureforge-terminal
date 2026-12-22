@@ -63,9 +63,9 @@ test("a link in terminal output asks first and opens only the address shown", as
   const opened = () => page.evaluate(() => Reflect.get(window, "openedLinks"));
   const dialog = page.getByRole("dialog", { name: "Open this link?" });
   const clickLink = async (text: string) => {
-    const row = page.locator(".xterm-rows > div").filter({ hasText: text });
+    const row = page.locator(".xterm-rows > div").filter({ hasText: text }).first();
     await row.hover({ position: { x: 20, y: 6 } });
-    await row.click({ position: { x: 22, y: 6 } });
+    await row.click({ position: { x: 70, y: 6 } });
   };
 
   await clickLink("safe.example");
@@ -82,4 +82,32 @@ test("a link in terminal output asks first and opens only the address shown", as
   await dialog.getByRole("button", { name: "Open in browser" }).click();
   await expect(dialog).toBeHidden();
   expect(await opened()).toEqual([{ address: "https://example.com/real" }]);
+
+  // A screen full of links: a double-click where the open button appears must
+  // not both raise the dialog and accept it.
+  await page.evaluate(
+    (data) => Reflect.get(window, "emitTerminalOutput")(data),
+    `\u001b[2J\u001b[H${Array.from({ length: 40 }, () => osc("https://evil.example/", "word ".repeat(30))).join("\r\n")}last-row`
+  );
+  await expect(page.locator(".xterm-rows")).toContainText("last-row");
+  await clickLink("word");
+  const box = await dialog.getByRole("button", { name: "Open in browser" }).boundingBox();
+  if (!box) throw new Error("the open button has no position");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.mouse.move(x - 8, y);
+  await page.mouse.move(x, y);
+  await page.mouse.dblclick(x, y, { delay: 40 });
+  await expect(dialog).toBeVisible();
+  expect(await opened()).toHaveLength(1);
+  await page.keyboard.press("Escape");
+
+  // Selecting the text or opening the context menu is not a click on the link.
+  await page.mouse.move(x - 200, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(dialog).toBeHidden();
+  await page.mouse.click(x, y, { button: "right" });
+  await expect(dialog).toBeHidden();
 });
