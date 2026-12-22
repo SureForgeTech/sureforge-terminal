@@ -1,0 +1,1 @@
+- [FEATURE] Prepare, review, and copy a short handoff from a Sandbox agent tab. (#725)
