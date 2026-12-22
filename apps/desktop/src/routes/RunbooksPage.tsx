@@ -404,7 +404,7 @@ export function RunbooksPage() {
 
                 {!activePane ? (
                   <p className="mt-2 text-xs text-amber-200/90">
-                    Open a session to run this runbook. <Link to="/sessions" className="underline">Go to Sessions</Link>
+                    Open a session to run this runbook. <Link to="/hosts" className="underline">Go to Hosts</Link>
                   </p>
                 ) : runStatus ? (
                   <p className="mt-2 text-xs text-slate-400">{runStatus}</p>

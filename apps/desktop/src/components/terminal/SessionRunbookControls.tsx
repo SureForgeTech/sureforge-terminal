@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useRunbooksStore } from "../../store/runbooks-store";
 import { useSessionsStore } from "../../store/sessions-store";
@@ -9,6 +9,15 @@ export function SessionRunbookControls({ runbookId, onClose }: { runbookId: stri
   const tab = useSessionsStore((state) => state.tabs.find((entry) => entry.id === state.activeTabId));
   const pane = useSessionsStore((state) => tab ? state.panes[tab.activePaneId] : undefined);
   const [status, setStatus] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
+
+  // Returning to Sessions focuses the terminal. Take focus after that, on the
+  // panel rather than the run button, so a held Enter cannot run a step.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => panelRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   const step = runbook?.steps[runbook.nextStepIndex];
   const paneLabel = tab && pane
     ? tab.paneIds.length > 1 ? `${tab.title} · pane ${tab.paneIds.indexOf(pane.id) + 1}` : tab.title
@@ -23,13 +32,19 @@ export function SessionRunbookControls({ runbookId, onClose }: { runbookId: stri
       setStatus("The session or next step changed. Check the target and try again.");
       return;
     }
-    setStatus(runNextStep(runbookId)
-      ? `Queued step ${runbook.nextStepIndex + 1} in ${paneLabel}.`
-      : "No step was queued.");
+    if (!runNextStep(runbookId)) {
+      setStatus("No step was queued.");
+      return;
+    }
+    setStatus(`Queued step ${runbook.nextStepIndex + 1} in ${paneLabel}.`);
+    if (runbook.nextStepIndex + 1 >= runbook.steps.length) {
+      // The run button goes away with the last step.
+      panelRef.current?.focus();
+    }
   };
 
   return (
-    <section aria-label="Runbook beside terminal" className="rounded-control border border-slate-700 px-3 py-2">
+    <section ref={panelRef} tabIndex={-1} aria-label="Runbook beside terminal" className="rounded-control border border-slate-700 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{runbook?.name ?? "Runbook unavailable"}</h2>
         <div className="flex gap-2">

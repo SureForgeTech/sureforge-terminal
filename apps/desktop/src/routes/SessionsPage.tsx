@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { SessionRunbookControls } from "../components/terminal/SessionRunbookControls";
 import { TerminalWorkspace } from "../components/terminal/TerminalWorkspace";
@@ -7,7 +7,17 @@ import { useSessionsStore } from "../store/sessions-store";
 
 export function SessionsPage({ visible }: { visible: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const runbookId = visible ? searchParams.get("runbook") : null;
+  const requestedRunbookId = visible ? searchParams.get("runbook") : null;
+  // The address only opens the panel. Every way of switching sessions rewrites
+  // the address, so the open runbook is kept here until it is closed.
+  const [seenRunbookId, setSeenRunbookId] = useState<string | null>(null);
+  const [runbookId, setRunbookId] = useState<string | null>(null);
+  if (requestedRunbookId !== seenRunbookId) {
+    setSeenRunbookId(requestedRunbookId);
+    if (requestedRunbookId) {
+      setRunbookId(requestedRunbookId);
+    }
+  }
   const hostId = visible ? searchParams.get("hostId") : null;
   const tabId = visible ? searchParams.get("tabId") : null;
   const selectedHost = useHostsStore((state) =>
@@ -22,7 +32,8 @@ export function SessionsPage({ visible }: { visible: boolean }) {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-2.5">
-      {runbookId ? <SessionRunbookControls runbookId={runbookId} onClose={() => {
+      {runbookId ? <SessionRunbookControls key={runbookId} runbookId={runbookId} onClose={() => {
+        setRunbookId(null);
         setSearchParams((params) => {
           const next = new URLSearchParams(params);
           next.delete("runbook");
