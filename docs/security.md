@@ -59,7 +59,8 @@ This list was made by reading the code, not by watching network traffic.
   active tab makes up to five attempts in a row; an SSH session in a background tab can make more.
   Sandbox tabs are not retried.
 - Links, such as the Help menu item or a link in terminal output, are used only when a person selects
-  them. Offline mode does not block them.
+  them. Offline mode does not block them. A link in terminal output shows its full address and asks
+  before it opens in the default browser, and only `http` and `https` addresses can be opened.
 - Offline mode stops new update checks and update installs. It leaves reconnects and every connection
   a person opens running. It cannot stop an update check or install already running when it is turned
   on.

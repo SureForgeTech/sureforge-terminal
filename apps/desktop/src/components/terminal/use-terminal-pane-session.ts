@@ -32,6 +32,7 @@ interface UseTerminalPaneSessionOptions {
   terminalFontSize: number;
   /** #755: a risky paste is held until the user confirms it. */
   onPasteRequest: (request: PendingPaste) => void;
+  onLinkRequest: (address: string) => void;
   /** #756: the live terminal's command-mark jumps, for the context menu. */
   commandJumpsRef: MutableRefObject<CommandMarkJumps | null>;
 }
@@ -43,6 +44,7 @@ export function useTerminalPaneSession({
   terminalFontStack,
   terminalFontSize,
   onPasteRequest,
+  onLinkRequest,
   commandJumpsRef,
 }: UseTerminalPaneSessionOptions) {
   const {
@@ -232,6 +234,7 @@ export function useTerminalPaneSession({
     nativeBridgeEnabled,
     pane,
     onPasteRequest,
+    onLinkRequest,
     pendingSecretsNoticeShownRef,
     // The broadcast works on panes, not on hosts: a host can be open in two
     // panes at once, and each pane takes part in its own right.

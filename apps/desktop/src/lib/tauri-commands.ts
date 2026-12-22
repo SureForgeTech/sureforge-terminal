@@ -114,6 +114,10 @@ export interface TauriCommands {
     request: IdentityPassphraseRequest;
     response: void;
   };
+  "terminal_workspace_open_web_link": {
+    request: { address: string };
+    response: void;
+  };
   "terminal_workspace_set_dock_badge": {
     request: { count: number | null };
     response: void;
