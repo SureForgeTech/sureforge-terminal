@@ -234,20 +234,6 @@ export function AppShell({ renderSessions }: AppShellProps) {
           // imperative trigger is queued for P2.
           navigate("/hosts");
           break;
-        case "menu:help":
-          // M10 / #92: open the project README in the user's default
-          // browser. window.open works in both Tauri 2 webviews and
-          // the browser preview — Tauri 2 routes external URLs through
-          // the OS handler by default. Offline help bundle is the
-          // future surface but this stops being a dead menu item.
-          if (typeof window !== "undefined") {
-            window.open(
-              "https://github.com/ABD-Enterprises/terminal-workspace#readme",
-              "_blank",
-              "noopener,noreferrer"
-            );
-          }
-          break;
         default:
           // Unknown ids should be a no-op (forwards-compat for new menu
           // items added on the Rust side before the renderer learns about
