@@ -11,11 +11,48 @@ test.describe("transfers page", () => {
     await expect(page.getByRole("button", { name: /deploy\.log/ }).first()).toBeVisible();
   });
 
-  test("Active host selector + Open terminal + Edit host present", async ({ page }) => {
+  test("Remote host selector + Open terminal + Edit host present", async ({ page }) => {
     await page.goto("/transfers");
-    await expect(page.getByText("Active host", { exact: true })).toBeVisible();
+    await expect(page.getByText("Remote host", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open terminal" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit host" })).toBeVisible();
+  });
+
+  test("file navigation, download and actions are clear at 960 × 600", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await page.goto("/transfers");
+
+    const pathInput = page.getByRole("textbox", { name: "Remote path" });
+    await expect(pathInput).toHaveValue("/srv");
+    await expect(page.getByText(/Remote files · /)).toBeVisible();
+    await expect(page.getByText("Download saves the file to your Downloads folder on this Mac.")).toBeVisible();
+
+    // Navigation group: opening a folder moves the one shown path.
+    const browser = page.getByTestId("sftp-file-browser");
+    await browser.getByRole("button", { name: /apps/ }).dblclick();
+    await expect(pathInput).toHaveValue("/srv/apps");
+    await page.getByRole("button", { name: "Up", exact: true }).click();
+    await expect(pathInput).toHaveValue("/srv");
+
+    // Download a selected file; the queue records it, not just the file row.
+    await browser.getByRole("button", { name: /deploy\.log/ }).click();
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    const queued = page.locator("article").filter({ hasText: "deploy.log" });
+    await expect(queued).toHaveCount(1);
+    await expect(queued).toContainText("download");
+    await expect(queued).toContainText("completed");
+
+    // Rename and Delete are reachable from the keyboard, in order.
+    await pathInput.focus();
+    const reached: string[] = [];
+    for (let step = 0; step < 15 && !reached.includes("Delete"); step += 1) {
+      await page.keyboard.press("Tab");
+      reached.push(
+        (await page.evaluate(() => document.activeElement?.textContent?.trim())) ?? ""
+      );
+    }
+    expect(reached).toContain("Rename");
+    expect(reached).toContain("Delete");
   });
 
   test("Open terminal navigates to /sessions for the active host", async ({ page }) => {
