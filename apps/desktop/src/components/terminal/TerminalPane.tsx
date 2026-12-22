@@ -217,7 +217,11 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-slate-100">{host.label}</p>
               <p className="truncate text-xs text-slate-500">
-                {sandbox ? <SandboxWorkspaceLine conversation={host.sandboxConversation} /> : formatHostAddress(host)}
+                {!sandbox
+                  ? formatHostAddress(host)
+                  : sandbox === "sandbox-check" || sandbox === "sandbox-cursor-login"
+                    ? "SureForge Sandbox"
+                    : <SandboxWorkspaceLine conversation={host.sandboxConversation} />}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

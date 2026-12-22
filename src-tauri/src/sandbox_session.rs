@@ -4,12 +4,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     io::{Read, Write},
-    os::unix::fs::PermissionsExt,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::mpsc::{self, RecvTimeoutError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::ipc_error::IpcError;
@@ -20,7 +20,9 @@ const UNAVAILABLE: &str =
     "Install SureForge Sandbox on this Mac, then reconnect. Its oss-lane launcher is missing or unavailable.";
 /// The launcher gives up after about 22 seconds; this only bounds a hung one.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(40);
-const QUERY_REPLY_LIMIT: u64 = 1024 * 1024;
+const QUERY_REPLY_LIMIT: usize = 1024 * 1024;
+const QUERY_POLL: Duration = Duration::from_millis(50);
+const QUERY_DRAIN: Duration = Duration::from_millis(500);
 
 /// Names one conversation inside the Sandbox. Both values come from the
 /// launcher's own list and go back to it unchanged; it refuses to open the
@@ -77,7 +79,7 @@ pub(crate) fn is_sandbox_protocol(protocol: &str) -> bool {
 /// conversation. Any other code keeps the general message.
 pub(crate) fn conversation_exit_message(code: u32) -> Option<&'static str> {
     Some(match code {
-        2 => "This Sandbox version cannot reopen a conversation. Update SureForge Sandbox, then try again.",
+        2 => "Sandbox did not accept this conversation. If it never opened, update SureForge Sandbox, then try again.",
         80 => "Sandbox no longer has this conversation. Choose another one from Agent sessions.",
         81 => "This conversation now belongs to a different folder, so it was not opened. Open it again from Agent sessions.",
         82 => "The folder this conversation used is gone, so it was not opened.",
@@ -284,6 +286,7 @@ fn query_launcher(
     request: &str,
     timeout: Duration,
 ) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
     let mut child = Command::new(launcher)
         .args(["session", "--json"])
         .env_clear()
@@ -293,10 +296,12 @@ fn query_launcher(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        // Its own group, so stopping a hung launcher also stops its helpers.
+        .process_group(0)
         .spawn()
         .ok()?;
     let mut stdin = child.stdin.take()?;
-    let stdout = child.stdout.take()?;
+    let mut stdout = child.stdout.take()?;
     // A launcher that exits without reading closes the pipe; its reply, if
     // any, still decides the outcome.
     let _ = stdin.write_all(request.as_bytes());
@@ -304,23 +309,48 @@ fn query_launcher(
 
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let mut reply = Vec::new();
-        let read = stdout.take(QUERY_REPLY_LIMIT + 1).read_to_end(&mut reply);
-        let _ = sender.send(read.ok().map(|_| reply));
+        let mut chunk = [0u8; 8192];
+        while let Ok(count @ 1..) = stdout.read(&mut chunk) {
+            if sender.send(chunk[..count].to_vec()).is_err() {
+                break;
+            }
+        }
     });
-    let reply = receiver.recv_timeout(timeout).ok().flatten();
-    if reply.is_none()
-        || reply
-            .as_ref()
-            .is_some_and(|raw| raw.len() as u64 > QUERY_REPLY_LIMIT)
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
+
+    let mut reply = Vec::new();
+    let mut closed = false;
+    let mut exited_at = None;
+    loop {
+        match receiver.recv_timeout(QUERY_POLL) {
+            Ok(chunk) => reply.extend(chunk),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                closed = true;
+                thread::sleep(QUERY_POLL);
+            }
+        }
+        if exited_at.is_none() && matches!(child.try_wait(), Ok(Some(_))) {
+            exited_at = Some(Instant::now());
+        }
+        // The launcher reports a refusal with exit 1 and a readable reply. A
+        // helper it leaves running can hold the output open, so a finished
+        // launcher only gets a moment more.
+        if exited_at.is_some_and(|at| closed || at.elapsed() > QUERY_DRAIN) {
+            return (reply.len() <= QUERY_REPLY_LIMIT).then_some(reply);
+        }
+        if reply.len() > QUERY_REPLY_LIMIT || Instant::now() >= deadline {
+            if exited_at.is_none() {
+                // Not waited for yet, so the group's id cannot be reused.
+                let _ = Command::new("/bin/kill")
+                    .args(["-KILL", "--", &format!("-{}", child.id())])
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
     }
-    // The launcher reports a refusal with exit 1 and a readable reply.
-    let _ = child.wait();
-    reply
 }
 
 fn home_directory() -> Option<PathBuf> {
@@ -602,5 +632,22 @@ JSON"#,
 
         install(&home, "exec /usr/bin/yes");
         assert!(query_launcher(&launcher, home.path(), "{}", Duration::from_secs(20)).is_none());
+
+        // Closes its output but never exits.
+        install(&home, "exec >&-; exec sleep 30");
+        let started = std::time::Instant::now();
+        assert!(query_launcher(&launcher, home.path(), "{}", Duration::from_millis(500)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_helper_left_running_does_not_hide_a_finished_reply() {
+        let home = TestHome::new();
+        install(&home, "sleep 5 &\nprintf done");
+        let launcher = installed_launcher(home.path()).unwrap();
+        let started = std::time::Instant::now();
+        let reply = query_launcher(&launcher, home.path(), "{}", Duration::from_secs(20));
+        assert_eq!(reply.as_deref(), Some(b"done".as_slice()));
+        assert!(started.elapsed() < Duration::from_secs(4));
     }
 }

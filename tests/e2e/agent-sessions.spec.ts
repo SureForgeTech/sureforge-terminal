@@ -121,6 +121,33 @@ test("opens one exact conversation and resumes the right one after a restart", a
   await expect(page.getByRole("region", { name: "Sandbox workspace" })).toContainText("now reports another folder");
 });
 
+test("a conversation that moved can be opened again from the list", async ({ page }) => {
+  await stubSandbox(page);
+  await page.goto("/hosts");
+  const reply = (directory: string) => ({
+    status: "ok",
+    opencodeVersion: "2.5.1",
+    sessions: [conversation("ses_first1", "Fix login", directory, "main")],
+  });
+  await setReply(page, reply("/workspace/a"));
+  const dialog = page.getByRole("dialog", { name: "Agent sessions" });
+  await page.getByRole("button", { name: "Agent sessions" }).click();
+  await dialog.getByRole("button", { name: "Open: Fix login" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+
+  await page.evaluate(() => Reflect.get(window, "failSession")("It now belongs to a different folder."));
+  await expect(page.getByRole("alert").filter({ hasText: "different folder" }).first()).toBeVisible();
+  await setReply(page, reply("/workspace/c"));
+  await page.getByRole("button", { name: "Agent sessions" }).click();
+  await dialog.getByRole("button", { name: "Open: Fix login" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveCount(1);
+  expect(await opened(page)).toEqual([
+    { sessionId: "ses_first1", directory: "/workspace/a" },
+    { sessionId: "ses_first1", directory: "/workspace/c" },
+  ]);
+});
+
 test("explains a Sandbox that cannot answer", async ({ page }) => {
   await stubSandbox(page);
   await page.goto("/hosts");

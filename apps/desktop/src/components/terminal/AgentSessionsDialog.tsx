@@ -32,6 +32,8 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
   const tabs = useSessionsStore((state) => state.tabs);
   const openSession = useSessionsStore((state) => state.openSession);
   const selectTab = useSessionsStore((state) => state.selectTab);
+  const closeTab = useSessionsStore((state) => state.closeTab);
+  const panes = useSessionsStore((state) => state.panes);
 
   useEffect(() => {
     void refresh();
@@ -74,6 +76,15 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
           {sessions.map((session) => {
             const conversation = conversationFromSummary(session);
             const tab = tabs.find(({ hostId }) => hostId === conversationHostId(session.sessionId));
+            // A tab that is not running and points at another folder, or at
+            // nothing usable, can only be refused again: open a fresh one.
+            const outdatedTab =
+              tab &&
+              conversation &&
+              tab.sandboxConversation?.directory !== conversation.directory &&
+              tab.paneIds.every((id) => !["connected", "connecting"].includes(panes[id]?.connectionState ?? ""))
+                ? tab
+                : undefined;
             const title = conversationTitle(session.title);
             return (
               <li
@@ -84,10 +95,14 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
                   <p className="truncate text-sm font-medium text-slate-100">{title}</p>
                   <p className="truncate text-xs text-slate-400">{describePlace(session)}</p>
                   <p className="truncate font-mono text-[11px] text-slate-400">
-                    {session.directory ? plainText(session.directory) : "Folder unknown, so it cannot be opened from here"}
+                    {conversation
+                      ? conversation.directory
+                      : session.directory
+                        ? "Its folder name has hidden characters, so it cannot be opened from here"
+                        : "Folder unknown, so it cannot be opened from here"}
                   </p>
                 </div>
-                {tab ? (
+                {tab && !outdatedTab ? (
                   <button
                     type="button"
                     aria-label={`Go to tab: ${title}`}
@@ -105,7 +120,9 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
                     aria-label={`Open: ${title}`}
                     disabled={!conversation}
                     onClick={() => {
-                      if (conversation) show(openSession(sandboxConversationHost(conversation)));
+                      if (!conversation) return;
+                      if (outdatedTab) closeTab(outdatedTab.id);
+                      show(openSession(sandboxConversationHost(conversation)));
                     }}
                     className="tw-workspace-action shrink-0"
                   >

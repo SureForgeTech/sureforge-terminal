@@ -72,10 +72,10 @@ export function AppShell({ renderSessions }: AppShellProps) {
   useAutoUpdateCheck();
   // #765: deep-link URLs from the native shell reach the app-control channel.
   useAppControlRequests();
-  useSandboxSessionsSync();
 
   const location = useLocation();
   const sessionsVisible = useMatch("/sessions") !== null;
+  useSandboxSessionsSync(sessionsVisible);
   const toggleSidebar = (collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
     window.requestAnimationFrame(() => {
