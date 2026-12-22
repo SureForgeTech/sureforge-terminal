@@ -44,14 +44,13 @@ export function useLaunchHostFromUrl(
     }
     attemptedHostId.current = launchHost.id;
 
-    let cancelled = false;
+    // No cancellation flag: with one attempt per selection there is nothing
+    // to supersede, and cancelling on a dependency change would silence this
+    // failure warning the moment an unrelated tab changed the list.
     void launchHostSession(launchHost).then((result) => {
-      if (!cancelled && !result.ok && result.errorMessage) {
+      if (!result.ok && result.errorMessage) {
         console.warn(`[sessions] ${result.errorMessage}`);
       }
     });
-    return () => {
-      cancelled = true;
-    };
   }, [launchHost, selectTab, tabs]);
 }

@@ -178,6 +178,58 @@ describe("launchHostSession per-host mutex (M07)", () => {
     expect(duplicateSessionMock).toHaveBeenCalledTimes(1);
   });
 
+  it("returns the shared failure to a newTab joiner without opening any tab", async () => {
+    // The joiner must see the in-flight launch's own result when it fails: no
+    // retry loop, no tab opened, no second scan.
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    let resolveTrust: (value: { ok: true } | { ok: false; reason: string }) => void =
+      () => undefined;
+    vi.mocked(ensureTrustedHostKey).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveTrust = resolve as typeof resolveTrust))
+    );
+    duplicateSessionMock.mockClear();
+    openSessionMock.mockClear();
+
+    const ordinary = launchHostSession(host("a"));
+    const joining = launchHostSession(host("a"), { newTab: true });
+    expect(ensureTrustedHostKey).toHaveBeenCalledTimes(1);
+
+    resolveTrust({ ok: false, reason: "scan-failed" });
+    const [first, second] = await Promise.all([ordinary, joining]);
+
+    expect(first.ok).toBe(false);
+    expect(second).toEqual(first);
+    expect(openSessionMock).not.toHaveBeenCalled();
+    expect(duplicateSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("persists once when a draft caller with newTab joins an in-flight launch", async () => {
+    // persistHost callers keep join semantics: the draft is saved by the
+    // in-flight launch exactly once, and the joiner shares its result instead
+    // of running a second launch that could persist twice.
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    let resolveTrust: (value: { ok: true }) => void = () => undefined;
+    vi.mocked(ensureTrustedHostKey).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveTrust = resolve as typeof resolveTrust))
+    );
+    const persistHost = vi.fn((draft: HostRecord) => ({ ...draft, id: "saved-host" }));
+    duplicateSessionMock.mockClear();
+    openSessionMock.mockClear();
+
+    const first = launchHostSession(host("a"), { persistHost });
+    const second = launchHostSession(host("a"), { persistHost, newTab: true });
+    expect(ensureTrustedHostKey).toHaveBeenCalledTimes(1);
+
+    resolveTrust({ ok: true });
+    const [r1, r2] = await Promise.all([first, second]);
+
+    expect(r1).toEqual({ ok: true, tabId: "tab-123" });
+    expect(r2).toEqual(r1);
+    expect(persistHost).toHaveBeenCalledTimes(1);
+    expect(openSessionMock).toHaveBeenCalledTimes(1);
+    expect(duplicateSessionMock).not.toHaveBeenCalled();
+  });
+
   it("clears the mutex when ensureTrustedHostKey rejects", async () => {
     // A throwing trust scan used to reject out of launchHostSession. None of
     // the call sites have a try/catch, so that surfaced as an unhandled
