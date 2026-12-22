@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { AutomationHistory } from "../components/runbooks/AutomationHistory";
+import { describeStepTarget, ignoreHeldKey, isFollowUpClick } from "../lib/runbook-step";
+import { sandboxProtocol } from "../lib/sandbox-targets";
 import { formatRelativeTime } from "../lib/utils";
 import { useRunbooksStore } from "../store/runbooks-store";
 import { useSessionsStore } from "../store/sessions-store";
@@ -47,6 +49,11 @@ export function RunbooksPage() {
   // the one `activeTabId` names, and a runbook can only run into its pane.
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const activePane = activeTab ? panes[activeTab.activePaneId] : undefined;
+
+  const targetLabel =
+    activeTab && activePane && !sandboxProtocol(activePane.hostId)
+      ? describeStepTarget(activeTab, activePane.id)
+      : undefined;
 
   // #454: the editor keeps the steps as an ordered list, not as one blob of
   // text, so a single command can be added, changed, removed or moved
@@ -160,7 +167,7 @@ export function RunbooksPage() {
       return;
     }
 
-    setRunStatus(`Queued step ${stepNumber} of ${stepCount}.`);
+    setRunStatus(`Queued step ${stepNumber} of ${stepCount} in ${targetLabel}.`);
   };
 
   const handleReset = () => {
@@ -338,8 +345,7 @@ export function RunbooksPage() {
               </ul>
             ) : (
               <p className="rounded-[18px] border border-slate-800 bg-slate-900/60 p-3 text-sm text-slate-400">
-                No runbooks yet. Create one above, or turn a saved snippet into a runbook from the
-                snippets page.
+                No runbooks yet. Enter a name and steps above, then choose Create runbook.
               </p>
             )}
           </div>
@@ -369,13 +375,24 @@ export function RunbooksPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={!activePane || runbookFinished}
-                      title={!activePane ? "Open a session pane first" : undefined}
-                      onClick={handleRunNextStep}
+                      disabled={!targetLabel || runbookFinished}
+                      title={!activePane ? "Open a session pane first" : !targetLabel ? "Steps cannot be sent to a Sandbox session" : undefined}
+                      onKeyDown={ignoreHeldKey}
+                      onClick={(event) => {
+                        if (!isFollowUpClick(event)) handleRunNextStep();
+                      }}
                       className={primaryButtonClass}
                     >
                       Run next step
                     </button>
+                    {activeTab ? (
+                      <Link
+                        to={`/sessions?${new URLSearchParams({ tabId: activeTab.id, runbook: selectedRunbook.id })}`}
+                        className={secondaryButtonClass}
+                      >
+                        Open beside terminal
+                      </Link>
+                    ) : null}
                     <button
                       type="button"
                       disabled={selectedRunbook.nextStepIndex === 0}
@@ -396,7 +413,7 @@ export function RunbooksPage() {
 
                 {!activePane ? (
                   <p className="mt-2 text-xs text-amber-200/90">
-                    Nothing was queued: open a session pane first, or reset the runbook.
+                    Open a session to run this runbook. <Link to="/hosts" className="underline">Go to Hosts</Link>
                   </p>
                 ) : runStatus ? (
                   <p className="mt-2 text-xs text-slate-400">{runStatus}</p>
@@ -408,7 +425,7 @@ export function RunbooksPage() {
                       ? "Every step has been queued. Reset to run the runbook again."
                       : `Step ${selectedRunbook.nextStepIndex + 1} of ${
                           selectedRunbook.steps.length
-                        } is next.`
+                        } is next.${targetLabel ? ` It goes to ${targetLabel}.` : ""}`
                     : "This runbook has no steps yet. Edit it to add the commands to run."}
                 </p>
 
@@ -470,7 +487,7 @@ export function RunbooksPage() {
               </>
             ) : (
               <p className="text-sm text-slate-400">
-                Select a runbook to see its steps, or create one on the left.
+                The steps of your runbook will appear here.
               </p>
             )}
           </div>

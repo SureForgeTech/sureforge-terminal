@@ -179,7 +179,7 @@ describe("#454 RunbooksPage", () => {
     const stored = useRunbooksStore.getState().runbooks.find((entry) => entry.id === runbookId);
     expect(stored?.nextStepIndex).toBe(1);
     expect(stored?.lastRunAt).toBeTruthy();
-    expect(screen.getByText("Queued step 1 of 2.")).toBeTruthy();
+    expect(screen.getByText(`Queued step 1 of 2 in ${useSessionsStore.getState().tabs[0]?.title}.`)).toBeTruthy();
   });
   it("#503: explains why Run next step is disabled when no active pane is open", () => {
     useRunbooksStore.getState().createRunbook({
@@ -194,7 +194,7 @@ describe("#454 RunbooksPage", () => {
     expect(runButton.getAttribute("title")).toBe("Open a session pane first");
 
     expect(
-      screen.getByText("Nothing was queued: open a session pane first, or reset the runbook.")
+      screen.getByText("Open a session to run this runbook.")
     ).toBeTruthy();
   });
 });
