@@ -24,6 +24,9 @@ interface TerminalContextMenuProps {
   onCopy: () => void;
   onPaste: () => void;
   onClear: () => void;
+  /** #756: jump between the shell's command marks. */
+  onPreviousCommand?: () => void;
+  onNextCommand?: () => void;
   /**
    * `restoreFocus` is false when the menu closed because the user pressed
    * somewhere else: that press may have focused another pane, and taking focus
@@ -64,6 +67,8 @@ export function TerminalContextMenu({
   onCopy,
   onPaste,
   onClear,
+  onPreviousCommand,
+  onNextCommand,
   onClose,
 }: TerminalContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -119,6 +124,13 @@ export function TerminalContextMenu({
   const items: MenuItem[] = [
     { label: "Copy", disabled: !hasSelection, run: onCopy },
     { label: "Paste", disabled: false, run: onPaste },
+    // #756: only offered where the terminal has command jumps.
+    ...(onPreviousCommand
+      ? [{ label: "Previous command", disabled: false, run: onPreviousCommand }]
+      : []),
+    ...(onNextCommand
+      ? [{ label: "Next command", disabled: false, run: onNextCommand }]
+      : []),
     { label: "Clear", disabled: false, run: onClear },
   ];
 

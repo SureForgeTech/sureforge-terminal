@@ -22,6 +22,7 @@ import {
 import { type PendingPaste } from "../../lib/paste-guard";
 import { createTerminalPaneMockSession } from "./terminal-pane-mock-session";
 import { createTerminalPaneNativeSessionController } from "./terminal-pane-native-session";
+import { installCommandMarks, type CommandMarkJumps } from "../../lib/command-mark-tracker";
 import { type RuntimeStatusMessage } from "./use-terminal-pane-runtime-status";
 
 interface TrustedKnownHost {
@@ -36,6 +37,8 @@ interface TerminalPaneLifecycleOptions {
   authMethod: HostRecord["authMethod"];
   backendSessionIdRef: MutableRefObject<string | undefined>;
   commandBufferRef: MutableRefObject<string>;
+  /** #756: the command-mark jumps of the live terminal, for the context menu. */
+  commandJumpsRef: MutableRefObject<CommandMarkJumps | null>;
   /** #507: set by the pane; the lifecycle calls through it. */
   clipboardNoticeRef: MutableRefObject<(message: string) => void>;
   /** #510: whether a terminal created now should start in screen reader mode. */
@@ -113,6 +116,7 @@ export function useTerminalPaneLifecycle({
   clipboardNoticeRef,
   screenReaderModeRef,
   commandBufferRef,
+  commandJumpsRef,
   contextMenuRequestRef,
   connectedOnceRef,
   connectingRef,
@@ -192,7 +196,11 @@ export function useTerminalPaneLifecycle({
       // #510: a terminal recreated after a host change starts in the right
       // mode; useTerminalScreenReaderMode keeps it right afterwards.
       screenReaderMode: screenReaderModeRef.current,
+      // #756: decorations (the failure mark) are a proposed API.
+      allowProposedApi: true,
     });
+    const commandJumps = installCommandMarks(terminal);
+    commandJumpsRef.current = commandJumps;
     const fitAddon = new FitAddon();
     let fitFrameId: number | null = null;
     let disposed = false;
@@ -402,7 +410,9 @@ export function useTerminalPaneLifecycle({
       connectionStateRef,
       container,
       notifyClipboard: (message) => clipboardNoticeRef.current(message),
+      onNextCommand: () => commandJumps.next(),
       onPasteRequest,
+      onPreviousCommand: () => commandJumps.previous(),
       requestContextMenu: (position) => contextMenuRequestRef.current(position),
       runMockCommand,
       setSearchOpen,
@@ -421,6 +431,7 @@ export function useTerminalPaneLifecycle({
 
     return () => {
       unregisterBroadcastSender?.();
+      commandJumpsRef.current = null;
       cleanupTerminalPaneLifecycle({
         clearReconnectTimer,
         container,

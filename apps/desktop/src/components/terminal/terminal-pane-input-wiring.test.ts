@@ -20,6 +20,7 @@ function createTerminal() {
   return {
     terminal: {
       modes: { bracketedPasteMode: false },
+      buffer: { active: { type: "normal" } },
       attachCustomKeyEventHandler: vi.fn((handler: (event: KeyboardEvent) => boolean) => {
         keyHandler = handler;
       }),
@@ -262,5 +263,50 @@ describe("#755 paste guard wiring", () => {
     expect(onPasteRequest).not.toHaveBeenCalled();
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(event.stopPropagation).not.toHaveBeenCalled();
+  });
+});
+
+describe("#756 command-mark jumps", () => {
+  it("takes the jump shortcuts on the normal screen only", () => {
+    const container = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as HTMLDivElement;
+    const onPreviousCommand = vi.fn(() => true);
+    const onNextCommand = vi.fn(() => true);
+    const { emitKey, terminal } = createTerminal();
+
+    attachTerminalPaneInputWiring({
+      paneId: "pane-1",
+      commandBufferRef: ref(""),
+      connectionStateRef: ref<"connected" | "disconnected">("connected"),
+      container,
+      notifyClipboard: vi.fn(),
+      onNextCommand,
+      onPreviousCommand,
+      requestContextMenu: vi.fn(),
+      runMockCommand: vi.fn(),
+      setSearchOpen: vi.fn(),
+      socketRef: ref({ addEventListener: vi.fn(), close: vi.fn(), readyState: 1, sendInput: vi.fn() }),
+      terminal: terminal as never,
+      transportRef: ref<"ssh" | "mock">("ssh"),
+    });
+
+    // The primary modifier is Meta on a Mac and Control elsewhere; setting
+    // both keeps the test independent of the machine's platform.
+    const arrow = (key: string) =>
+      ({ type: "keydown", key, metaKey: true, ctrlKey: true, altKey: false, shiftKey: false, preventDefault: vi.fn() }) as unknown as KeyboardEvent;
+
+    expect(emitKey(arrow("ArrowUp"))).toBe(false);
+    expect(onPreviousCommand).toHaveBeenCalledTimes(1);
+    expect(emitKey(arrow("ArrowDown"))).toBe(false);
+    expect(onNextCommand).toHaveBeenCalledTimes(1);
+
+    // A full-screen program owns the tab's keys.
+    (terminal as { buffer: { active: { type: string } } }).buffer.active.type = "alternate";
+    expect(emitKey(arrow("ArrowUp"))).toBe(true);
+    expect(onPreviousCommand).toHaveBeenCalledTimes(1);
+
+    // With nothing to jump to, the key is left to the shell.
+    (terminal as { buffer: { active: { type: string } } }).buffer.active.type = "normal";
+    onPreviousCommand.mockReturnValue(false);
+    expect(emitKey(arrow("ArrowUp"))).toBe(true);
   });
 });

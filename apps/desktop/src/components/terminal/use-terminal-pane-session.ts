@@ -1,9 +1,10 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { Terminal } from "xterm";
 import "xterm/css/xterm.css";
 import { type SessionSocketLike } from "../../lib/api";
 import { type PendingPaste } from "../../lib/paste-guard";
+import { type CommandMarkJumps } from "../../lib/command-mark-tracker";
 import { isTauriRuntime } from "../../lib/backend-runtime";
 import { findKnownHostMatch } from "../../lib/connections";
 import { terminalEnvironmentKey, terminalTagsKey } from "../../lib/terminal";
@@ -31,6 +32,8 @@ interface UseTerminalPaneSessionOptions {
   terminalFontSize: number;
   /** #755: a risky paste is held until the user confirms it. */
   onPasteRequest: (request: PendingPaste) => void;
+  /** #756: the live terminal's command-mark jumps, for the context menu. */
+  commandJumpsRef: MutableRefObject<CommandMarkJumps | null>;
 }
 
 export function useTerminalPaneSession({
@@ -40,6 +43,7 @@ export function useTerminalPaneSession({
   terminalFontStack,
   terminalFontSize,
   onPasteRequest,
+  commandJumpsRef,
 }: UseTerminalPaneSessionOptions) {
   const {
     agentForwarding,
@@ -204,6 +208,7 @@ export function useTerminalPaneSession({
     clipboardNoticeRef,
     screenReaderModeRef,
     commandBufferRef,
+    commandJumpsRef,
     contextMenuRequestRef,
     connectedOnceRef,
     connectingRef,

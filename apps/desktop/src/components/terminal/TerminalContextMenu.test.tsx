@@ -41,6 +41,33 @@ describe("TerminalContextMenu (#507)", () => {
     expect(document.activeElement?.textContent).toBe("Copy");
   });
 
+  it("offers command jumps when the terminal has them", () => {
+    const onPreviousCommand = vi.fn();
+    const onNextCommand = vi.fn();
+    render(
+      <TerminalContextMenu
+        position={{ x: 10, y: 20 }}
+        hasSelection={false}
+        onCopy={vi.fn()}
+        onPaste={vi.fn()}
+        onClear={vi.fn()}
+        onPreviousCommand={onPreviousCommand}
+        onNextCommand={onNextCommand}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy",
+      "Paste",
+      "Previous command",
+      "Next command",
+      "Clear",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Previous command" }));
+    expect(onPreviousCommand).toHaveBeenCalledTimes(1);
+    expect(onNextCommand).not.toHaveBeenCalled();
+  });
+
   it("disables Copy with no selection and focuses Paste instead", () => {
     const handlers = renderMenu(false);
     const copy = screen.getByRole("menuitem", { name: "Copy" });

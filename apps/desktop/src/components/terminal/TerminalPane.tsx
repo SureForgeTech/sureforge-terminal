@@ -24,6 +24,7 @@ import { useTerminalScreenReaderMode } from "./use-terminal-screen-reader-mode";
 import { useTerminalPaneSession } from "./use-terminal-pane-session";
 import { isReconnectGiveUpNotice } from "./terminal-pane-native-session";
 import type { PendingPaste } from "../../lib/paste-guard";
+import type { CommandMarkJumps } from "../../lib/command-mark-tracker";
 
 interface TerminalPaneProps {
   host: HostRecord;
@@ -89,7 +90,8 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     () => resolveTerminalTheme(terminalThemeName, systemColorScheme).entry.palette,
     [terminalThemeName, systemColorScheme]
   );
-  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, onPasteRequest });
+  const commandJumpsRef = useRef<CommandMarkJumps | null>(null);
+  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, onPasteRequest, commandJumpsRef });
 
   const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
   const workspaceFocus = useRef<{ wasVisible: boolean; pending: "return" | "dialog" | null }>({
@@ -360,6 +362,8 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   );
                 }
               }}
+              onPreviousCommand={() => commandJumpsRef.current?.previous()}
+              onNextCommand={() => commandJumpsRef.current?.next()}
               onClear={() => terminalRef.current?.clear()}
               onClose={closeContextMenu}
             />
