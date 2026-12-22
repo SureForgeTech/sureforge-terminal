@@ -57,9 +57,17 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
   const broadcastEnabled = useBroadcastStore((state) => state.enabled);
   const broadcastPaneIds = useBroadcastStore((state) => state.paneIds);
-  const broadcastReceivers = broadcastEnabled
-    ? broadcastPaneIds.filter((paneId) => paneId !== pane.id).length
-    : 0;
+  const activeTabPaneIds = useSessionsStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.paneIds
+  );
+  // The send path reaches the panes of the active tab that take part, and a
+  // Sandbox pane never broadcasts: the dialog's count follows the same rule.
+  const broadcastReceivers =
+    sandbox || !broadcastEnabled
+      ? 0
+      : broadcastPaneIds.filter(
+          (paneId) => paneId !== pane.id && (activeTabPaneIds ?? []).includes(paneId)
+        ).length;
   const onPasteRequest = useCallback((request: PendingPaste) => {
     setPendingPaste(request);
   }, []);
@@ -348,7 +356,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
               onPaste={() => {
                 if (terminalRef.current) {
                   pasteIntoTerminal(terminalRef.current, showClipboardNotice, (text) =>
-                    evaluateTerminalPaste(terminalRef.current!, text, onPasteRequest)
+                    evaluateTerminalPaste(terminalRef.current!, text, onPasteRequest, !sandbox)
                   );
                 }
               }}

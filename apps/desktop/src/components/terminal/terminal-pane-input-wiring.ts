@@ -63,12 +63,14 @@ export function pasteIntoTerminal(
 export function evaluateTerminalPaste(
   terminal: Pick<Terminal, "modes">,
   text: string,
-  onPasteRequest: (request: PendingPaste) => void
+  onPasteRequest: (request: PendingPaste) => void,
+  allowBroadcast = true
 ): boolean {
   const decision = decidePaste({
     text,
     bracketedPasteActive: terminal.modes.bracketedPasteMode,
-    broadcastEnabled: useBroadcastStore.getState().enabled,
+    // A Sandbox pane never broadcasts, so it is not a paste risk there.
+    broadcastEnabled: allowBroadcast && useBroadcastStore.getState().enabled,
     askEnabled: useAppStore.getState().askBeforeRiskyPaste,
   });
   if (!decision.needsConfirmation) {
@@ -142,7 +144,7 @@ export function attachTerminalPaneInputWiring({
     if (!text) {
       return;
     }
-    if (!evaluateTerminalPaste(terminal, text, onPasteRequest)) {
+    if (!evaluateTerminalPaste(terminal, text, onPasteRequest, allowBroadcast)) {
       event.preventDefault();
       event.stopPropagation();
     }
