@@ -113,7 +113,12 @@ export function HostFilterBar({
         </button>
         <button
           type="button"
-          onClick={onAddHost}
+          onClick={(event) => {
+            // Keep the trigger focused so the editor can return focus here
+            // when it closes (macOS does not focus a button on click, #689).
+            event.currentTarget.focus();
+            onAddHost();
+          }}
           className="tw-workspace-action tw-workspace-action-primary"
         >
           Add host

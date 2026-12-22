@@ -19,8 +19,10 @@ import {
   attachTerminalPaneInputWiring,
   type TerminalContextMenuPosition,
 } from "./terminal-pane-input-wiring";
+import { type PendingPaste } from "../../lib/paste-guard";
 import { createTerminalPaneMockSession } from "./terminal-pane-mock-session";
 import { createTerminalPaneNativeSessionController } from "./terminal-pane-native-session";
+import { installCommandMarks, type CommandMarkJumps } from "../../lib/command-mark-tracker";
 import { type RuntimeStatusMessage } from "./use-terminal-pane-runtime-status";
 
 interface TrustedKnownHost {
@@ -35,6 +37,8 @@ interface TerminalPaneLifecycleOptions {
   authMethod: HostRecord["authMethod"];
   backendSessionIdRef: MutableRefObject<string | undefined>;
   commandBufferRef: MutableRefObject<string>;
+  /** #756: the command-mark jumps of the live terminal, for the context menu. */
+  commandJumpsRef: MutableRefObject<CommandMarkJumps | null>;
   /** #507: set by the pane; the lifecycle calls through it. */
   clipboardNoticeRef: MutableRefObject<(message: string) => void>;
   /** #510: whether a terminal created now should start in screen reader mode. */
@@ -70,6 +74,8 @@ interface TerminalPaneLifecycleOptions {
   label: HostRecord["label"];
   nativeBridgeEnabled: boolean;
   pane: SessionPane;
+  /** #755: a risky paste is held until the user confirms it. */
+  onPasteRequest: (request: PendingPaste) => void;
   pendingSecretsNoticeShownRef: MutableRefObject<boolean>;
   port: HostRecord["port"];
   privateKeyPath: HostRecord["privateKeyPath"];
@@ -110,6 +116,7 @@ export function useTerminalPaneLifecycle({
   clipboardNoticeRef,
   screenReaderModeRef,
   commandBufferRef,
+  commandJumpsRef,
   contextMenuRequestRef,
   connectedOnceRef,
   connectingRef,
@@ -133,6 +140,7 @@ export function useTerminalPaneLifecycle({
   label,
   nativeBridgeEnabled,
   pane,
+  onPasteRequest,
   pendingSecretsNoticeShownRef,
   port,
   privateKeyPath,
@@ -188,7 +196,11 @@ export function useTerminalPaneLifecycle({
       // #510: a terminal recreated after a host change starts in the right
       // mode; useTerminalScreenReaderMode keeps it right afterwards.
       screenReaderMode: screenReaderModeRef.current,
+      // #756: decorations (the failure mark) are a proposed API.
+      allowProposedApi: true,
     });
+    const commandJumps = installCommandMarks(terminal);
+    commandJumpsRef.current = commandJumps;
     const fitAddon = new FitAddon();
     let fitFrameId: number | null = null;
     let disposed = false;
@@ -391,13 +403,16 @@ export function useTerminalPaneLifecycle({
           return true;
         });
 
-    const { contextMenuHandler, dataDisposable, selectionDisposable } = attachTerminalPaneInputWiring({
+    const { contextMenuHandler, dataDisposable, pasteHandler, selectionDisposable } = attachTerminalPaneInputWiring({
       paneId,
       allowBroadcast: !sandbox,
       commandBufferRef,
       connectionStateRef,
       container,
       notifyClipboard: (message) => clipboardNoticeRef.current(message),
+      onNextCommand: () => commandJumps.next(),
+      onPasteRequest,
+      onPreviousCommand: () => commandJumps.previous(),
       requestContextMenu: (position) => contextMenuRequestRef.current(position),
       runMockCommand,
       setSearchOpen,
@@ -416,10 +431,13 @@ export function useTerminalPaneLifecycle({
 
     return () => {
       unregisterBroadcastSender?.();
+      commandJumpsRef.current = null;
+      commandJumps.dispose();
       cleanupTerminalPaneLifecycle({
         clearReconnectTimer,
         container,
         contextMenuHandler,
+        pasteHandler,
         dataDisposable,
         fitAddon,
         fitAddonRef,

@@ -70,21 +70,27 @@ test.describe("hosts page", () => {
     await expect(confirmation).toHaveCount(0);
   });
 
-  test("Add host: empty Label keeps Create host disabled (form-validation regression guard)", async ({
+  test("Add host: an invalid form submits nothing and explains why (form-validation regression guard)", async ({
     page,
   }) => {
     await page.goto("/hosts");
     await page.getByRole("button", { name: "Add host" }).click();
-    // Label is empty by default — Create button must be disabled until
-    // the user supplies one.
-    await expect(page.getByRole("button", { name: "Create host" })).toBeDisabled();
+    const submit = page.getByRole("button", { name: "Create host" });
+    // Submitting is available so an attempt can explain what is missing,
+    // but it must never save an invalid host.
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByRole("heading", { name: "Add Host" })).toBeVisible();
+    await expect(page.getByText("A label is required.")).toBeVisible();
+    await expect(page.getByText("A hostname is required.")).toBeVisible();
+    // A username is required for SSH too: no "root" is assumed anywhere.
+    await expect(page.getByText("A username is required.")).toBeVisible();
+    await expect(page.getByPlaceholder("Production Gateway")).toBeFocused();
+
     await page.getByPlaceholder("Production Gateway").fill("L");
     await page.getByPlaceholder("bastion.acme.internal").fill("h");
-    // A username is required for SSH too: no "root" is assumed anywhere,
-    // so the form stays invalid until one is typed.
-    await expect(page.getByRole("button", { name: "Create host" })).toBeDisabled();
     await page.getByPlaceholder("ops").fill("u");
-    await expect(page.getByRole("button", { name: "Create host" })).toBeEnabled();
+    await expect(page.getByText(/fields still need attention/)).toHaveCount(0);
   });
 
   test("Edit existing host shows the populated form", async ({ page }) => {
@@ -162,6 +168,9 @@ test.describe("hosts page", () => {
     await page.goto("/hosts");
     const quickConnect = page.getByLabel("Quick connect");
     await expect(quickConnect).toBeVisible();
+    await expect(page.locator("#quick-connect-format")).toContainText(
+      "user@host, user@host:port, or ssh user@host -p port"
+    );
     // Empty input → Connect is disabled.
     const connect = page.getByRole("button", { name: "Connect" });
     await expect(connect).toBeDisabled();
@@ -176,9 +185,189 @@ test.describe("hosts page", () => {
     await quickConnect.fill("deploy@quick.example.com -p 2200");
     await expect(connect).toBeEnabled();
     await expect(hint).toHaveCount(0);
+    // Invalid ports and unsupported options explain the problem inline and
+    // block submission.
+    await quickConnect.fill("deploy@quick.example.com -p 70000");
+    await expect(connect).toBeDisabled();
+    await expect(page.locator("#quick-connect-error")).toContainText(
+      "Port 70000 must be between 1 and 65535."
+    );
+    await quickConnect.fill("deploy@quick.example.com -J bastion.example.com");
+    await expect(connect).toBeDisabled();
+    await expect(page.locator("#quick-connect-error")).toContainText(
+      'Unsupported option "-J"'
+    );
     // Clearing it disables Connect again.
     await quickConnect.fill("   ");
     await expect(connect).toBeDisabled();
+  });
+
+  test("live quick connect asks for a sign-in choice and saves nothing until submitted", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    const quickConnect = page.getByLabel("Quick connect");
+    await quickConnect.fill("deploy@quick.example.com -p 2222");
+    await page.getByRole("button", { name: "Connect" }).click();
+
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await expect(editor).toBeVisible();
+    await expect(editor.getByPlaceholder("bastion.acme.internal")).toHaveValue(
+      "quick.example.com"
+    );
+    await expect(editor.getByPlaceholder("ops")).toHaveValue("deploy");
+    await expect(editor.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
+    // The sign-in error waits for interaction, then names the field.
+    await expect(editor.getByText("Choose how to sign in: Password or Private key.")).toHaveCount(0);
+    await editor.getByRole("combobox", { name: /^Auth method/ }).selectOption("privateKey");
+    await expect(editor.getByText("Add the private key path for this host.")).toBeVisible();
+    // Submitting without the key path keeps the editor open and saves nothing.
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeVisible();
+    await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
+
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByText("deploy@quick.example.com")).toHaveCount(0);
+    await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
+  });
+
+  test("demo quick connect preserves input on rejection and never duplicates a saved host", async ({
+    page,
+  }) => {
+    await page.goto("/hosts");
+    const quickConnect = page.getByLabel("Quick connect");
+    const target = "deploy@dupe.example.com -p 2200";
+    await quickConnect.fill(target);
+    const connect = page.getByRole("button", { name: "Connect", exact: true });
+    await connect.click();
+
+    // Rejecting the host key is a failure: keep the typed target and save nothing.
+    const prompt = page.getByRole("dialog", { name: "Trust deploy@dupe.example.com?" });
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: "Reject" }).click();
+    await expect(prompt).toBeHidden();
+    await expect(quickConnect).toHaveValue(target);
+    const inventory = page.getByRole("list", { name: "Host inventory" });
+    await expect(inventory.getByText("deploy@dupe.example.com", { exact: true })).toHaveCount(0);
+
+    // Retrying and trusting saves the target once and opens its session.
+    await connect.click();
+    await prompt.getByRole("button", { name: "Trust this key" }).click();
+    await expect(page).toHaveURL(/\/sessions\?tabId=/);
+
+    // A second attempt reuses the saved host instead of creating a duplicate.
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await quickConnect.fill(target);
+    await connect.click();
+    await expect(page).toHaveURL(/\/sessions\?tabId=/);
+    await page.getByRole("link", { name: /^Hosts —/ }).click();
+    await expect(inventory.getByText("deploy@dupe.example.com", { exact: true })).toHaveCount(1);
+  });
+
+  test("live quick connect does not save a host when the host-key scan fails", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.route("**/api/backend/known-hosts/scan", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: '{"entries":[]}',
+      })
+    );
+    await page.goto("/hosts");
+    const quickConnect = page.getByLabel("Quick connect");
+    const target = "deploy@unreachable.example.com -p 2222";
+    await quickConnect.fill(target);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await expect(editor).toBeVisible();
+    await editor.getByRole("combobox", { name: /^Auth method/ }).selectOption("password");
+    await editor.getByRole("button", { name: "Create host" }).click();
+
+    const alert = page.getByRole("alert", { name: "Connection failed" });
+    await expect(alert).toContainText(
+      "unreachable.example.com:2222 returned no host keys to trust."
+    );
+    // The editor stays open with the entered sign-in details, and no host
+    // was added to the inventory.
+    await expect(editor).toBeVisible();
+    await expect(editor.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("password");
+    await expect(editor.getByRole("button", { name: "Create host" })).toBeEnabled();
+    await expect(page.getByRole("list", { name: "Host inventory" })).toHaveCount(0);
+    await expect(quickConnect).toHaveValue(target);
+    await expect(alert.getByRole("button", { name: "Open host" })).toHaveCount(0);
+  });
+
+  test("live quick connect draft onto a saved host keeps that host's metadata", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Add a host manually" }).click();
+    const add = page.getByRole("dialog", { name: "Add Host" });
+    await add.getByPlaceholder("Production Gateway").fill("Existing Host");
+    await add.getByPlaceholder("bastion.acme.internal").fill("existing.example.com");
+    await add.getByPlaceholder("ops").fill("deploy");
+    await add.getByRole("button", { name: "Show advanced settings" }).click();
+    await add.getByPlaceholder("Acme / Production").fill("Acme / Production");
+    await add.getByRole("button", { name: "Create host" }).click();
+    await expect(add).toBeHidden();
+
+    const quickConnect = page.getByLabel("Quick connect");
+    await quickConnect.fill("deploy@draft.example.com");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    const draft = page.getByRole("dialog", { name: "Add Host" });
+    await expect(draft.getByPlaceholder("bastion.acme.internal")).toHaveValue(
+      "draft.example.com"
+    );
+    await draft.getByPlaceholder("bastion.acme.internal").fill("existing.example.com");
+    await draft.getByRole("combobox", { name: /^Auth method/ }).selectOption("password");
+    await draft.getByRole("button", { name: "Create host" }).click();
+
+    // The target is already saved, so the draft hands off to that host's
+    // editor instead of overwriting it with empty-form defaults.
+    const edit = page.getByRole("dialog", { name: "Edit Existing Host" });
+    await expect(edit).toBeVisible();
+    await expect(edit.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
+    await edit.getByRole("button", { name: "Show advanced settings" }).click();
+    await expect(edit.getByPlaceholder("Acme / Production")).toHaveValue(
+      "Acme / Production"
+    );
+    await edit.getByRole("button", { name: "Cancel" }).click();
+    await expect(edit).toBeHidden();
+
+    const inventory = page.getByRole("list", { name: "Host inventory" });
+    await expect(
+      inventory.getByText("deploy@existing.example.com:22", { exact: true })
+    ).toHaveCount(1);
+    await expect(inventory.getByText(/draft\.example\.com/)).toHaveCount(0);
+    await expect(quickConnect).toHaveValue("deploy@draft.example.com");
+  });
+
+  test("live saved host without a sign-in method offers a way to fix it", async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Add a host manually" }).click();
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await editor.getByPlaceholder("Production Gateway").fill("Needs Sign-in");
+    await editor.getByPlaceholder("bastion.acme.internal").fill("needs-signin.example.com");
+    await editor.getByPlaceholder("ops").fill("deploy");
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeHidden();
+
+    await page.getByRole("main").getByRole("button", { name: "Open", exact: true }).click();
+    const alert = page.getByRole("alert", { name: "Connection failed" });
+    await expect(alert).toContainText(
+      "Choose a password or private key for Needs Sign-in before connecting."
+    );
+    await alert.getByRole("button", { name: "Open host" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit Needs Sign-in" });
+    await expect(edit).toBeVisible();
+    await expect(edit.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
   });
 
   test("Add host: advanced settings hide behind the disclosure and keep typed values", async ({

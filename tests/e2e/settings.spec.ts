@@ -1,17 +1,17 @@
 import { expect, test  } from "./helpers";
 
 // Coverage for /settings — every visible panel and the primary toggle for
-// each. Workspace preferences, terminal theme, runtime mode, identities
-// manager, local config bundle, and remote sync trust policy.
+// each. App and terminal appearance, demo workspace, identities manager,
+// workspace backup, and remote sync trust policy.
 
 test.describe("settings page", () => {
   test("page heading + every panel header renders", async ({ page }) => {
     await page.goto("/settings");
     await expect(page.getByRole("heading", { name: "Settings" }).first()).toBeVisible();
-    await expect(page.getByText("Workspace preferences", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "App appearance", exact: true })).toBeVisible();
     await expect(page.getByText("Terminal theme", { exact: true })).toBeVisible();
     await expect(page.getByText("Reusable identities", { exact: true })).toBeVisible();
-    await expect(page.getByText("Local config bundle", { exact: true })).toBeVisible();
+    await expect(page.getByText("Back up or restore your workspace", { exact: true })).toBeVisible();
     await expect(page.getByText("Remote sync trust policy", { exact: true })).toBeVisible();
   });
 
@@ -32,9 +32,19 @@ test.describe("settings page", () => {
     await expect(toggle).not.toBeChecked();
   });
 
-  test("Runtime mode toggle is present", async ({ page }) => {
+  test("demo state and the action that changes it are clear in both workspaces", async ({ page }) => {
     await page.goto("/settings");
-    await expect(page.getByRole("status", { name: "Demo mode" })).toBeVisible();
+    const banner = page.getByRole("status", { name: "Demo mode" });
+    await expect(banner).toContainText("Connections are simulated");
+    await expect(page.getByRole("link", { name: "Open demo workspace" })).toHaveCount(0);
+    await banner.getByRole("link", { name: "Leave demo" }).click();
+    await expect(banner).toHaveCount(0);
+
+    await page.goto("/settings?demo=0");
+    await expect(page.getByText("Off in this tab, which uses your own hosts.")).toBeVisible();
+    const open = page.getByRole("link", { name: "Open demo workspace" });
+    await expect(open).toHaveAttribute("href", "/?demo=1");
+    await expect(open).toHaveAccessibleDescription(/^Off in this tab/);
   });
 
   test("Terminal theme picker exposes the auto + named themes", async ({ page }) => {
@@ -62,11 +72,38 @@ test.describe("settings page", () => {
     await expect(preview).toHaveCSS("color", "rgb(229, 232, 239)");
   });
 
-  test("Settings section links focus their destination", async ({ page }) => {
+  test("at the minimum window size every section link jumps to its heading from the keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
     await page.goto("/settings");
-    await page.getByRole("link", { name: "Backup & trust" }).click();
-    await expect(page.getByRole("heading", { name: "Backup & trust" })).toBeFocused();
+    const navigation = page.getByRole("navigation", { name: "Settings sections" });
+    for (const name of ["App appearance", "Terminal appearance", "Behavior", "Connections", "Backup & trust"]) {
+      const link = navigation.getByRole("link", { name, exact: true });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await link.focus();
+      await page.keyboard.press("Enter");
+      const heading = page.getByRole("heading", { name, exact: true, level: 2 });
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      // The section links stay pinned at the top and must not cover the heading.
+      const navigationBox = await navigation.boundingBox();
+      const headingBox = await heading.boundingBox();
+      expect(headingBox!.y).toBeGreaterThanOrEqual(navigationBox!.y + navigationBox!.height);
+    }
   });
+
+  for (const { section, role, control } of [
+    { section: "Terminal appearance", role: "combobox", control: "Terminal theme" },
+    { section: "Backup & trust", role: "button", control: "Export backup" },
+  ] as const) {
+    test(`at the minimum window size one jump from the top shows ${control}`, async ({ page }) => {
+      await page.setViewportSize({ width: 960, height: 600 });
+      await page.goto("/settings");
+      const link = page.getByRole("link", { name: section, exact: true });
+      await link.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole(role, { name: control, exact: true })).toBeInViewport({ ratio: 1 });
+    });
+  }
 
   test("Identities panel: Add identity opens the inline editor", async ({ page }) => {
     await page.goto("/settings");
@@ -93,10 +130,10 @@ test.describe("settings page", () => {
     await expect(page.getByText(/MacBook Pro ED25519/).first()).toBeVisible();
   });
 
-  test("Local config bundle: Export + Import buttons present", async ({ page }) => {
+  test("Workspace backup: Export + Import buttons present", async ({ page }) => {
     await page.goto("/settings");
-    await expect(page.getByRole("button", { name: "Export config" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Import config" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Export backup" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import backup" })).toBeVisible();
   });
 
   test("Remote sync trust policy: Export + Import + toggle visible", async ({ page }) => {

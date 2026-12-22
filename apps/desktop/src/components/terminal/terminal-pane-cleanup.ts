@@ -8,6 +8,7 @@ interface TerminalPaneCleanupOptions {
   clearReconnectTimer: () => void;
   container: HTMLDivElement;
   contextMenuHandler: (event: MouseEvent) => void;
+  pasteHandler: (event: ClipboardEvent) => void;
   dataDisposable: IDisposable;
   fitAddon: FitAddon;
   fitAddonRef: MutableRefObject<FitAddon | null>;
@@ -24,6 +25,7 @@ export function cleanupTerminalPaneLifecycle({
   clearReconnectTimer,
   container,
   contextMenuHandler,
+  pasteHandler,
   dataDisposable,
   fitAddon,
   fitAddonRef,
@@ -40,6 +42,7 @@ export function cleanupTerminalPaneLifecycle({
   dataDisposable.dispose();
   selectionDisposable.dispose();
   container.removeEventListener("contextmenu", contextMenuHandler);
+  container.removeEventListener("paste", pasteHandler, true);
   if (fitFrameId !== null) {
     window.cancelAnimationFrame(fitFrameId);
   }

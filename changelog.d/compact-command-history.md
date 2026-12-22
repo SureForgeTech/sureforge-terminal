@@ -1,1 +1,0 @@
-- [FIX] Move Automation history into Runbooks and let users save a recorded command as a reusable snippet. (#711)

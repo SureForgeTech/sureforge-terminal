@@ -21,10 +21,16 @@ vi.mock("../store/hosts-store", () => ({
   },
 }));
 
+const { duplicateSessionMock, openSessionMock } = vi.hoisted(() => ({
+  duplicateSessionMock: vi.fn(() => "tab-new"),
+  openSessionMock: vi.fn(() => "tab-123"),
+}));
+
 vi.mock("../store/sessions-store", () => ({
   useSessionsStore: {
     getState: () => ({
-      openSession: vi.fn(() => "tab-123"),
+      duplicateSession: duplicateSessionMock,
+      openSession: openSessionMock,
     }),
   },
 }));
@@ -49,7 +55,7 @@ function host(id: string): HostRecord {
     hostname: `${id}.example.com`,
     username: "u",
     port: 22,
-    authMethod: "none",
+    authMethod: "password",
     privateKeyPath: "",
     group: "",
     tags: [],
@@ -118,6 +124,112 @@ describe("launchHostSession per-host mutex (M07)", () => {
     expect(ensureTrustedHostKey).toHaveBeenCalledTimes(2);
   });
 
+  it("saves a draft quick-connect host only after the host key is trusted", async () => {
+    const persistHost = vi.fn((draft: HostRecord) => ({ ...draft, id: "saved-host" }));
+    vi.mocked(ensureTrustedHostKey).mockResolvedValueOnce({ ok: false, reason: "scan-failed" });
+
+    const rejected = await launchHostSession(host("a"), { persistHost });
+    expect(rejected.ok).toBe(false);
+    expect(persistHost).not.toHaveBeenCalled();
+
+    vi.mocked(ensureTrustedHostKey).mockResolvedValueOnce({ ok: true });
+    const accepted = await launchHostSession(host("a"), { persistHost });
+    expect(accepted.ok).toBe(true);
+    expect(persistHost).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a fresh tab only after trust when newTab is requested", async () => {
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    duplicateSessionMock.mockClear();
+
+    const result = await launchHostSession(host("a"), { newTab: true });
+
+    expect(result).toEqual({ ok: true, tabId: "tab-new" });
+    expect(duplicateSessionMock).toHaveBeenCalledTimes(1);
+    expect(openSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("honors a newTab request that joins an ordinary in-flight launch", async () => {
+    // Quick connect Connect followed by New while the trust scan is pending:
+    // the mutex used to hand the second caller the ordinary launch's promise,
+    // silently dropping `newTab`, so "New" reused the host's existing tab.
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    let resolveTrust: (value: { ok: true }) => void = () => undefined;
+    vi.mocked(ensureTrustedHostKey).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveTrust = resolve as typeof resolveTrust))
+    );
+    duplicateSessionMock.mockClear();
+    openSessionMock.mockClear();
+
+    const ordinary = launchHostSession(host("a"));
+    const joining = launchHostSession(host("a"), { newTab: true });
+
+    // The trust scan itself stays deduplicated: one prompt for one host.
+    expect(ensureTrustedHostKey).toHaveBeenCalledTimes(1);
+
+    resolveTrust({ ok: true });
+    const [first, second] = await Promise.all([ordinary, joining]);
+
+    expect(first).toEqual({ ok: true, tabId: "tab-123" });
+    // After the shared launch succeeds the host key is already trusted, so the
+    // fresh-tab request runs its own (prompt-free) launch and opens a new tab.
+    expect(second).toEqual({ ok: true, tabId: "tab-new" });
+    expect(openSessionMock).toHaveBeenCalledTimes(1);
+    expect(duplicateSessionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the shared failure to a newTab joiner without opening any tab", async () => {
+    // The joiner must see the in-flight launch's own result when it fails: no
+    // retry loop, no tab opened, no second scan.
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    let resolveTrust: (value: { ok: true } | { ok: false; reason: string }) => void =
+      () => undefined;
+    vi.mocked(ensureTrustedHostKey).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveTrust = resolve as typeof resolveTrust))
+    );
+    duplicateSessionMock.mockClear();
+    openSessionMock.mockClear();
+
+    const ordinary = launchHostSession(host("a"));
+    const joining = launchHostSession(host("a"), { newTab: true });
+    expect(ensureTrustedHostKey).toHaveBeenCalledTimes(1);
+
+    resolveTrust({ ok: false, reason: "scan-failed" });
+    const [first, second] = await Promise.all([ordinary, joining]);
+
+    expect(first.ok).toBe(false);
+    expect(second).toEqual(first);
+    expect(openSessionMock).not.toHaveBeenCalled();
+    expect(duplicateSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("persists once when a draft caller with newTab joins an in-flight launch", async () => {
+    // persistHost callers keep join semantics: the draft is saved by the
+    // in-flight launch exactly once, and the joiner shares its result instead
+    // of running a second launch that could persist twice.
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    let resolveTrust: (value: { ok: true }) => void = () => undefined;
+    vi.mocked(ensureTrustedHostKey).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveTrust = resolve as typeof resolveTrust))
+    );
+    const persistHost = vi.fn((draft: HostRecord) => ({ ...draft, id: "saved-host" }));
+    duplicateSessionMock.mockClear();
+    openSessionMock.mockClear();
+
+    const first = launchHostSession(host("a"), { persistHost });
+    const second = launchHostSession(host("a"), { persistHost, newTab: true });
+    expect(ensureTrustedHostKey).toHaveBeenCalledTimes(1);
+
+    resolveTrust({ ok: true });
+    const [r1, r2] = await Promise.all([first, second]);
+
+    expect(r1).toEqual({ ok: true, tabId: "tab-123" });
+    expect(r2).toEqual(r1);
+    expect(persistHost).toHaveBeenCalledTimes(1);
+    expect(openSessionMock).toHaveBeenCalledTimes(1);
+    expect(duplicateSessionMock).not.toHaveBeenCalled();
+  });
+
   it("clears the mutex when ensureTrustedHostKey rejects", async () => {
     // A throwing trust scan used to reject out of launchHostSession. None of
     // the call sites have a try/catch, so that surfaced as an unhandled
@@ -144,6 +256,34 @@ describe("launchHostSession failure reporting", () => {
   beforeEach(() => {
     vi.mocked(ensureTrustedHostKey).mockReset();
     useConnectErrorStore.getState().clearConnectError();
+  });
+
+  it("refuses an SSH host with no sign-in method and offers to fix it", async () => {
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    await launchHostSession({ ...host("a"), authMethod: "none" });
+
+    expect(ensureTrustedHostKey).not.toHaveBeenCalled();
+    expect(useConnectErrorStore.getState().message).toBe(
+      "Choose a password or private key for host-a before connecting."
+    );
+    expect(useConnectErrorStore.getState().action).toEqual({
+      label: "Open host",
+      href: "/hosts?edit=a",
+    });
+  });
+
+  it("does not offer an edit action for an unsaved draft host", async () => {
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({
+      ok: false,
+      reason: "scan-empty",
+    });
+
+    await launchHostSession(host("a"), { persistHost: vi.fn((draft) => draft) });
+
+    expect(useConnectErrorStore.getState().message).toBe(
+      "a.example.com:22 returned no host keys to trust."
+    );
+    expect(useConnectErrorStore.getState().action).toBeNull();
   });
 
   it("publishes a scan failure to the connect-error store", async () => {

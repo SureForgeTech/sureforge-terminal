@@ -28,6 +28,7 @@ vi.mock("xterm", () => ({
     onData = vi.fn(() => ({ dispose: vi.fn() }));
     onSelectionChange = vi.fn(() => ({ dispose: vi.fn() }));
     open = vi.fn();
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
     paste = vi.fn();
     write = vi.fn();
     writeln = vi.fn();
@@ -122,8 +123,10 @@ describe("useTerminalPaneLifecycle unmount", () => {
         authMethod: host.authMethod,
         backendSessionIdRef: ref<string | undefined>(undefined),
         clipboardNoticeRef: ref<(message: string) => void>(() => {}),
+        onPasteRequest: vi.fn(),
         screenReaderModeRef: ref(true),
         commandBufferRef: ref(""),
+        commandJumpsRef: ref(null),
         contextMenuRequestRef: ref<(position: { x: number; y: number }) => void>(() => {}),
         connectedOnceRef: ref(false),
         connectingRef: ref(false),
@@ -229,8 +232,10 @@ describe("useTerminalPaneLifecycle unmount", () => {
         authMethod: host.authMethod,
         backendSessionIdRef: ref<string | undefined>(undefined),
         clipboardNoticeRef: ref<(message: string) => void>(() => {}),
+        onPasteRequest: vi.fn(),
         screenReaderModeRef: ref(true),
         commandBufferRef: ref(""),
+        commandJumpsRef: ref(null),
         contextMenuRequestRef: ref<(position: { x: number; y: number }) => void>(() => {}),
         connectedOnceRef: ref(false),
         connectingRef: ref(false),

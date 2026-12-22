@@ -24,6 +24,12 @@ vi.mock("../store/hosts-store", () => ({
 vi.mock("../store/keys-store", () => ({
   useKeysStore: { getState: () => ({ keys: [] }) },
 }));
+vi.mock("./connections", () => ({
+  // Stand in for the real effective-username resolution: the prompt must
+  // receive this value, not the deprecated per-host copy.
+  resolveConnectionUsername: (entry: HostRecord) =>
+    entry.id === "fixture-host" ? "identity-user" : entry.username,
+}));
 
 import { canRestoreSessionWithoutPrompt, ensureRuntimeSecrets } from "./runtime-secrets";
 
@@ -75,6 +81,15 @@ it("still permits manual entry when saved credentials were not released", async 
   expect(await ensureRuntimeSecrets(host, "Connect")).toBe(false);
   expect(mocks.hydrate).toHaveBeenCalledWith(host.id);
   expect(mocks.prompt).toHaveBeenCalledOnce();
+});
+
+it("names the effective username in the secret prompt", async () => {
+  mocks.prompt.mockResolvedValue(false);
+  const legacyHost = { ...host, username: "legacy-user" } as HostRecord;
+  await ensureRuntimeSecrets(legacyHost, "Connect");
+  expect(mocks.prompt).toHaveBeenCalledWith(
+    expect.objectContaining({ username: "identity-user", hostId: "fixture-host" })
+  );
 });
 
 it("abandons a connection if inventory changes during native approval", async () => {

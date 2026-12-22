@@ -1,17 +1,15 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FileBrowser } from "../components/sftp/FileBrowser";
+import { launchHostSession } from "../lib/launch-host-session";
 import { formatHostAddress } from "../lib/utils";
 import { TransferQueue } from "../components/sftp/TransferQueue";
 import { useHostsStore } from "../store/hosts-store";
-import { useSessionsStore } from "../store/sessions-store";
 import { useTransfersStore } from "../store/transfers-store";
 
 export function TransfersPage() {
   const navigate = useNavigate();
   const allHosts = useHostsStore((state) => state.hosts);
-  const markConnected = useHostsStore((state) => state.markConnected);
-  const openSession = useSessionsStore((state) => state.openSession);
   const activeHostId = useTransfersStore((state) => state.activeHostId);
   const setActiveHost = useTransfersStore((state) => state.setActiveHost);
   const queue = useTransfersStore((state) => state.queue);
@@ -33,13 +31,24 @@ export function TransfersPage() {
     );
   }
 
+  const openTerminal = async () => {
+    const result = await launchHostSession(activeHost);
+    if (!result.ok || !result.tabId) {
+      if (result.errorMessage) {
+        console.warn(`[transfers] ${result.errorMessage}`);
+      }
+      return;
+    }
+    navigate(`/sessions?tabId=${result.tabId}`);
+  };
+
   return (
-    <section className="flex h-full min-h-0 flex-col gap-4">
-      <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 px-4 py-3">
+    <section className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
+      <div className="shrink-0 rounded-[22px] border border-slate-800/80 bg-slate-950/45 px-4 py-3">
         <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_auto]">
           <label className="block">
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-              Active host
+              Remote host
             </span>
             <select
               value={activeHost.id}
@@ -67,11 +76,7 @@ export function TransfersPage() {
           <div className="flex flex-wrap items-end gap-2 lg:justify-end">
             <button
               type="button"
-              onClick={() => {
-                markConnected(activeHost.id);
-                const tabId = openSession(activeHost);
-                navigate(`/sessions?tabId=${tabId}`);
-              }}
+              onClick={() => void openTerminal()}
               className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300"
             >
               Open terminal
@@ -88,7 +93,7 @@ export function TransfersPage() {
       </div>
 
       <div className="grid min-h-0 flex-1 gap-3">
-        <div className="min-h-0 flex-1">
+        <div className="min-h-[320px]">
           <FileBrowser host={activeHost} />
         </div>
         <div className="min-h-[220px] max-h-[300px]">

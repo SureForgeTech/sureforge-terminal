@@ -10,6 +10,9 @@
 
 import { invokeTauriCommand, isTauriRuntime } from "./backend-runtime";
 import { errorMessageFromUnknown } from "./error-message";
+import { useAppStore } from "../store/app-store";
+
+export const OFFLINE_MODE_UPDATE_MESSAGE = "Offline mode is on. Turn it off to check for updates.";
 
 export interface UpdateCheckResult {
   available: boolean;
@@ -32,6 +35,9 @@ export interface UpdateCheckResult {
  * So: `null` means browser preview, and a real failure throws with the reason.
  */
 export async function checkForUpdates(): Promise<UpdateCheckResult | null> {
+  if (useAppStore.getState().offlineMode) {
+    throw new Error(OFFLINE_MODE_UPDATE_MESSAGE);
+  }
   if (!isTauriRuntime()) {
     return null;
   }
@@ -71,6 +77,9 @@ export function parseLiveSessionRefusal(error: unknown): number | null {
  * expected to confirm with the user and retry with `force: true`.
  */
 export async function installUpdateAndRestart(force = false): Promise<void> {
+  if (useAppStore.getState().offlineMode) {
+    throw new Error(OFFLINE_MODE_UPDATE_MESSAGE);
+  }
   if (!isTauriRuntime()) {
     return;
   }

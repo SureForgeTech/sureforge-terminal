@@ -1,13 +1,17 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { Terminal } from "xterm";
 import "xterm/css/xterm.css";
 import { type SessionSocketLike } from "../../lib/api";
+import { type PendingPaste } from "../../lib/paste-guard";
+import { type CommandMarkJumps } from "../../lib/command-mark-tracker";
 import { isTauriRuntime } from "../../lib/backend-runtime";
 import { findKnownHostMatch } from "../../lib/connections";
 import { terminalEnvironmentKey, terminalTagsKey } from "../../lib/terminal";
 import { type TerminalAnsiPalette } from "../../lib/terminal-themes";
 import { useAppStore } from "../../store/app-store";
+import { useIdentitiesStore } from "../../store/identities-store";
+import { resolveEffectiveHostCredentials } from "../../lib/host-identity-resolver";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { formatHostProtocol, hostSupportsTrustedKeys, type HostRecord } from "../../types/host";
@@ -26,6 +30,10 @@ interface UseTerminalPaneSessionOptions {
   /** The terminal's font family and size, from the font picker. */
   terminalFontStack: string;
   terminalFontSize: number;
+  /** #755: a risky paste is held until the user confirms it. */
+  onPasteRequest: (request: PendingPaste) => void;
+  /** #756: the live terminal's command-mark jumps, for the context menu. */
+  commandJumpsRef: MutableRefObject<CommandMarkJumps | null>;
 }
 
 export function useTerminalPaneSession({
@@ -34,10 +42,11 @@ export function useTerminalPaneSession({
   resolvedTerminalPalette,
   terminalFontStack,
   terminalFontSize,
+  onPasteRequest,
+  commandJumpsRef,
 }: UseTerminalPaneSessionOptions) {
   const {
     agentForwarding,
-    authMethod,
     environment,
     group,
     hostKeyPolicy,
@@ -45,13 +54,14 @@ export function useTerminalPaneSession({
     id,
     label,
     port,
-    privateKeyPath,
     protocol,
     sftpRoot,
     tags,
     username,
   } =
     host;
+  const identities = useIdentitiesStore((state) => state.identities);
+  const effectiveCredentials = resolveEffectiveHostCredentials(host, identities);
 
   /*
    * #175: the terminal-owning effect below is torn down and rebuilt whenever any
@@ -142,7 +152,10 @@ export function useTerminalPaneSession({
         : undefined,
     [hostname, knownHosts, port, protocol]
   );
-  const useMockTransport = demoModeEnabled || (protocol === "ssh" && authMethod === "none");
+  // Only the explicit demo workspace simulates a session. An SSH host with
+  // no sign-in choice is a real configuration error, not a reason to show a
+  // convincing "mock · connected" terminal.
+  const useMockTransport = demoModeEnabled;
   const unsupportedTransport =
     !demoModeEnabled &&
     (protocol === "localShell" ||
@@ -190,11 +203,12 @@ export function useTerminalPaneSession({
     activeHistoryEntryIdRef,
     agentForwarding,
     appendCommandOutput,
-    authMethod,
+    authMethod: effectiveCredentials.authMethod,
     backendSessionIdRef,
     clipboardNoticeRef,
     screenReaderModeRef,
     commandBufferRef,
+    commandJumpsRef,
     contextMenuRequestRef,
     connectedOnceRef,
     connectingRef,
@@ -217,12 +231,13 @@ export function useTerminalPaneSession({
     label,
     nativeBridgeEnabled,
     pane,
+    onPasteRequest,
     pendingSecretsNoticeShownRef,
     // The broadcast works on panes, not on hosts: a host can be open in two
     // panes at once, and each pane takes part in its own right.
     paneId: pane.id,
     port,
-    privateKeyPath,
+    privateKeyPath: effectiveCredentials.privateKeyPath,
     protocol,
     protocolLabel,
     reconnectAttemptRef,

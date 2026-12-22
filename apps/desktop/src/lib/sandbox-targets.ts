@@ -1,19 +1,17 @@
 import { createLocalShellHostRecord, type HostRecord } from "../types/host";
 
 const actions = [
-  { id: "sandbox-open", label: "Sandbox · OpenCode", button: "OpenCode" },
-  { id: "sandbox-cursor", label: "Sandbox · Cursor", button: "Cursor" },
-  { id: "sandbox-cursor-login", label: "Sandbox · Cursor sign-in", button: "Sign in to Cursor" },
-  { id: "sandbox-check", label: "Sandbox · Health check", button: "Check Sandbox" },
+  { id: "sandbox-open", label: "Sandbox · OpenCode" },
+  { id: "sandbox-cursor", label: "Sandbox · Cursor" },
+  { id: "sandbox-cursor-login", label: "Sandbox · Cursor sign-in" },
+  { id: "sandbox-check", label: "Sandbox · Health check" },
 ] as const;
 
 export type SandboxProtocol = (typeof actions)[number]["id"];
 
 export const sandboxTargets: ReadonlyArray<{
   host: HostRecord;
-  button: string;
-}> = actions.map(({ id, label, button }) => ({
-  button,
+}> = actions.map(({ id, label }) => ({
   host: {
     ...createLocalShellHostRecord(),
     id,

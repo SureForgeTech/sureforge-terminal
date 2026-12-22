@@ -1,8 +1,10 @@
 // First-run shortcut hints dismiss on the first intentional route change.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { formatPrimaryShortcut } from "../../lib/shortcuts";
 import { useAppStore } from "../../store/app-store";
+
+const MODAL_SELECTOR = '[aria-modal="true"]';
 
 export function FirstRunTour() {
   const sawTour = useAppStore((state) => state.sawFirstRunTour);
@@ -11,6 +13,34 @@ export function FirstRunTour() {
   const openPalette = useAppStore((state) => state.openCommandPalette);
   const location = useLocation();
   const previousPathRef = useRef(location.pathname);
+  // #689: the hint floats above the page, so it would cover a modal's own
+  // controls. Step aside while a modal is open and come back after it
+  // closes. The observer keeps this independent of which component opened
+  // the modal.
+  const [modalOpen, setModalOpen] = useState(() =>
+    typeof document === "undefined" ? false : Boolean(document.querySelector(MODAL_SELECTOR))
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const update = () => {
+      setModalOpen((current) => {
+        const next = Boolean(document.querySelector(MODAL_SELECTOR));
+        return next === current ? current : next;
+      });
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, {
+      attributeFilter: ["aria-modal"],
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const previousPath = previousPathRef.current;
@@ -28,7 +58,7 @@ export function FirstRunTour() {
     markSeen();
   }, [location.pathname, markSeen]);
 
-  if (sawTour) {
+  if (sawTour || modalOpen) {
     return null;
   }
 

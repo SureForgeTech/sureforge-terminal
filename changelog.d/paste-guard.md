@@ -1,0 +1,1 @@
+- [SECURITY] Ask before a paste with control characters, an unprotected line break, or a broadcast reaches a terminal session (#755)

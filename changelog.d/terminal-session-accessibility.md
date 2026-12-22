@@ -1,0 +1,1 @@
+- [FEATURE] Improve accessible terminal tabs and Quick Connect (#684)

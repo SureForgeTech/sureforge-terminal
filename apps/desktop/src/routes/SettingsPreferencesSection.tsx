@@ -23,6 +23,8 @@ export function SettingsPreferencesSection() {
   const setTerminalScreenReaderMode = useAppStore((state) => state.setTerminalScreenReaderMode);
   const redactCommandOutput = useAppStore((state) => state.redactCommandOutput);
   const setRedactCommandOutput = useAppStore((state) => state.setRedactCommandOutput);
+  const askBeforeRiskyPaste = useAppStore((state) => state.askBeforeRiskyPaste);
+  const setAskBeforeRiskyPaste = useAppStore((state) => state.setAskBeforeRiskyPaste);
   const terminalFont = useAppStore((state) => state.terminalFont);
   const setTerminalFont = useAppStore((state) => state.setTerminalFont);
   const terminalFontSize = useAppStore((state) => state.terminalFontSize);
@@ -37,6 +39,9 @@ export function SettingsPreferencesSection() {
   const setDockBadgeEnabled = useAppStore((state) => state.setDockBadgeEnabled);
   const autoUpdateCheckOnLaunch = useAppStore((state) => state.autoUpdateCheckOnLaunch);
   const setAutoUpdateCheckOnLaunch = useAppStore((state) => state.setAutoUpdateCheckOnLaunch);
+  const offlineMode = useAppStore((state) => state.offlineMode);
+  const setOfflineMode = useAppStore((state) => state.setOfflineMode);
+  const setRequestedUpdateResult = useAppStore((state) => state.setRequestedUpdateResult);
   // T19 audit fix: manual check button status. null = idle (button
   // text shown by default); string = last result.
   const [updateCheckStatus, setUpdateCheckStatus] = useState<string | null>(null);
@@ -50,6 +55,8 @@ export function SettingsPreferencesSection() {
     setUpdateCheckStatus("Checking…");
     try {
       const result = await checkForUpdates();
+      // The banner at the top of the window holds the install button.
+      if (result) setRequestedUpdateResult(result);
       setUpdateCheckStatus(
         !result ? "Update checks are available in the Mac app."
           : result.available ? `Update ${result.version ?? ""} available.`
@@ -63,7 +70,7 @@ export function SettingsPreferencesSection() {
   return (
     <>
       <section className="settings-section" aria-labelledby="settings-appearance">
-        <h2 id="settings-appearance" tabIndex={-1}>Workspace preferences</h2>
+        <h2 id="settings-appearance" tabIndex={-1}>App appearance</h2>
         <PreferenceRow title="App appearance">
           <div role="radiogroup" aria-label="App shell theme" className="settings-segments">
             {(["system", "light", "dark"] as const).map((option) => (
@@ -99,7 +106,7 @@ export function SettingsPreferencesSection() {
       </section>
 
       <section className="settings-section" aria-labelledby="settings-terminal">
-        <h2 id="settings-terminal" tabIndex={-1}>Terminal</h2>
+        <h2 id="settings-terminal" tabIndex={-1}>Terminal appearance</h2>
         <PreferenceRow title="Terminal font">
           <select aria-label="Terminal font" value={terminalFont} onChange={(event) => {
             const option = terminalFontOptions.find(({ name }) => name === event.currentTarget.value);
@@ -143,21 +150,26 @@ export function SettingsPreferencesSection() {
           checked={sectionShortcutsEnabled} onChange={setSectionShortcutsEnabled} />
         <PreferenceSwitch title="Terminal screen reader support" description="Read terminal output through assistive technology."
           checked={terminalScreenReaderMode} onChange={setTerminalScreenReaderMode} />
-        <PreferenceSwitch title="Redact secrets in command output" description="Mask passwords and tokens in saved session history."
+        <PreferenceSwitch title="Mask secrets in saved output previews" description="Looks for passwords and tokens while saving new output previews. Commands are not masked."
           checked={redactCommandOutput} onChange={setRedactCommandOutput} />
+        <PreferenceSwitch title="Ask before a paste that could run by itself" description="Shows the text first when a paste has control characters, could run a line at once, or would be broadcast to other sessions."
+          checked={askBeforeRiskyPaste} onChange={setAskBeforeRiskyPaste} />
         <PreferenceSwitch title="Native notifications" label="Enable native notifications" description="Notify me about disconnects and completed snippets in background tabs."
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
-        <PreferenceSwitch title="Dock badge" label="Enable dock badge"
+        <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show how many tabs are waiting for you to sign in."
           checked={dockBadgeEnabled} onChange={setDockBadgeEnabled} />
-        <PreferenceSwitch title="Check for updates on launch" checked={autoUpdateCheckOnLaunch} onChange={setAutoUpdateCheckOnLaunch} />
-        <PreferenceRow title="Updates" description={updateCheckStatus ? <span role="status">{updateCheckStatus}</span> : undefined}>
-          <button type="button" className="settings-button" onClick={checkForUpdate} disabled={updateCheckStatus === "Checking…"}>
+        <PreferenceSwitch title="Offline mode" description="No update checks or downloads. Your own connections still work, including automatic reconnects."
+          checked={offlineMode} onChange={setOfflineMode} />
+        <PreferenceSwitch title="Check for updates on launch" description={offlineMode ? "Not used while Offline mode is on." : undefined}
+          checked={autoUpdateCheckOnLaunch} onChange={setAutoUpdateCheckOnLaunch} disabled={offlineMode} />
+        <PreferenceRow title="Updates" description={offlineMode ? "Unavailable while Offline mode is on." : updateCheckStatus ? <span role="status">{updateCheckStatus}</span> : undefined}>
+          <button type="button" className="settings-button" onClick={checkForUpdate} disabled={offlineMode || updateCheckStatus === "Checking…"}>
             Check for updates
           </button>
         </PreferenceRow>
         {!nativeRuntime && !demoModeEnabled ? (
-          <PreferenceRow title="Demo workspace" description="Try sample data and simulated connections in a separate tab.">
-            <a className="settings-button" href="/?demo=1" target="_blank" rel="noreferrer">Open demo workspace</a>
+          <PreferenceRow title="Demo workspace" description={<span id="settings-demo-state">Off in this tab, which uses your own hosts. The demo opens in a new tab with sample data and simulated connections.</span>}>
+            <a className="settings-button" href="/?demo=1" target="_blank" rel="noreferrer" aria-describedby="settings-demo-state">Open demo workspace</a>
           </PreferenceRow>
         ) : null}
         <PreferenceRow title="Help">
@@ -184,12 +196,13 @@ function PreferenceRow({ title, description, children }: {
   );
 }
 
-function PreferenceSwitch({ title, label = title, description, checked, onChange }: {
+function PreferenceSwitch({ title, label = title, description, checked, onChange, disabled = false }: {
   title: string;
   label?: string;
   description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="settings-row settings-toggle">
@@ -197,7 +210,7 @@ function PreferenceSwitch({ title, label = title, description, checked, onChange
         <span className="settings-label">{title}</span>
         {description && <span className="settings-description">{description}</span>}
       </span>
-      <input aria-label={label} type="checkbox" checked={checked} onChange={(event) => onChange(event.currentTarget.checked)} />
+      <input aria-label={label} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
     </label>
   );
 }

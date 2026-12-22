@@ -45,6 +45,14 @@ function buildSections(): ShortcutSection[] {
       })),
     },
     {
+      title: "Terminal",
+      entries: [
+        { keys: [formatPrimaryShortcut("f")], description: "Find in terminal scrollback" },
+        { keys: [formatPrimaryShortcut("↑")], description: "Jump to the previous command" },
+        { keys: [formatPrimaryShortcut("↓")], description: "Jump to the next command" },
+      ],
+    },
+    {
       title: "Lists",
       entries: [
         { keys: ["↓", "j"], description: "Move selection down" },

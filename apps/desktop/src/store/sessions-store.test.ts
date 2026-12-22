@@ -399,7 +399,18 @@ describe("sessions store helpers", () => {
       protocol: "mosh" as const,
       authMethod: "none" as const,
     };
+    const sshHost = {
+      ...sampleHosts[0],
+      id: "ssh-host",
+      label: "SSH without sign-in",
+      protocol: "ssh" as const,
+      authMethod: "none" as const,
+    };
 
+    const sshWorkspace = openSessionWorkspace(
+      { tabs: [], panes: {}, activeTabId: undefined, lastRestoredAt: undefined },
+      sshHost
+    );
     const telnetWorkspace = openSessionWorkspace(
       { tabs: [], panes: {}, activeTabId: undefined, lastRestoredAt: undefined },
       telnetHost
@@ -413,6 +424,7 @@ describe("sessions store helpers", () => {
       moshHost
     );
 
+    expect(sshWorkspace.panes[sshWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("ssh");
     expect(telnetWorkspace.panes[telnetWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("telnet");
     expect(serialWorkspace.panes[serialWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("serial");
     expect(moshWorkspace.panes[moshWorkspace.tabs[0]!.paneIds[0]!]!.transport).toBe("mosh");

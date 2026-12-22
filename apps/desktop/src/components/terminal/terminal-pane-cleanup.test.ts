@@ -25,6 +25,7 @@ describe("cleanupTerminalPaneLifecycle", () => {
       clearReconnectTimer,
       container: { removeEventListener: vi.fn() } as unknown as HTMLDivElement,
       contextMenuHandler: vi.fn(),
+    pasteHandler: vi.fn(),
       dataDisposable: { dispose: vi.fn() },
       fitAddon: fitAddonRef.current as never,
       fitAddonRef: fitAddonRef as never,

@@ -33,8 +33,18 @@ export function Modal({
   // Track open state transitions during render.
   // When transitioning closed -> open, record document.activeElement before any child
   // component's autoFocus or mount effect can shift focus (#505).
+  //
+  // A Modal that MOUNTS already open (the host editor is remounted per open via
+  // its key) never sees a transition, so the initial state records the element
+  // that was focused at mount instead. Without that, closing the editor restored
+  // nothing and focus fell to the body (#689).
   const [lastOpen, setLastOpen] = useState(open);
-  const [previouslyFocusedElement, setPreviouslyFocusedElement] = useState<HTMLElement | null>(null);
+  const [previouslyFocusedElement, setPreviouslyFocusedElement] = useState<HTMLElement | null>(
+    () =>
+      open && typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+  );
 
   if (open !== lastOpen) {
     setLastOpen(open);
@@ -183,11 +193,6 @@ export function Modal({
         shrinks the visual viewport and when the user sizes the window near
         the new minimum (960x600).
 
-        #UX-2: the chrome reads shell theme tokens (--shell-*) and the frame
-        carries .tw-modal-surface, which pins those tokens to their dark
-        values. Dialog contents (forms, prompts) are written for a dark
-        surface (pale slate/amber text), so the dialog stays dark in both
-        themes instead of turning white under pale text.
       */}
       <div
         ref={dialogRef}
@@ -197,7 +202,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          "tw-modal-surface relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-surface border border-[color:var(--shell-border)] bg-[color:var(--shell-panel)] shadow-xl shadow-black/35 outline-none sm:max-h-[calc(100dvh-4rem)]",
+          "tw-overlay-theme tw-overlay-panel relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-surface shadow-xl shadow-black/35 outline-none sm:max-h-[calc(100dvh-4rem)]",
           className
         )}
       >

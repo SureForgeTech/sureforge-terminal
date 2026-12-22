@@ -79,7 +79,7 @@ export function KeyList({
                       onClick={() => onCopyToHost(key.id)}
                       className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
                     >
-                      Copy to host…
+                      Install public key on host…
                     </button>
                   ) : null}
                   <button
@@ -87,7 +87,7 @@ export function KeyList({
                     onClick={() => onDelete(key.id)}
                     className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-xs text-rose-200 transition hover:border-rose-400 hover:text-white"
                   >
-                    Delete
+                    Remove from Keys
                   </button>
                 </div>
               </div>

@@ -43,6 +43,6 @@ export const navigationItems: NavigationItem[] = [
   {
     path: "/settings",
     label: "Settings",
-    description: "Preferences, backup, and runtime mode.",
+    description: "Preferences, appearance, and backup.",
   },
 ];

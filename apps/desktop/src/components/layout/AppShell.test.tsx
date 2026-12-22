@@ -12,11 +12,15 @@
 // in it. Everything with a side effect (the sidebar, the command palette, the
 // auto-update check, the dock badge, session restore) is mocked; the banner,
 // its store, and the shell's own render path are real.
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAppStore } from "../../store/app-store";
+import { useSessionsStore } from "../../store/sessions-store";
+import { createLocalShellHostRecord } from "../../types/host";
+import { createSessionPane, createSessionTab } from "../../types/session";
+import { setDockBadge } from "../../lib/dock-badge";
 import { useConnectErrorStore } from "../../store/connect-error-store";
 import type { BackendStatusResponse } from "../../lib/backend-contract";
 import * as backendRuntime from "../../lib/backend-runtime";
@@ -36,9 +40,7 @@ vi.mock("../terminal/SessionRestoreManager", () => ({
 vi.mock("../../hooks/useAutoUpdateCheck", () => ({
   useAutoUpdateCheck: () => undefined,
 }));
-vi.mock("../../hooks/useDockBadgeSync", () => ({
-  useDockBadgeSync: () => undefined,
-}));
+vi.mock("../../lib/dock-badge", () => ({ setDockBadge: vi.fn() }));
 
 async function renderAppShell() {
   const { AppShell } = await import("./AppShell");
@@ -79,6 +81,50 @@ describe("AppShell", () => {
     vi.restoreAllMocks();
     useConnectErrorStore.getState().clearConnectError();
     setDemoMode(false);
+  });
+
+  it("badges only tabs waiting for sign-in and opens the pane that needs action", async () => {
+    const workspace = useSessionsStore.getState();
+    const badgeEnabled = useAppStore.getState().dockBadgeEnabled;
+    const host = createLocalShellHostRecord();
+    const active = { ...createSessionPane(host), connectionState: "connected" as const };
+    const pending = { ...createSessionPane(host), connectionState: "pendingSecrets" as const };
+    const secondPending = { ...createSessionPane(host), connectionState: "pendingSecrets" as const };
+    const regularTab = createSessionTab(host, active);
+    const pendingTab = {
+      ...createSessionTab(host, secondPending),
+      paneIds: [pending.id, secondPending.id],
+    };
+    vi.mocked(setDockBadge).mockClear();
+    useAppStore.getState().setDockBadgeEnabled(true);
+    useSessionsStore.setState({
+      tabs: [regularTab, pendingTab],
+      panes: { [active.id]: active, [pending.id]: pending, [secondPending.id]: secondPending },
+      activeTabId: regularTab.id,
+    });
+
+    try {
+      await renderAppShell();
+      expect(setDockBadge).toHaveBeenLastCalledWith(1);
+      fireEvent.click(screen.getByRole("button", { name: "1 tab needs sign-in" }));
+      expect(useSessionsStore.getState().activeTabId).toBe(pendingTab.id);
+      expect(useSessionsStore.getState().tabs.find((tab) => tab.id === pendingTab.id)?.activePaneId).toBe(pending.id);
+
+      act(() => useAppStore.getState().setDockBadgeEnabled(false));
+      expect(setDockBadge).toHaveBeenLastCalledWith(0);
+      expect(screen.getByRole("button", { name: "1 tab needs sign-in" })).toBeDefined();
+
+      act(() => {
+        useAppStore.getState().setDockBadgeEnabled(true);
+        useSessionsStore.setState({ tabs: [regularTab], panes: { [active.id]: active }, activeTabId: regularTab.id });
+      });
+      expect(setDockBadge).toHaveBeenLastCalledWith(0);
+      expect(screen.queryByRole("button", { name: /needs sign-in/ })).toBeNull();
+    } finally {
+      cleanup();
+      useSessionsStore.setState(workspace);
+      useAppStore.getState().setDockBadgeEnabled(badgeEnabled);
+    }
   });
 
   it("shows a reported connect failure in the shell", async () => {

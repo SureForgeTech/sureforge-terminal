@@ -1,10 +1,8 @@
 // #97: top-of-page "update available" banner. Driven entirely by app-store
 // state (Option 2): useAutoUpdateCheck writes the check result into the store
 // and this renders when an available, versioned update hasn't been dismissed.
-// Today the updater is a stub (returns available:false), so the banner stays
-// hidden for real users until the real tauri-plugin-updater lands (#86) — no
-// dead UI is shown. The store-driven design makes it fully testable without a
-// working updater.
+// A check from Settings writes there too. The store-driven design makes it
+// fully testable without a working updater.
 
 import { useEffect, useReducer, useState } from "react";
 import {
@@ -89,6 +87,7 @@ export function deriveUpdateInstallMessage(
 
 export function UpdateAvailableBanner() {
   const updateResult = useAppStore((state) => state.updateResult);
+  const offlineMode = useAppStore((state) => state.offlineMode);
   const dismissedUpdateVersion = useAppStore((state) => state.dismissedUpdateVersion);
   const dismissUpdate = useAppStore((state) => state.dismissUpdate);
   // #148: null until the install is refused because sessions are live; then it
@@ -105,6 +104,29 @@ export function UpdateAvailableBanner() {
     reduceUpdateInstallProgress,
     INITIAL_UPDATE_INSTALL_PROGRESS,
   );
+
+  // Every check publishes a new result, and each one starts a fresh offer. A
+  // session count or failure from an earlier attempt may no longer be true, and
+  // the count arms a forced restart. An install still running keeps its state.
+  const [offeredResult, setOfferedResult] = useState(updateResult);
+  if (offeredResult !== updateResult) {
+    setOfferedResult(updateResult);
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+  }
+
+  // Offline mode hides an idle offer. Clear its confirmation and progress on
+  // either transition so a stale live-session count cannot arm a forced restart.
+  const [previousOfflineMode, setPreviousOfflineMode] = useState(offlineMode);
+  if (previousOfflineMode !== offlineMode) {
+    setPreviousOfflineMode(offlineMode);
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -162,6 +184,12 @@ export function UpdateAvailableBanner() {
     }
   };
 
+  // An install that was already running can still fail after Offline mode turns
+  // on. Its reason stays readable, without the install button below.
+  if (offlineMode && !installing && installProgress.phase !== "failed") {
+    return null;
+  }
+
   if (!shouldShowUpdateBanner(updateResult, dismissedUpdateVersion)) {
     return null;
   }
@@ -205,22 +233,24 @@ export function UpdateAvailableBanner() {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          disabled={installing}
-          onClick={() => void runInstall(liveSessionCount !== null)}
-          className="rounded-control bg-[color:var(--shell-accent)] px-3 py-1 text-callout font-medium text-[color:var(--shell-accent-ink)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {installing
-            ? installProgress.phase === "installing"
-              ? "Installing…"
-              : percentage === null
-                ? "Downloading…"
-                : `Downloading ${percentage}%…`
-            : liveSessionCount !== null
-              ? "Close sessions and install"
-              : "Install and restart"}
-        </button>
+        {offlineMode && !installing ? null : (
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => void runInstall(liveSessionCount !== null)}
+            className="rounded-control bg-[color:var(--shell-accent)] px-3 py-1 text-callout font-medium text-[color:var(--shell-accent-ink)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {installing
+              ? installProgress.phase === "installing"
+                ? "Installing…"
+                : percentage === null
+                  ? "Downloading…"
+                  : `Downloading ${percentage}%…`
+              : liveSessionCount !== null
+                ? "Close sessions and install"
+                : "Install and restart"}
+          </button>
+        )}
         <button
           type="button"
           onClick={dismissUpdate}

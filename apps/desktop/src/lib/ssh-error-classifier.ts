@@ -67,7 +67,7 @@ const RULES: ClassifierRule[] = [
     match: /Permission denied \(publickey/i,
     message: "Server rejected the public key.",
     hint:
-      "Install your public key on the host (use the Copy to host… action in Keys) and try again.",
+      "Install your public key on the host (use Install public key on host… in Keys) and try again.",
   },
   {
     category: "auth_failed",

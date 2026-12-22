@@ -75,6 +75,7 @@ describe("broadcasting input to several sessions", () => {
       connectionStateRef: ref<"connected" | "disconnected">("connected"),
       container,
       notifyClipboard: vi.fn(),
+    onPasteRequest: vi.fn(),
       requestContextMenu: vi.fn(),
       runMockCommand: vi.fn(),
       setSearchOpen: vi.fn(),

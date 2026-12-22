@@ -1,0 +1,2 @@
+- [FIX] Route Transfers Open terminal and Sessions Quick connect through the shared trust and sign-in check (#747)
+- [FIX] Stop a failed launch-host selection from repeating the trust prompt on every tab change, and honor Quick connect New while a launch is pending (#747)

@@ -1,1 +1,0 @@
-- [FIX] Fetch only the pinned Semgrep YAML rules during validation so Terminal worktrees and build checkouts stay free of upstream scanner test fixtures. (#712)

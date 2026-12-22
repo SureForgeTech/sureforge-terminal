@@ -20,7 +20,7 @@ vi.mock("../common/KeyboardCheatsheet", () => ({ KeyboardCheatsheet: () => null 
 vi.mock("../common/UpdateAvailableBanner", () => ({ UpdateAvailableBanner: () => null }));
 vi.mock("../terminal/SessionRestoreManager", () => ({ SessionRestoreManager: () => null }));
 vi.mock("../../hooks/useAutoUpdateCheck", () => ({ useAutoUpdateCheck: () => undefined }));
-vi.mock("../../hooks/useDockBadgeSync", () => ({ useDockBadgeSync: () => undefined }));
+vi.mock("../../hooks/useDockBadgeSync", () => ({ useDockBadgeSync: () => ({ pendingCount: 0, firstPendingTab: undefined }) }));
 
 type Internals = {
   invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;

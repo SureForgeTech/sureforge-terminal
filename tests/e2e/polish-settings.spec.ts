@@ -42,9 +42,6 @@ test.describe("T20: app-shell theme toggle", () => {
   test("native light chrome keeps the sidebar and Settings opaque and readable", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("radiogroup", { name: "App shell theme" }).getByText("light", { exact: true }).click();
-    // Exercise the selectors used by the native transparent window; the
-    // browser preview supplies the same markup without Tauri APIs.
-    await page.locator("html").evaluate((element) => element.setAttribute("data-tauri", ""));
     await expect(page.locator(".tw-sidebar")).toHaveCSS("background-color", "rgb(243, 244, 246)");
     await expect(page.locator(".tw-workspace-header")).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(page.locator(".tw-workspace-panel")).toHaveCSS("background-color", "rgb(255, 255, 255)");
@@ -75,6 +72,28 @@ test.describe("T17/T18/T19: OS-integration toggles", () => {
     await expect(page.getByLabel("Enable native notifications")).toBeVisible();
     await expect(page.getByLabel("Enable dock badge")).toBeVisible();
     await expect(page.getByLabel("Check for updates on launch")).toBeVisible();
+  });
+
+  test("#753: Offline mode disables update controls and persists", async ({ page }) => {
+    await page.goto("/settings");
+    const offline = page.getByLabel("Offline mode");
+    const update = page.getByLabel("Check for updates on launch");
+    const check = page.getByRole("button", { name: "Check for updates" });
+
+    await expect(offline).toBeVisible();
+    await expect(offline).not.toBeChecked();
+    await offline.check();
+    await expect(check).toBeDisabled();
+    await expect(update).toBeDisabled();
+
+    await page.reload();
+    await expect(offline).toBeChecked();
+    await expect(check).toBeDisabled();
+    await expect(update).toBeDisabled();
+
+    await offline.uncheck();
+    await expect(check).toBeEnabled();
+    await expect(update).toBeEnabled();
   });
 
   test("Toggling each one persists across reload", async ({ page }) => {

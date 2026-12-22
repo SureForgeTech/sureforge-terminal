@@ -8,6 +8,8 @@ import {
 import { useHostsStore } from "../store/hosts-store";
 import { useKeysStore } from "../store/keys-store";
 import type { HostRecord } from "../types/host";
+import { resolveConnectionUsername } from "./connections";
+import { resolveEffectiveHostCredentials } from "./host-identity-resolver";
 
 interface HostSecretRequirement {
   needsPassword: boolean;
@@ -42,14 +44,17 @@ export function getHostSecretRequirement(host: HostRecord): HostSecretRequiremen
   }
 
   const secrets = getHostConnectionSecrets(host.id);
+  const effective = resolveEffectiveHostCredentials(host);
   const assignedKey = useKeysStore
     .getState()
-    .keys.find((key) => key.privateKeyPath === host.privateKeyPath);
+    .keys.find((key) => key.privateKeyPath === effective.privateKeyPath);
 
   return {
-    needsPassword: host.authMethod === "password" && !secrets.password,
+    needsPassword: effective.authMethod === "password" && !secrets.password,
     needsPassphrase:
-      host.authMethod === "privateKey" && Boolean(assignedKey?.hasPassphrase) && !secrets.passphrase,
+      effective.authMethod === "privateKey" &&
+      Boolean(assignedKey?.hasPassphrase) &&
+      !secrets.passphrase,
   };
 }
 
@@ -104,7 +109,9 @@ export async function ensureRuntimeSecrets(
       hostId: entry.id,
       hostLabel: entry.label,
       hostname: entry.hostname,
-      username: entry.username,
+      // Name the user the connection will actually sign in as: a bound
+      // identity or the group can supply it, and the per-host copy may lag.
+      username: resolveConnectionUsername(entry),
       needsPassword: requirement.needsPassword,
       needsPassphrase: requirement.needsPassphrase,
     });
