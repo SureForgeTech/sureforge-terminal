@@ -1,4 +1,4 @@
-import { expect, primaryShortcut, test } from "./helpers";
+import { expect, test } from "./helpers";
 import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 // #756: command marks from the shell (OSC 133) drive jump navigation and a
