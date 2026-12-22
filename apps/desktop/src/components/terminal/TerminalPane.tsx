@@ -19,6 +19,7 @@ import {
 } from "./terminal-pane-input-wiring";
 import { terminalPaneStateStyles } from "./terminal-pane-state";
 import { TerminalContextMenu } from "./TerminalContextMenu";
+import { SandboxHandoff } from "./SandboxHandoff";
 import { usePaneStatusAnnouncement } from "./use-pane-status-announcement";
 import { useTerminalScreenReaderMode } from "./use-terminal-screen-reader-mode";
 import { useTerminalPaneSession } from "./use-terminal-pane-session";
@@ -245,6 +246,10 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                 />
                 Save previews
               </label> : null}
+              {visible && workspaceVisible &&
+              (sandbox === "sandbox-open" || sandbox === "sandbox-cursor") ? (
+                <SandboxHandoff />
+              ) : null}
               <button
                 type="button"
                 onClick={(event) => {
