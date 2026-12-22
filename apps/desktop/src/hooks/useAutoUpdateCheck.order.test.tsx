@@ -12,14 +12,17 @@ import { useAutoUpdateCheck } from "./useAutoUpdateCheck";
 let finishLaunchCheck: (result: UpdateCheckResult) => void;
 
 beforeEach(() => {
-  useAppStore.setState({ autoUpdateCheckOnLaunch: true, updateResult: null, dismissedUpdateVersion: null });
+  useAppStore.setState({ autoUpdateCheckOnLaunch: true, offlineMode: false, updateResult: null, dismissedUpdateVersion: null });
   updateMock.checkForUpdates.mockImplementation(
     () => new Promise((resolve) => { finishLaunchCheck = resolve; })
   );
   renderHook(() => useAutoUpdateCheck());
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useAppStore.setState({ offlineMode: false });
+});
 
 it("stores what the launch check finds", async () => {
   await act(async () => finishLaunchCheck({ available: true, version: "9.9.9" }));
@@ -31,4 +34,13 @@ it("keeps a newer result from Settings when the launch check finishes late", asy
   useAppStore.getState().setRequestedUpdateResult(requested);
   await act(async () => finishLaunchCheck({ available: false }));
   expect(useAppStore.getState().updateResult).toBe(requested);
+});
+
+it("#753: does not start the launch check while Offline mode is on", () => {
+  updateMock.checkForUpdates.mockClear();
+  useAppStore.setState({ offlineMode: true });
+  renderHook(() => useAutoUpdateCheck());
+
+  expect(useAppStore.getState().autoUpdateCheckOnLaunch).toBe(true);
+  expect(updateMock.checkForUpdates).not.toHaveBeenCalled();
 });

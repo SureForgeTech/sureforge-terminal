@@ -87,6 +87,7 @@ export function deriveUpdateInstallMessage(
 
 export function UpdateAvailableBanner() {
   const updateResult = useAppStore((state) => state.updateResult);
+  const offlineMode = useAppStore((state) => state.offlineMode);
   const dismissedUpdateVersion = useAppStore((state) => state.dismissedUpdateVersion);
   const dismissUpdate = useAppStore((state) => state.dismissUpdate);
   // #148: null until the install is refused because sessions are live; then it
@@ -110,6 +111,17 @@ export function UpdateAvailableBanner() {
   const [offeredResult, setOfferedResult] = useState(updateResult);
   if (offeredResult !== updateResult) {
     setOfferedResult(updateResult);
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+  }
+
+  // Offline mode hides an idle offer. Clear its confirmation and progress on
+  // either transition so a stale live-session count cannot arm a forced restart.
+  const [previousOfflineMode, setPreviousOfflineMode] = useState(offlineMode);
+  if (previousOfflineMode !== offlineMode) {
+    setPreviousOfflineMode(offlineMode);
     if (!installing) {
       setLiveSessionCount(null);
       dispatchInstallProgress({ type: "reset" });
@@ -172,6 +184,12 @@ export function UpdateAvailableBanner() {
     }
   };
 
+  // An install that was already running can still fail after Offline mode turns
+  // on. Its reason stays readable, without the install button below.
+  if (offlineMode && !installing && installProgress.phase !== "failed") {
+    return null;
+  }
+
   if (!shouldShowUpdateBanner(updateResult, dismissedUpdateVersion)) {
     return null;
   }
@@ -215,22 +233,24 @@ export function UpdateAvailableBanner() {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          disabled={installing}
-          onClick={() => void runInstall(liveSessionCount !== null)}
-          className="rounded-control bg-[color:var(--shell-accent)] px-3 py-1 text-callout font-medium text-[color:var(--shell-accent-ink)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {installing
-            ? installProgress.phase === "installing"
-              ? "Installing…"
-              : percentage === null
-                ? "Downloading…"
-                : `Downloading ${percentage}%…`
-            : liveSessionCount !== null
-              ? "Close sessions and install"
-              : "Install and restart"}
-        </button>
+        {offlineMode && !installing ? null : (
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => void runInstall(liveSessionCount !== null)}
+            className="rounded-control bg-[color:var(--shell-accent)] px-3 py-1 text-callout font-medium text-[color:var(--shell-accent-ink)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {installing
+              ? installProgress.phase === "installing"
+                ? "Installing…"
+                : percentage === null
+                  ? "Downloading…"
+                  : `Downloading ${percentage}%…`
+              : liveSessionCount !== null
+                ? "Close sessions and install"
+                : "Install and restart"}
+          </button>
+        )}
         <button
           type="button"
           onClick={dismissUpdate}

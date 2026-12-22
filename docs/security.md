@@ -40,6 +40,33 @@
   local environment settings. Mosh login names cannot begin with a dash, and its destination
   follows an explicit end-of-options separator.
 
+## Network Calls the App Starts
+
+This list was made by reading the code, not by watching network traffic.
+
+- Update checks run at launch (on by default in the Mac app) and when a person selects Check for
+  updates in Settings. If no launch check has run yet, one also runs as soon as a settings change
+  allows it: turning on Check for updates on launch, or turning off Offline mode while that setting
+  is on. Checks contact the release feed configured in `src-tauri/tauri.conf.json`.
+- An update install runs only after a person selects it. It checks the feed again and downloads the
+  update.
+- Saved sessions that had connected, and that the person did not disconnect, reconnect by themselves
+  when they need no password prompt. Most SSH sessions in background tabs do this at launch. The
+  session in the active tab, and Telnet, Mosh and no-authentication SSH sessions, do it when their
+  tab is first shown; an SSH session in the active tab also does it if another tab becomes active
+  first. They connect only to hosts the person saved, including any jump hosts.
+- After a drop, a session that had connected retries the same host automatically. A session in the
+  active tab makes up to five attempts in a row; an SSH session in a background tab can make more.
+  Sandbox tabs are not retried.
+- Links, such as the Help menu item or a link in terminal output, are used only when a person selects
+  them. Offline mode does not block them.
+- Offline mode stops new update checks and update installs. It leaves reconnects and every connection
+  a person opens running. It cannot stop an update check or install already running when it is turned
+  on.
+- The Offline mode guard is in the app's interface layer (`apps/desktop/src/lib/auto-update.ts`).
+  The native update commands still exist underneath, so this is a product setting, not an
+  operating-system network block.
+
 ## Current Boundaries
 
 - Browser mode still uses the Node backend for SSH-adjacent operations by design.

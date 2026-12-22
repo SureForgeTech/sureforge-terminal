@@ -75,6 +75,7 @@ interface AppState {
   notificationsEnabled: boolean;
   dockBadgeEnabled: boolean;
   autoUpdateCheckOnLaunch: boolean;
+  offlineMode: boolean;
   /**
    * #97: result of the most-recent update check (transient — re-derived each
    * launch, not persisted) and the version the user has dismissed (persisted
@@ -110,6 +111,7 @@ interface AppState {
   setNotificationsEnabled: (enabled: boolean) => void;
   setDockBadgeEnabled: (enabled: boolean) => void;
   setAutoUpdateCheckOnLaunch: (enabled: boolean) => void;
+  setOfflineMode: (offlineMode: boolean) => void;
   setUpdateResult: (result: UpdateCheckResult | null) => void;
   /** Result of a check the user asked for: shows its update even if dismissed earlier. */
   setRequestedUpdateResult: (result: UpdateCheckResult) => void;
@@ -156,6 +158,7 @@ interface PersistedAppState {
   notificationsEnabled: boolean;
   dockBadgeEnabled: boolean;
   autoUpdateCheckOnLaunch: boolean;
+  offlineMode: boolean;
   dismissedUpdateVersion: string | null;
 }
 
@@ -203,6 +206,7 @@ export function buildBaselineDefaults(state: Partial<PersistedAppState>): Persis
     notificationsEnabled: state.notificationsEnabled ?? isTauriRuntime(),
     dockBadgeEnabled: state.dockBadgeEnabled ?? isTauriRuntime(),
     autoUpdateCheckOnLaunch: state.autoUpdateCheckOnLaunch ?? isTauriRuntime(),
+    offlineMode: state.offlineMode ?? false,
     dismissedUpdateVersion: state.dismissedUpdateVersion ?? null,
   };
 }
@@ -283,6 +287,7 @@ export const useAppStore = create<AppState>()(
       // A new install never runs `migrate`, so the Mac app's default has to be
       // set here too. Browser preview has no updater and stays off.
       autoUpdateCheckOnLaunch: isTauriRuntime(),
+      offlineMode: false,
       updateResult: null,
       dismissedUpdateVersion: null,
       setSidebarSearch: (sidebarSearch) => set({ sidebarSearch }),
@@ -320,6 +325,7 @@ export const useAppStore = create<AppState>()(
       setDockBadgeEnabled: (dockBadgeEnabled) => set({ dockBadgeEnabled }),
       setAutoUpdateCheckOnLaunch: (autoUpdateCheckOnLaunch) =>
         set({ autoUpdateCheckOnLaunch }),
+      setOfflineMode: (offlineMode) => set({ offlineMode }),
       setUpdateResult: (updateResult) => set({ updateResult }),
       setRequestedUpdateResult: (updateResult) =>
         set(updateResult.available ? { updateResult, dismissedUpdateVersion: null } : { updateResult }),
@@ -357,6 +363,7 @@ export const useAppStore = create<AppState>()(
         notificationsEnabled: state.notificationsEnabled,
         dockBadgeEnabled: state.dockBadgeEnabled,
         autoUpdateCheckOnLaunch: state.autoUpdateCheckOnLaunch,
+        offlineMode: state.offlineMode,
         dismissedUpdateVersion: state.dismissedUpdateVersion,
       }),
       migrate: migrateAppState,
