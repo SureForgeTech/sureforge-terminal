@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { useBroadcastStore } from "../../store/broadcast-store";
 import {
   attachTerminalPaneInputWiring,
   copyTerminalSelection,
@@ -182,7 +183,7 @@ describe("#507: clipboard actions report what happened", () => {
 });
 
 describe("#755 paste guard wiring", () => {
-  function setup() {
+  function setup(options: { allowBroadcast?: boolean } = {}) {
     let pasteListener: ((event: ClipboardEvent) => void) | undefined;
     const container = {
       addEventListener: vi.fn(
@@ -199,6 +200,7 @@ describe("#755 paste guard wiring", () => {
 
     attachTerminalPaneInputWiring({
       paneId: "pane-1",
+      allowBroadcast: options.allowBroadcast,
       commandBufferRef: ref(""),
       connectionStateRef: ref<"connected" | "disconnected">("connected"),
       container,
@@ -235,6 +237,22 @@ describe("#755 paste guard wiring", () => {
     });
     expect(event.preventDefault).toHaveBeenCalled();
     expect(event.stopPropagation).toHaveBeenCalled();
+  });
+
+  it("does not treat broadcast as a paste risk when the pane cannot broadcast", () => {
+    useBroadcastStore.setState({ enabled: true, paneIds: ["pane-1", "pane-2"] });
+    try {
+      const { dispatchPaste, onPasteRequest } = setup({ allowBroadcast: false });
+      dispatchPaste("one\ntwo");
+      // The line break is still risky without bracketed paste, but broadcast
+      // is not a reason for a pane that never broadcasts.
+      expect(onPasteRequest).toHaveBeenCalledWith({
+        text: "one\ntwo",
+        reasons: ["line-break-without-bracketed-paste"],
+      });
+    } finally {
+      useBroadcastStore.setState({ enabled: false, paneIds: [] });
+    }
   });
 
   it("lets an ordinary paste through untouched", () => {
