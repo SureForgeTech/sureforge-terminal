@@ -11,8 +11,10 @@ focus a tab, and what it may never do. It is the single design that #721 and
 ## Summary of the decision
 
 - **Carrier:** a custom URL scheme, `terminal-workspace://`, delivered by
-  macOS LaunchServices and forwarded by the already-installed single-instance
-  plugin. No background socket or daemon in the first version.
+  macOS LaunchServices. The deep-link path is Tauri's deep-link handling (an
+  `open-url` Apple Event while running, and the launch event when cold), and
+  the already-installed single-instance plugin keeps one instance. No
+  background socket or daemon in the first version.
 - **Caller identity:** a URL open carries no trustworthy caller identity, so
   the first version does not pretend to have one. Every request is untrusted
   and is shown to the person verbatim before anything happens.
@@ -22,14 +24,21 @@ focus a tab, and what it may never do. It is the single design that #721 and
 - **Never allowed:** sending keystrokes or text into a session, reading session
   output or history, reading saved passwords, keys, host details or any other
   vault data, and acting without the person's confirmation.
-- **Off switch:** a Settings toggle (request handling on by default) plus a
-  per-request refusal. Turning it off makes Terminal ignore every request.
+- **Off switch:** a Settings toggle, **off by default**, plus a per-request
+  refusal. A channel that cannot identify its caller should not accept
+  prompts on a fresh install before the person knows the setting exists.
+  Turning it off makes Terminal ignore every request.
 
 ## Who may connect
 
-Only processes on the same Mac can reach the scheme: LaunchServices resolves
-it locally and there is no network transport. Requests from another machine
-are not merely refused by policy - there is no path for them to arrive.
+The scheme has no network transport: LaunchServices resolves it locally, so
+only a process on the same Mac can hand it to Terminal. That does not mean a
+person on the same Mac is the only possible instigator: a web page, mail link
+or document opened in a local browser can try to invoke the scheme (the browser
+shows its own external-protocol prompt first). The design therefore treats
+every request as untrusted, possibly remote-influenced, and relies on the
+confirmation gate and the rate limit - not on the claim that remote parties
+cannot reach it.
 
 The first version makes no allowlist of applications. Any local program can
 ask, and the person is the gate: nothing happens until they approve the exact
@@ -47,16 +56,21 @@ otherwise:
 - What Terminal shows is the request itself - the exact URL, decoded into
   "Open a tab for host X", "Focus tab Y", "Show notice N on tab Y" - so the
   person judges the request, not a claimed origin.
-- Requests are rate limited (one pending confirmation at a time, no queue
-  beyond one) so a caller cannot drown the person in prompts.
+- Requests are rate limited: one confirmation at a time, no queue (a request
+  that arrives while one is pending is dropped, and the dialog says how many
+  were dropped), at most one new dialog per 10 seconds, and a pending dialog
+  closes as Cancel after 2 minutes so an ignored prompt never blocks the
+  channel. The dialog content never changes while it is open - a request that
+  replaces what the person is reading could get Allow for something else.
 
 If a later version needs silent actions for first-party apps, the upgrade is a
 local Unix socket in the app's support directory whose peer is identified by
-the kernel (peer uid and pid via `getpeereid`/`LOCAL_PEERPID`) and then by its
-code signature (`SecCodeCopyGuestWithAttributes` with the audit token), with a
-first-party allowlist. That is real identity, and it is only worth its
-complexity when a request may act without a prompt. Every action in this
-design is user-visible, so the prompt stays the authority.
+the kernel (uid/gid via `getpeereid`; the audit token via `LOCAL_PEERTOKEN`,
+which avoids a pid-reuse race), then checked by code signature against a
+designated requirement (team id and signing id), not a bundle allowlist. That
+is real identity, and it is only worth its complexity when a request may act
+without a prompt. Every action in this design is user-visible, so the prompt
+stays the authority.
 
 ## How the person sees, approves and turns it off
 
@@ -66,9 +80,13 @@ design is user-visible, so the prompt stays the authority.
 - Allow performs exactly the named action once. There is no "remember this
   caller" in the first version, because there is no verified caller to
   remember.
-- Settings has **Let other apps ask Terminal to open or focus a tab**, on by
+- Settings has **Let other apps ask Terminal to open or focus a tab**, off by
   default, with a short description of what may be asked and what never may.
-  With it off, Terminal ignores requests without showing a dialog.
+  With it off, Terminal ignores requests without showing a dialog. Note that
+  LaunchServices still launches Terminal for a URL - the app is registered
+  for the scheme - so the setting stops the action, not the launch; a freshly
+  launched instance has no tabs, so only the `open` request can then do
+  anything.
 - The confirmation and the notice are keyboard operable and screen-reader
   labelled.
 
@@ -76,13 +94,16 @@ design is user-visible, so the prompt stays the authority.
 
 1. **Open a tab for a named target.** The target is a host id or one of the
    fixed Sandbox targets, resolved against the local inventory. An unknown
-   target is reported as unknown and opens nothing. The confirmation says
-   whether opening will start a connection, because opening a session tab
-   does connect.
+   target is reported as unknown and opens nothing. The confirmation shows the
+   resolved identity (label, `user@host:port`, protocol) - never just an opaque
+   id - and says whether opening will start a connection, because opening a
+   session tab does connect.
 2. **Focus an existing tab.** Only a tab id that exists in the current
    workspace. If it is gone, the request does nothing and says so.
 3. **Show a notice on a tab.** A short plain-text reason (capped, rendered as
-   text, never HTML) shown as a badge or banner on that tab. The notice is
+   text, never HTML) shown as a badge or banner on that tab. It is prefixed
+   "Requested by another app" and styled as untrusted content: it can never
+   imitate Terminal's own security or credential UI. The notice is
    informational; it cannot run anything.
 
 Request grammar (validated before anything is shown):
@@ -95,7 +116,12 @@ terminal-workspace://v1/notice?tab=<id>&text=<short reason>
 
 The parser accepts only these verbs and parameter names, caps every value
 (ids 128 characters, notice text 200), rejects unknown parameters, and never
-treats a parameter as a command, path or shell word.
+treats a parameter as a command, path or shell word. Ids are restricted to
+`[A-Za-z0-9._:-]`. The notice text is NFC-normalised and rejects control
+characters and Unicode format characters (bidi overrides, zero-width joiners
+and the like) as well as anything outside printable text, so what the dialog
+shows cannot be reordered or hidden from the person. The dialog shows both the
+decoded request and an escaped form of the raw URL.
 
 ## What is never allowed
 
@@ -104,9 +130,9 @@ treats a parameter as a command, path or shell word.
 - Reading or exporting saved passwords, passphrases, private keys, host
   details, trust entries or any other vault content.
 - Creating, editing or deleting hosts, keys, snippets or settings.
-- Acting without the person's confirmation, or retrying a refused request.
-- Requests from another machine (structurally impossible; stated for the
-  record).
+- Acting without the person's confirmation. Terminal never retries a
+  refused request; a caller can send it again, which the rate limit bounds,
+  and the person can keep refusing or turn the channel off.
 
 These are absent from the API surface, not merely filtered: the implementation
 exposes three functions (`openTab`, `focusTab`, `showNotice`), so a later
@@ -137,9 +163,11 @@ One mechanism, three layers:
 - **This record** owns the request channel, the approval gate and the never
   list.
 - **#723** (attention routing) decides *which* tab needs the person, from typed
-  guest events, and then reuses the `focus` request (plus `notice`) rather
-  than opening its own channel. Its guest-event plumbing stays in the guest
-  integration, not here.
+  guest events. Its in-app notice and Dock badge follow #715's rule and are
+  guest integration, not app-control requests. When a request comes from
+  another app, it goes through this confirmation gate: an external caller
+  never gets to focus a tab silently. A person clicking a notice inside
+  Terminal is acting directly, which is not an app-control request.
 - **#721** (conversation locator) adds an optional `conversation=<locator>`
   parameter to `open` once the guest can report a locator; the same
   confirmation and the same never list apply.
@@ -151,8 +179,9 @@ it is: guest events are Sandbox integration, the tab request is local.
 
 - **Parser unit tests:** each verb; unknown verb; unknown parameter; duplicate
   parameter; oversized id and notice; percent-encoding tricks; embedded
-  newlines, control characters, HTML and quotes in the notice; a request that
-  tries to smuggle a command (`target=; rm -rf ~`); empty values.
+  newlines, control characters, bidi overrides, zero-width characters, HTML and
+  quotes in the notice; a request that tries to smuggle a command
+  (`target=; rm -rf ~`); empty values.
 - **Target resolution:** known host, known Sandbox target, unknown id,
   deleted host.
 - **Approval gate:** a request from an unapproved caller (i.e. any caller,
@@ -165,8 +194,13 @@ it is: guest events are Sandbox integration, the tab request is local.
   (source-level assertion, in the spirit of the existing capability tests).
 - **Notice rendering:** the notice is text, capped, and keyboard/screen-reader
   labelled.
-- **Single-instance delivery:** a second `open` of the URL reaches the running
-  app (manual macOS check plus the argv parsing unit test).
+- **Delivery:** a running app receives the URL as the deep-link event (unit
+  test with a fake event source) and a cold launch receives it at startup; one
+  manual macOS check opens the URL from `open` and from a second app. The
+  single-instance plugin keeps one window.
+- **Rate limit and timeout:** a second request while one is pending is dropped
+  and counted; the dialog times out to Cancel; the dialog content does not
+  change under the person.
 
 ## Non-goals
 
