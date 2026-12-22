@@ -39,7 +39,7 @@ function renderSidebar() {
 it("offers a plain local shell without showing the Sandbox launcher section", () => {
   renderSidebar();
 
-  expect(screen.queryByRole("button", { name: "Sandbox", exact: true })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Sandbox$/ })).toBeNull();
   expect(screen.queryByRole("region", { name: "SureForge Sandbox" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^(OpenCode|Cursor|Sign in to Cursor|Check Sandbox)$/ })).toBeNull();
 
