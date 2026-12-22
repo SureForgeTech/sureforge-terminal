@@ -21,7 +21,6 @@ async function stubSandbox(page: import("@playwright/test").Page) {
     Object.assign(window, {
       createdConnections: created,
       failSession: (message: string) => emit({ type: "error", message }),
-      sandboxReply: JSON.parse(sessionStorage.getItem("sandbox-reply") ?? "null"),
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } },
@@ -37,7 +36,7 @@ async function stubSandbox(page: import("@playwright/test").Page) {
             case "terminal_workspace_sandbox_installed":
               return true;
             case "terminal_workspace_sandbox_sessions":
-              return Reflect.get(window, "sandboxReply");
+              return JSON.parse(sessionStorage.getItem("sandbox-reply") ?? "null");
             case "terminal_workspace_create_backend_session":
               created.push(args?.request?.host);
               return { ok: true, sessionId: "fixture" };
@@ -56,10 +55,7 @@ async function stubSandbox(page: import("@playwright/test").Page) {
 }
 
 const setReply = (page: import("@playwright/test").Page, reply: object) =>
-  page.evaluate((value) => {
-    sessionStorage.setItem("sandbox-reply", JSON.stringify(value));
-    Object.assign(window, { sandboxReply: value });
-  }, reply);
+  page.evaluate((value) => sessionStorage.setItem("sandbox-reply", value), JSON.stringify(reply));
 const opened = (page: import("@playwright/test").Page) =>
   page.evaluate(() =>
     (Reflect.get(window, "createdConnections") as Array<{ sandboxConversation?: unknown }>).map((host) => host.sandboxConversation)
