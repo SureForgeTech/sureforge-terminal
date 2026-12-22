@@ -562,9 +562,9 @@ export function FileBrowser({ host }: FileBrowserProps) {
           />
         </div>
 
-        <div className="min-h-0 flex-1 px-3.5 py-2.5">
+        <div className="flex min-h-0 flex-1 flex-col px-3.5 py-2.5">
           {errorMessage ? (
-            <div role="alert" className="mb-3 rounded-[18px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+            <div role="alert" className="mb-3 shrink-0 rounded-[18px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
               {errorMessage}
             </div>
           ) : null}
@@ -603,19 +603,21 @@ export function FileBrowser({ host }: FileBrowserProps) {
               </button>
             </div>
           ) : (
-            <FileList
-              currentPath={currentPath}
-              entries={filteredEntries}
-              selectedPath={selectedPath}
-              onNavigateUp={() => navigateToPath(getParentPath(currentPath))}
-              onSelect={setSelectedEntry}
-              onOpen={(entry) => {
-                setSelectedEntry(entry);
-                if (entry.kind === "directory") {
-                  navigateToPath(entry.path);
-                }
-              }}
-            />
+            <div className="min-h-0 flex-1">
+              <FileList
+                currentPath={currentPath}
+                entries={filteredEntries}
+                selectedPath={selectedPath}
+                onNavigateUp={() => navigateToPath(getParentPath(currentPath))}
+                onSelect={setSelectedEntry}
+                onOpen={(entry) => {
+                  setSelectedEntry(entry);
+                  if (entry.kind === "directory") {
+                    navigateToPath(entry.path);
+                  }
+                }}
+              />
+            </div>
           )}
         </div>
 
