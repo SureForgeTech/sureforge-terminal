@@ -19,15 +19,15 @@ export function FileList({
   onOpen,
 }: FileListProps) {
   return (
-    <div className="overflow-hidden rounded-[22px] border border-slate-800/80 bg-slate-950/65">
-      <div className="grid grid-cols-[minmax(0,1.8fr)_92px_132px_72px] gap-3 border-b border-slate-800/80 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-slate-800/80 bg-slate-950/65">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1.8fr)_92px_132px_72px] gap-3 border-b border-slate-800/80 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
         <span>Name</span>
         <span>Size</span>
         <span>Modified</span>
         <span>Perms</span>
       </div>
 
-      <div className="max-h-[460px] overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto">
         {currentPath !== "/" ? (
           <button
             type="button"
@@ -61,7 +61,6 @@ export function FileList({
                   <span className="block truncate font-medium text-slate-100">
                     {entry.kind === "directory" ? "▸" : "·"} {entry.name}
                   </span>
-                  <span className="mt-0.5 block text-xs text-slate-500">{entry.path}</span>
                 </span>
                 <span className="text-xs text-slate-400">
                   {entry.kind === "directory" ? "Folder" : formatBytes(entry.size)}

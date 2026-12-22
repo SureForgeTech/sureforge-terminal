@@ -43,12 +43,12 @@ export function TransfersPage() {
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-4">
-      <div className="rounded-[22px] border border-slate-800/80 bg-slate-950/45 px-4 py-3">
+    <section className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
+      <div className="shrink-0 rounded-[22px] border border-slate-800/80 bg-slate-950/45 px-4 py-3">
         <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_auto]">
           <label className="block">
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-              Active host
+              Remote host
             </span>
             <select
               value={activeHost.id}
@@ -93,7 +93,7 @@ export function TransfersPage() {
       </div>
 
       <div className="grid min-h-0 flex-1 gap-3">
-        <div className="min-h-0 flex-1">
+        <div className="min-h-[320px]">
           <FileBrowser host={activeHost} />
         </div>
         <div className="min-h-[220px] max-h-[300px]">

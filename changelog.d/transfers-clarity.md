@@ -1,0 +1,1 @@
+- [FIX] Label the remote host, show the remote path and download destination once, and group Transfers navigation apart from file actions (#722)

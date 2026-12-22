@@ -446,10 +446,11 @@ export function FileBrowser({ host }: FileBrowserProps) {
         <div className="grid gap-3 border-b border-slate-800/80 px-3.5 py-2.5 xl:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
-              Remote browser
+              Remote files · {host.label}
             </p>
-            <div className="mt-1.5 flex gap-2">
+            <div role="group" aria-label="Navigate remote files" className="mt-1.5 flex gap-2">
               <input
+                aria-label="Remote path"
                 value={draftPath}
                 onChange={(event) => setDraftPath(event.target.value)}
                 onKeyDown={(event) => {
@@ -480,57 +481,65 @@ export function FileBrowser({ host }: FileBrowserProps) {
               >
                 Up
               </button>
+              <button
+                type="button"
+                onClick={() => void loadDirectory(currentPath, true)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+              >
+                Refresh
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-start gap-2 xl:justify-end">
-            <button
-              type="button"
-              onClick={() => void loadDirectory(currentPath, true)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
-            >
-              Refresh
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
-            >
-              Upload
-            </button>
-            <button
-              type="button"
-              onClick={() => setDraftAction({ mode: "folder", value: "" })}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
-            >
-              New folder
-            </button>
-            <button
-              type="button"
-              disabled={!canDownload}
-              onClick={() => void handleDownload()}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition enabled:hover:border-slate-500 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Download
-            </button>
-            <button
-              type="button"
-              disabled={!canRename}
-              onClick={() =>
-                selectedEntry && setDraftAction({ mode: "rename", value: selectedEntry.name })
-              }
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition enabled:hover:border-slate-500 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Rename
-            </button>
-            <button
-              type="button"
-              disabled={!canDelete}
-              onClick={() => setDeleteTarget(selectedEntry)}
-              className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs text-rose-200 transition enabled:hover:border-rose-400 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Delete
-            </button>
+          <div className="flex flex-col items-start gap-1 xl:items-end">
+            <div role="group" aria-label="File actions" className="flex flex-wrap items-start gap-2 xl:justify-end">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+              >
+                Upload
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraftAction({ mode: "folder", value: "" })}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+              >
+                New folder
+              </button>
+              <button
+                type="button"
+                disabled={!canDownload}
+                title="Download the selected file to your Downloads folder"
+                onClick={() => void handleDownload()}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition enabled:hover:border-slate-500 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Download
+              </button>
+              <button
+                type="button"
+                disabled={!canRename}
+                title="Rename the selected file or folder"
+                onClick={() =>
+                  selectedEntry && setDraftAction({ mode: "rename", value: selectedEntry.name })
+                }
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition enabled:hover:border-slate-500 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                disabled={!canDelete}
+                title="Delete the selected file or folder after confirmation"
+                onClick={() => setDeleteTarget(selectedEntry)}
+                className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs text-rose-200 transition enabled:hover:border-rose-400 enabled:hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Delete
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Download saves the file to your Downloads folder on this Mac.
+            </p>
           </div>
         </div>
 
