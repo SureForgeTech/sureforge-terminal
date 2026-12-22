@@ -2,6 +2,7 @@ import { ErrorBoundary, ScopedErrorFallback } from "../ErrorBoundary";
 import { type ReactNode, useEffect, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAppShellTheme } from "../../hooks/useAppShellTheme";
+import { useAppControlRequests } from "../../hooks/useAppControlRequests";
 import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
 import { useDisconnectNotifications } from "../../hooks/useDisconnectNotifications";
@@ -27,8 +28,10 @@ import { hasActiveTransfers, useTransfersStore } from "../../store/transfers-sto
 import { formatHostProtocol, type HostProtocol } from "../../types/host";
 import { PreviewBanner } from "../common/PreviewBanner";
 import { DemoModeBanner } from "../common/DemoModeBanner";
+import { AppControlDialog } from "../common/AppControlDialog";
 import { CloseGuardDialog } from "../common/CloseGuardDialog";
 import { ConnectErrorBanner } from "../common/ConnectErrorBanner";
+import { setAppControlNavigator } from "../../lib/app-control/navigation";
 import { ToastViewport } from "../common/ToastViewport";
 import { UpdateAvailableBanner } from "../common/UpdateAvailableBanner";
 import { SessionRestoreManager } from "../terminal/SessionRestoreManager";
@@ -66,6 +69,8 @@ export function AppShell({ renderSessions }: AppShellProps) {
   // T19 audit fix: one-shot auto-check on launch, unless turned off in
   // Settings. UpdateAvailableBanner below shows what it finds.
   useAutoUpdateCheck();
+  // #765: deep-link URLs from the native shell reach the app-control channel.
+  useAppControlRequests();
 
   const location = useLocation();
   const sessionsVisible = useMatch("/sessions") !== null;
@@ -115,6 +120,12 @@ export function AppShell({ renderSessions }: AppShellProps) {
   }, [commandPaletteOpen, inputRef, setPaletteSelectedIndex]);
 
   const setWorkspaceDensity = useAppStore((state) => state.setWorkspaceDensity);
+  // #765: app-control actions run outside React and navigate through this
+  // registry after the person approves them.
+  useEffect(() => {
+    setAppControlNavigator((path) => navigate(path));
+    return () => setAppControlNavigator(null);
+  }, [navigate]);
   // ---- Native menu wiring -------------------------------------------------
   // The macOS application menu emits `terminal_workspace://menu-event` with a string
   // payload like "menu:nav-hosts". We translate each id into the same actions
@@ -553,6 +564,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
         <CommandPaletteDialog {...palette} />
       ) : null}
       <CloseGuardDialog />
+      <AppControlDialog />
       <ToastViewport />
       <KeyboardCheatsheet />
     </div>

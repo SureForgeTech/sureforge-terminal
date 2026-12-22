@@ -5,6 +5,8 @@ import { formatSessionConnectionState, type SessionPane, type SessionTab } from 
 interface TerminalTabViewProps {
   tabs: SessionTab[];
   panes: Record<string, SessionPane>;
+  /** #765: notice requested by another app, keyed by tab id (already escaped). */
+  notices?: Record<string, { text: string }>;
   idPrefix: string;
   panelId: string;
   activeTabId?: string;
@@ -21,6 +23,7 @@ const DRAG_DATA_KEY = "application/x-terminal-workspace-tab-index";
 export function TerminalTabView({
   tabs,
   panes,
+  notices,
   idPrefix,
   panelId,
   activeTabId,
@@ -117,6 +120,7 @@ export function TerminalTabView({
         const activePane = panes[tab.activePaneId];
         const selected = tab.id === activeTabId;
         const tabStop = selected || (!activeTabId && index === 0);
+        const hasAppControlNotice = Boolean(notices?.[tab.id]);
         const isDragSource = dragSourceIndex === index;
         const isDragTarget =
           dragTargetIndex === index && dragSourceIndex !== null && dragSourceIndex !== index;
@@ -187,8 +191,18 @@ export function TerminalTabView({
                   activePane?.connectionState === "error" && "bg-rose-300"
                 )}
               />
-              <span title={tab.title} className="block truncate text-[13px] font-medium text-slate-100">
-                {tab.title}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span title={tab.title} className="block min-w-0 flex-1 truncate text-[13px] font-medium text-slate-100">
+                  {tab.title}
+                </span>
+                {hasAppControlNotice ? (
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 rounded-full border border-slate-500/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-200"
+                  >
+                    Notice
+                  </span>
+                ) : null}
               </span>
               <span className="block truncate text-xs text-slate-400">
                 {statusText} · {tab.paneIds.length} pane{tab.paneIds.length === 1 ? "" : "s"}
@@ -196,6 +210,7 @@ export function TerminalTabView({
               <span id={`${idPrefix}-${tab.id}-status`} className="sr-only">
                 Status: {statusText}
                 {connectionError ? `. Connection error: ${connectionError}` : ""}
+                {hasAppControlNotice ? ". Notice requested by another app." : ""}
               </span>
             </button>
             <button

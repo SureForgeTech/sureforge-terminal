@@ -124,4 +124,32 @@ describe("TerminalTabView accessibility and navigation", () => {
     expect(onClose).toHaveBeenCalledWith("tab-production");
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it("badges a tab with an app-control notice as requested by another app", () => {
+    render(
+      <TerminalTabView
+        tabs={tabs}
+        panes={panes}
+        notices={{ "tab-staging": { text: "Build finished" } }}
+        idPrefix="terminal-tab"
+        panelId="terminal-panel-active"
+        activeTabId={tabs[0].id}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    const staging = screen.getByRole("tab", { name: /Staging/ });
+    expect(staging.textContent).toContain("Notice");
+    const stagingDescription = document.getElementById(
+      staging.getAttribute("aria-describedby") ?? ""
+    );
+    expect(stagingDescription?.textContent).toContain("Notice requested by another app");
+
+    const production = screen.getByRole("tab", { name: /Production/ });
+    expect(production.textContent).not.toContain("Notice");
+    expect(
+      document.getElementById(production.getAttribute("aria-describedby") ?? "")?.textContent
+    ).not.toContain("another app");
+  });
 });

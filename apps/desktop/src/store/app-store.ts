@@ -52,6 +52,12 @@ interface AppState {
    */
   askBeforeRiskyPaste: boolean;
   /**
+   * #765: let other apps ask Terminal to open or focus a tab via a
+   * `terminal-workspace://` URL. Off by default: a fresh install ignores every
+   * request until the person turns this on.
+   */
+  appControlEnabled: boolean;
+  /**
    * Mask the secrets in the command output the session history keeps.
    *
    * The history persists a preview of what a command printed, and a command
@@ -106,6 +112,7 @@ interface AppState {
   setTerminalFontSize: (size: number) => void;
   setTerminalScreenReaderMode: (enabled: boolean) => void;
   setAskBeforeRiskyPaste: (enabled: boolean) => void;
+  setAppControlEnabled: (enabled: boolean) => void;
   setRedactCommandOutput: (enabled: boolean) => void;
   setVaultId: (vaultId: string) => void;
   setLastAppliedSnapshotId: (snapshotId: string | null) => void;
@@ -148,6 +155,7 @@ interface PersistedAppState {
   /** #510: xterm's screenReaderMode for every terminal. Off by default. */
   terminalScreenReaderMode: boolean;
   askBeforeRiskyPaste: boolean;
+  appControlEnabled: boolean;
   /**
    * Mask the secrets in the command output the session history keeps.
    *
@@ -202,6 +210,8 @@ export function buildBaselineDefaults(state: Partial<PersistedAppState>): Persis
     terminalFontSize: resolveTerminalFontSize(state.terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE),
     terminalScreenReaderMode: state.terminalScreenReaderMode ?? false,
     askBeforeRiskyPaste: state.askBeforeRiskyPaste ?? true,
+    // #765: off by default on every install, new or upgraded.
+    appControlEnabled: typeof state.appControlEnabled === "boolean" ? state.appControlEnabled : false,
     // On by default: the output preview is evidence, and a secret in it is
     // not something the history should keep.
     redactCommandOutput: state.redactCommandOutput ?? true,
@@ -284,6 +294,7 @@ export const useAppStore = create<AppState>()(
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       terminalScreenReaderMode: false,
       askBeforeRiskyPaste: true,
+      appControlEnabled: false,
       redactCommandOutput: true,
       vaultId: createPersistentId(),
       deviceId: createPersistentId(),
@@ -324,6 +335,7 @@ export const useAppStore = create<AppState>()(
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: resolveTerminalFontSize(terminalFontSize) }),
       setTerminalScreenReaderMode: (terminalScreenReaderMode) => set({ terminalScreenReaderMode }),
       setAskBeforeRiskyPaste: (askBeforeRiskyPaste) => set({ askBeforeRiskyPaste }),
+      setAppControlEnabled: (appControlEnabled) => set({ appControlEnabled }),
       setRedactCommandOutput: (redactCommandOutput) => set({ redactCommandOutput }),
       setVaultId: (vaultId) => set({ vaultId }),
       setLastAppliedSnapshotId: (lastAppliedSnapshotId) => set({ lastAppliedSnapshotId }),
@@ -364,6 +376,7 @@ export const useAppStore = create<AppState>()(
         terminalFontSize: state.terminalFontSize,
         terminalScreenReaderMode: state.terminalScreenReaderMode,
         askBeforeRiskyPaste: state.askBeforeRiskyPaste,
+        appControlEnabled: state.appControlEnabled,
         redactCommandOutput: state.redactCommandOutput,
         vaultId: state.vaultId,
         deviceId: state.deviceId,

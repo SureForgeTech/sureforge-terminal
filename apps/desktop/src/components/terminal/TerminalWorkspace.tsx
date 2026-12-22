@@ -6,6 +6,7 @@ import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
 import { PanelResizeHandle } from "../layout/PanelResizeHandle";
 import { useAppStore } from "../../store/app-store";
+import { useAppControlStore } from "../../store/app-control-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useCloseGuardStore } from "../../store/close-guard-store";
 import {
@@ -118,6 +119,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   const reorderTab = useSessionsStore((state) => state.reorderTab);
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const allHosts = useHostsStore((state) => state.hosts);
+  const appControlNotices = useAppControlStore((state) => state.notices);
+  const dismissAppControlNotice = useAppControlStore((state) => state.dismissNotice);
 
   // A launch-host selection opens through the shared flow so the trust and
   // sign-in check runs first; the relaunch guard lives in the hook.
@@ -141,6 +144,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
 
   const activeHost = hosts[activeTab.hostId];
   const activePane = panes[activeTab.activePaneId];
+  const activeAppControlNotice = appControlNotices[activeTab.id];
   // A history entry can select a different tab after the workspace becomes visible.
   const returnFocusTab = tabs.find(({ id }) => id === requestedTabId) ?? activeTab;
 
@@ -179,6 +183,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
         <TerminalTabView
           tabs={tabs}
           panes={panes}
+          notices={appControlNotices}
           idPrefix={tabIdPrefix}
           panelId={panelId}
           activeTabId={activeTab.id}
@@ -196,6 +201,31 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
         onCloseToRight={closeToRight}
         onDuplicate={duplicateByTabId}
       />
+
+      {activeAppControlNotice ? (
+        <div
+          role="status"
+          aria-label="Notice requested by another app"
+          className="tw-app-control-notice flex items-start gap-3 rounded-[14px] px-3 py-2 text-sm"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--shell-muted)]">
+              Requested by another app
+            </p>
+            <p className="mt-0.5 break-all whitespace-pre-wrap font-mono text-[color:var(--shell-text)]">
+              {activeAppControlNotice.text}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => dismissAppControlNotice(activeTab.id)}
+            aria-label="Dismiss notice requested by another app"
+            className="tw-workspace-action shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
 
       {broadcastEnabled ? (
         <div

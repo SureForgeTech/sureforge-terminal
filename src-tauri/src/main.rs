@@ -31,6 +31,7 @@ use sqlx::{ConnectOptions, Connection};
 use ssh2::{Channel, Session};
 use tauri::menu::{AboutMetadataBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_sql::{Migration, MigrationKind};
 use tokio::sync::mpsc::{channel, error::TrySendError, Sender};
 mod credential_consent;
@@ -53,6 +54,12 @@ use native_transport::*;
 #[cfg(test)]
 use sftp::*;
 
+/// #765: opened `terminal-workspace://` URLs forwarded to the renderer's
+/// app-control confirmation gate. Each payload carries a monotonically
+/// increasing id so a URL delivered through both the live event and the
+/// cold-launch inbox is handled once.
+const APP_CONTROL_URL_EVENT: &str = "terminal_workspace://app-control-url";
+const APP_CONTROL_INBOX_LIMIT: usize = 64;
 const SESSION_STREAM_EVENT_NAME: &str = "terminal_workspace://session-stream";
 const UPDATE_INSTALL_PROGRESS_EVENT_NAME: &str = "terminal_workspace://update-install-progress";
 /// #239: the updater calls back for every ~8-64 KiB network chunk. A 100 ms
@@ -5230,6 +5237,72 @@ where
     Ok(())
 }
 
+/// #765: one deep-link URL handed to the renderer. `id` is assigned by the
+/// native shell so the two delivery paths (live event and cold-launch inbox)
+/// deduplicate the same open.
+#[derive(Clone, serde::Serialize)]
+struct AppControlUrlPayload {
+    id: u64,
+    url: String,
+}
+
+#[derive(Default)]
+struct AppControlInboxState {
+    next_id: u64,
+    urls: VecDeque<AppControlUrlPayload>,
+}
+
+/// #765: a URL delivered at a cold launch can arrive before the renderer has
+/// installed its event listener. The inbox holds it until the renderer drains
+/// it; the live event still fires so a running app does not wait for a poll.
+#[derive(Default)]
+struct AppControlInbox {
+    inner: Mutex<AppControlInboxState>,
+}
+
+impl AppControlInbox {
+    fn push(&self, url: String) -> AppControlUrlPayload {
+        let mut state = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.next_id = state.next_id.wrapping_add(1);
+        let payload = AppControlUrlPayload {
+            id: state.next_id,
+            url,
+        };
+        state.urls.push_back(payload.clone());
+        while state.urls.len() > APP_CONTROL_INBOX_LIMIT {
+            state.urls.pop_front();
+        }
+        payload
+    }
+
+    fn drain(&self) -> Vec<AppControlUrlPayload> {
+        let mut state = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.urls.drain(..).collect()
+    }
+}
+
+/// #765: queue one opened URL for the renderer and notify it live.
+fn forward_app_control_url<R: Runtime>(app: &AppHandle<R>, raw: String) {
+    let payload = app.state::<AppControlInbox>().push(raw);
+    if let Err(error) = app.emit(APP_CONTROL_URL_EVENT, payload) {
+        log::warn!("[terminal-workspace] failed to forward app-control URL: {error}");
+    }
+}
+
+/// #765: the renderer drains URLs that arrived before its listener was ready.
+#[tauri::command]
+fn terminal_workspace_drain_app_control_urls(
+    inbox: State<'_, AppControlInbox>,
+) -> Vec<AppControlUrlPayload> {
+    inbox.drain()
+}
+
 fn terminal_workspace_wal_bootstrap_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("terminal-workspace-wal-bootstrap")
         .setup(|app, _api| {
@@ -5263,6 +5336,10 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        // #765: `terminal-workspace://` URL scheme. Registered after
+        // single-instance so the single-instance deep-link feature can
+        // forward URLs passed to a second launch.
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .targets([
@@ -5293,6 +5370,7 @@ fn main() {
         .manage(NativeForwardRegistry::default())
         .manage(AppExitDrainGuard::default())
         .manage(WindowCloseGate::default())
+        .manage(AppControlInbox::default())
         .setup(|app| {
             // #151: resolve the durable host-key store once, through Tauri, so it
             // follows the bundle identifier and never lands in the per-session
@@ -5333,6 +5411,25 @@ fn main() {
                     log::warn!(
                         "[terminal-workspace] failed to forward menu event {id_str}: {error}"
                     );
+                }
+            });
+            // #765: opened `terminal-workspace://` URLs arrive here on a cold
+            // launch and while the app is running. Queue each one for a
+            // renderer that may still be mounting, then notify it; the
+            // renderer's confirmation gate is the only thing that acts on it.
+            // On a cold launch the URL that started the process can already
+            // be current before the listener below exists (Windows/Linux CLI
+            // arguments are handled during plugin init). Queue it first;
+            // live opens arrive through `on_open_url`.
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for url in urls {
+                    forward_app_control_url(handle, url.to_string());
+                }
+            }
+            let deep_link_handle = handle.clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    forward_app_control_url(&deep_link_handle, url.to_string());
                 }
             });
             Ok(())
@@ -5383,6 +5480,7 @@ fn main() {
             terminal_workspace_confirm_close_window,
             terminal_workspace_set_close_guard_ready,
             terminal_workspace_ack_close_request,
+            terminal_workspace_drain_app_control_urls,
             terminal_workspace_check_for_updates,
             terminal_workspace_install_update_and_restart
         ])
@@ -5448,6 +5546,36 @@ fn main() {
 
 #[cfg(test)]
 mod native_transport_conformance_tests;
+
+#[cfg(test)]
+mod app_control_inbox_tests {
+    use super::*;
+
+    #[test]
+    fn inbox_assigns_increasing_ids_and_drains_once() {
+        let inbox = AppControlInbox::default();
+        let first = inbox.push("terminal-workspace://v1/focus?tab=one".to_string());
+        let second = inbox.push("terminal-workspace://v1/notice?tab=one&text=hi".to_string());
+
+        assert!(second.id > first.id);
+        let drained = inbox.drain();
+        assert_eq!(drained.len(), 2);
+        assert_eq!(drained[0].url, "terminal-workspace://v1/focus?tab=one");
+        assert_eq!(drained[1].id, second.id);
+        assert!(inbox.drain().is_empty());
+    }
+
+    #[test]
+    fn inbox_keeps_only_the_most_recent_urls() {
+        let inbox = AppControlInbox::default();
+        for index in 0..(APP_CONTROL_INBOX_LIMIT + 5) {
+            inbox.push(format!("terminal-workspace://v1/focus?tab=tab-{index}"));
+        }
+        let drained = inbox.drain();
+        assert_eq!(drained.len(), APP_CONTROL_INBOX_LIMIT);
+        assert_eq!(drained[0].url, "terminal-workspace://v1/focus?tab=tab-5");
+    }
+}
 
 #[cfg(test)]
 mod native_transport_fixtures;
