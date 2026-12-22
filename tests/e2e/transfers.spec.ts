@@ -34,11 +34,13 @@ test.describe("transfers page", () => {
     await page.getByRole("button", { name: "Up", exact: true }).click();
     await expect(pathInput).toHaveValue("/srv");
 
-    // Download a selected file; it appears in the transfer queue.
+    // Download a selected file; the queue records it, not just the file row.
     await browser.getByRole("button", { name: /deploy\.log/ }).click();
     await page.getByRole("button", { name: "Download", exact: true }).click();
-    await expect(page.getByTestId("sftp-file-browser")).toBeVisible();
-    await expect(page.getByText(/deploy\.log/).last()).toBeVisible();
+    const queued = page.locator("article").filter({ hasText: "deploy.log" });
+    await expect(queued).toHaveCount(1);
+    await expect(queued).toContainText("download");
+    await expect(queued).toContainText("completed");
 
     // Rename and Delete are reachable from the keyboard, in order.
     await pathInput.focus();
