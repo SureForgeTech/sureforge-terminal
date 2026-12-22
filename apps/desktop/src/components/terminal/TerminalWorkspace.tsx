@@ -23,6 +23,7 @@ import { EmptyState } from "../common/EmptyState";
 import { PortForwardPanel } from "./PortForwardPanel";
 import { isBroadcastButtonDisabled, useBroadcastMembership } from "./broadcast-membership";
 import { selectLiveBroadcastPanes } from "./broadcast-participants";
+import { SandboxWorkspaceDetails } from "./SandboxWorkspaceDetails";
 import { SplitLayout } from "./SplitLayout";
 import { TerminalPane } from "./TerminalPane";
 import { QuickConnectPanel } from "./QuickConnectPanel";
@@ -143,6 +144,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   }
 
   const activeHost = hosts[activeTab.hostId];
+  const activeSandbox = sandboxProtocol(activeTab.hostId);
   const activePane = panes[activeTab.activePaneId];
   const activeAppControlNotice = appControlNotices[activeTab.id];
   // A history entry can select a different tab after the workspace becomes visible.
@@ -449,7 +451,10 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
             onNewTab={(host) => void connectFromQuickConnect(host, true)}
           />
           {activeHost ? (
-            <p className="mt-1 text-footnote text-slate-400">{sandboxProtocol(activeHost.id) ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>
+            <p className="mt-1 text-footnote text-slate-400">{activeSandbox ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>
+          ) : null}
+          {activeHost && activeSandbox ? (
+            <SandboxWorkspaceDetails conversation={activeHost.sandboxConversation} protocol={activeSandbox} />
           ) : null}
 
           <PortForwardPanel

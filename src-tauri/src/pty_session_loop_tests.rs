@@ -207,6 +207,7 @@ fn local_host(protocol: &str) -> BackendHostConnection {
         port: 22,
         private_key_path: String::new(),
         protocol: protocol.to_string(),
+        sandbox_conversation: None,
         sftp_root: None,
         username: "loop-test".to_string(),
     }

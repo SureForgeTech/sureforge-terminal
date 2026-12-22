@@ -1,3 +1,4 @@
+import type { SandboxConversation } from "../lib/sandbox-conversations";
 export type HostAuthMethod = "none" | "password" | "privateKey";
 export type HostProtocol = "ssh" | "localShell" | "telnet" | "serial" | "mosh";
 export type HostKeyPolicy = "allowUnknown" | "requireTrusted";
@@ -11,6 +12,8 @@ export const defaultHostKeyPolicy: HostKeyPolicy = "requireTrusted";
 
 export interface HostRecord {
   id: string;
+  /** Only on the stand-in record for a Sandbox conversation; never saved. */
+  sandboxConversation?: SandboxConversation;
   label: string;
   protocol: HostProtocol;
   hostname: string;

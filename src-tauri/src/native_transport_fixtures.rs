@@ -195,6 +195,7 @@ impl NativeTransportFixture {
             port: u32::from(jump_port),
             private_key_path: client_key_path.to_string_lossy().into_owned(),
             protocol: "ssh".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: username.clone(),
         };
@@ -215,6 +216,7 @@ impl NativeTransportFixture {
             port: u32::from(target_port),
             private_key_path: client_key_path.to_string_lossy().into_owned(),
             protocol: "ssh".to_string(),
+            sandbox_conversation: None,
             sftp_root: Some(remote_root.to_string_lossy().into_owned()),
             username: username.clone(),
         };
@@ -235,6 +237,7 @@ impl NativeTransportFixture {
             port: u32::from(target_port),
             private_key_path: client_key_path.to_string_lossy().into_owned(),
             protocol: "ssh".to_string(),
+            sandbox_conversation: None,
             sftp_root: Some(remote_root.to_string_lossy().into_owned()),
             username,
         };
@@ -1971,6 +1974,7 @@ fn native_external_protocol_runtime_fixture_flow() {
         port: 2323,
         private_key_path: String::new(),
         protocol: "telnet".to_string(),
+        sandbox_conversation: None,
         sftp_root: None,
         username: String::new(),
     };

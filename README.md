@@ -24,6 +24,13 @@ If SureForge Sandbox is installed for your macOS account, open **Local terminal*
 and start Sandbox using your installed `oss-lane` launcher. If a workspace is
 stopped, start it through Sandbox before reconnecting.
 
+With Sandbox installed, **Agent sessions** in the sidebar lists the OpenCode
+conversations inside it, with the repository, branch and folder each one
+reports. Open one to work in that exact conversation. After Terminal restarts,
+choose **Resume** in its tab. Sandbox checks the conversation and its folder
+again first, and says why if it cannot open it. This needs a Sandbox version
+that can reopen a conversation.
+
 Existing dedicated Sandbox tabs are still listed under **Sessions**. Terminal
 restores their layout without restarting Sandbox actions. Those panes are
 excluded from saved command history and keystroke broadcast.

@@ -1,5 +1,7 @@
 import type { UpdateCheckResult } from "./auto-update";
-import type { BackendBooleanResponse, BackendStatusResponse, BackendTransportInfo, CopyKeyToHostPayload, CreateSessionResponse, ProtocolRuntimeStatusResponse, ResizeSessionPayload, SftpDirectoryResponse, SnippetExecutionTarget } from "./backend-contract";
+import type { BackendBooleanResponse, BackendStatusResponse, BackendTransportInfo, CopyKeyToHostPayload, CreateSessionResponse, ProtocolRuntimeStatusResponse, ResizeSessionPayload, SftpDirectoryResponse, SnippetExecutionTarget,
+  SandboxSessionsResponse,
+} from "./backend-contract";
 import type { HostSecretsRequest, StoreHostSecretsRequest, KeyPassphraseRequest, StoreKeyPassphraseRequest, IdentityPassphraseRequest, StoreIdentityPassphraseRequest, HostSecretsResponse, KeyPassphraseResponse, IdentityPassphraseResponse } from "./native-secrets";
 import type { GlobSshConfigFilesResponse, ReadSshConfigFileResponse } from "./ssh-config-fs";
 import type { CopyKeyToHostResponse, GenerateKeyPayload as GeneratePrivateKeyRequest, ImportPrivateKeyFromBodyPayload as ImportPrivateKeyRequest, KnownHostScanResult, ListForwardsResponse, SnippetExecutionResult } from "./backend-contract";
@@ -113,6 +115,14 @@ export interface TauriCommands {
   "terminal_workspace_clear_identity_passphrase": {
     request: IdentityPassphraseRequest;
     response: void;
+  };
+  "terminal_workspace_sandbox_installed": {
+    request: undefined;
+    response: boolean;
+  };
+  "terminal_workspace_sandbox_sessions": {
+    request: undefined;
+    response: SandboxSessionsResponse;
   };
   "terminal_workspace_open_web_link": {
     request: { address: string };

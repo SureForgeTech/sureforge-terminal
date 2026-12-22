@@ -42,8 +42,27 @@ export interface BackendHostConnection {
   port: number;
   privateKeyPath: string;
   protocol: HostProtocol | SandboxProtocol;
+  /** Set only for a `sandbox-session` connection. */
+  sandboxConversation?: { sessionId: string; directory: string };
   sftpRoot?: string;
   username: string;
+}
+
+export type SandboxQueryStatus = "ok" | "notInstalled" | "outdated" | "unavailable";
+
+/** What the Sandbox reports about one conversation. `null` means unknown. */
+export interface SandboxSessionSummary {
+  sessionId: string;
+  title: string;
+  directory: string | null;
+  repository: string | null;
+  branch: string | null;
+}
+
+export interface SandboxSessionsResponse {
+  status: SandboxQueryStatus;
+  opencodeVersion: string | null;
+  sessions: SandboxSessionSummary[];
 }
 
 export interface KnownHostScanResult {

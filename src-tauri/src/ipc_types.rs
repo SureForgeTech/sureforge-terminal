@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::default_backend_protocol;
+use crate::sandbox_session::SandboxConversation;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -40,6 +41,9 @@ pub struct BackendHostConnection {
     pub private_key_path: String,
     #[serde(default = "default_backend_protocol")]
     pub protocol: String,
+    /// Set only for a `sandbox-session` connection.
+    #[serde(default)]
+    pub sandbox_conversation: Option<SandboxConversation>,
     pub sftp_root: Option<String>,
     pub username: String,
 }

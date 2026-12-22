@@ -4,6 +4,7 @@
 // dialog shows — and what the action acts on — is the resolved local record,
 // never the opaque id alone.
 
+import { sandboxConversationHost } from "../sandbox-conversations";
 import { sandboxTargets } from "../sandbox-targets";
 import { useHostsStore } from "../../store/hosts-store";
 import { useSessionsStore } from "../../store/sessions-store";
@@ -52,7 +53,9 @@ export function resolveAppControlTab(
   if (!tab) {
     return null;
   }
-  const sandbox = sandboxTargets.find(({ host }) => host.id === tab.hostId)?.host;
+  const sandbox = tab.sandboxConversation
+    ? sandboxConversationHost(tab.sandboxConversation)
+    : sandboxTargets.find(({ host }) => host.id === tab.hostId)?.host;
   const host = sandbox ?? useHostsStore.getState().hosts.find((entry) => entry.id === tab.hostId);
   const described = host
     ? describeHost(host)

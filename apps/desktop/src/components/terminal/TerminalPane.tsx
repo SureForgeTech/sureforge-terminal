@@ -21,6 +21,7 @@ import {
 import { terminalPaneStateStyles } from "./terminal-pane-state";
 import { TerminalContextMenu } from "./TerminalContextMenu";
 import { SandboxHandoff } from "./SandboxHandoff";
+import { SandboxWorkspaceLine } from "./SandboxWorkspaceDetails";
 import { usePaneStatusAnnouncement } from "./use-pane-status-announcement";
 import { useTerminalScreenReaderMode } from "./use-terminal-screen-reader-mode";
 import { useTerminalPaneSession } from "./use-terminal-pane-session";
@@ -216,7 +217,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-slate-100">{host.label}</p>
               <p className="truncate text-xs text-slate-500">
-                {sandbox ? "SureForge Sandbox" : formatHostAddress(host)}
+                {sandbox ? <SandboxWorkspaceLine conversation={host.sandboxConversation} /> : formatHostAddress(host)}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -253,7 +254,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                 Save previews
               </label> : null}
               {visible && workspaceVisible &&
-              (sandbox === "sandbox-open" || sandbox === "sandbox-cursor") ? (
+              (sandbox === "sandbox-open" || sandbox === "sandbox-session" || sandbox === "sandbox-cursor") ? (
                 <SandboxHandoff />
               ) : null}
               <button
@@ -266,7 +267,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
               >
                 {pane.connectionState === "connected"
                   ? "Disconnect"
-                  : pane.connectionState === "pendingSecrets"
+                  : pane.connectionState === "pendingSecrets" || sandbox === "sandbox-session"
                     ? "Resume"
                     : sandbox === "sandbox-check"
                       ? "Run check again"
