@@ -30,6 +30,32 @@ flowchart TD
   J -->|"No"| L["Leave Broadcast off"]
 ```
 
+## Command Marks
+
+When your shell reports where each command starts and ends, Terminal uses it: ⌘↑ and ⌘↓ (also in
+the terminal's right-click menu) jump between commands, and a command that failed is marked with
+✗ in the margin. Nothing is installed on any machine; add one of these snippets to your own shell
+profile if you want it. They are a minimal starting point, not a full shell integration.
+
+zsh (`~/.zshrc`):
+
+```sh
+precmd() { print -Pn "\e]133;D;%?\a\e]133;A\a" }
+preexec() { print -Pn "\e]133;B\a\e]133;C\a" }
+```
+
+bash (`~/.bashrc`, bash 4.4 or newer for `PS0`):
+
+```sh
+PS1='\[\e]133;A\a\]'"$PS1"
+PS0='\[\e]133;B\a\e]133;C\a\]'
+PROMPT_COMMAND='printf "\e]133;D;%s\a" "$?"'"${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+```
+
+`PS0` is printed once per command line, after Enter and before the command runs, so it is the right place for both the command start and the output start; a `DEBUG` trap would fire again for every simple command in the line.
+
+A shell that sends no marks behaves exactly as before.
+
 ## Key And Trust Workflow
 
 1. Open `Keys`
