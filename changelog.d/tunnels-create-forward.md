@@ -1,0 +1,1 @@
+- [FEATURE] Add a tunnel directly from Tunnels using a connected SSH session. (#717)
