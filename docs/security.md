@@ -53,9 +53,11 @@ This list was made by reading the code, not by watching network traffic.
 - Saved sessions that had connected, and that the person did not disconnect, reconnect by themselves
   when they need no password prompt. Most SSH sessions in background tabs do this at launch. The
   session in the active tab, and Telnet, Mosh and no-authentication SSH sessions, do it when their
-  tab is first shown. They connect only to hosts the person saved, including any jump hosts.
-- After a drop, a session that had connected makes up to five automatic reconnect attempts in a row
-  to the same host. Sandbox tabs are not retried.
+  tab is first shown; an SSH session in the active tab also does it if another tab becomes active
+  first. They connect only to hosts the person saved, including any jump hosts.
+- After a drop, a session that had connected retries the same host automatically. A session in the
+  active tab makes up to five attempts in a row; an SSH session in a background tab can make more.
+  Sandbox tabs are not retried.
 - Links, such as the Help menu item or a link in terminal output, are used only when a person selects
   them. Offline mode does not block them.
 - Offline mode stops new update checks and update installs. It leaves reconnects and every connection
