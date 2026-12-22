@@ -45,17 +45,22 @@
 This list was made by reading the code, not by watching network traffic.
 
 - Update checks run at launch (on by default in the Mac app) and when a person selects Check for
-  updates in Settings. They contact the release feed configured in `src-tauri/tauri.conf.json`.
-  An update install runs only after a person selects it; it checks the feed again and downloads the
+  updates in Settings. If no launch check has run yet, one also runs as soon as a settings change
+  allows it: turning on Check for updates on launch, or turning off Offline mode while that setting
+  is on. Checks contact the release feed configured in `src-tauri/tauri.conf.json`.
+- An update install runs only after a person selects it. It checks the feed again and downloads the
   update.
-- At launch, saved SSH sessions that were connected when the app last ran reconnect by themselves
-  when they need no password prompt. They connect only to hosts the person saved.
+- Saved sessions that had connected, and that the person did not disconnect, reconnect by themselves
+  when they need no password prompt. Most SSH sessions in background tabs do this at launch. The
+  session in the active tab, and Telnet, Mosh and no-authentication SSH sessions, do it when their
+  tab is first shown. They connect only to hosts the person saved, including any jump hosts.
 - After a drop, a session that had connected makes up to five automatic reconnect attempts in a row
   to the same host. Sandbox tabs are not retried.
-- The Help menu item opens the project page in the default browser only when a person selects it.
-  Offline mode does not block it.
-- Offline mode stops the update check and update install. It leaves reconnects and every connection
-  a person opens running. It cannot stop an update install already running when it is turned on.
+- Links, such as the Help menu item or a link in terminal output, are used only when a person selects
+  them. Offline mode does not block them.
+- Offline mode stops new update checks and update installs. It leaves reconnects and every connection
+  a person opens running. It cannot stop an update check or install already running when it is turned
+  on.
 - The Offline mode guard is in the app's interface layer (`apps/desktop/src/lib/auto-update.ts`).
   The native update commands still exist underneath, so this is a product setting, not an
   operating-system network block.

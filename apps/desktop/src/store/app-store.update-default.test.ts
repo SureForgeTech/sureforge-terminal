@@ -56,11 +56,10 @@ it("#753: defaults a saved version-6 payload without Offline mode to off", async
 });
 
 it("#753: keeps a saved Offline mode selection across a store reload", async () => {
-  window.localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ state: { offlineMode: true }, version: 6 })
-  );
-  expect(await offlineModeSetting(true)).toBe(true);
+  expect(await offlineModeSetting(true)).toBe(false);
+  const { useAppStore } = await import("./app-store");
+  useAppStore.getState().setOfflineMode(true);
+
   expect(await offlineModeSetting(true)).toBe(true);
 });
 
