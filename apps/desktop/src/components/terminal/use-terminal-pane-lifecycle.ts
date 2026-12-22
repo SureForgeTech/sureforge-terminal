@@ -19,6 +19,7 @@ import {
   attachTerminalPaneInputWiring,
   type TerminalContextMenuPosition,
 } from "./terminal-pane-input-wiring";
+import { type PendingPaste } from "../../lib/paste-guard";
 import { createTerminalPaneMockSession } from "./terminal-pane-mock-session";
 import { createTerminalPaneNativeSessionController } from "./terminal-pane-native-session";
 import { type RuntimeStatusMessage } from "./use-terminal-pane-runtime-status";
@@ -70,6 +71,8 @@ interface TerminalPaneLifecycleOptions {
   label: HostRecord["label"];
   nativeBridgeEnabled: boolean;
   pane: SessionPane;
+  /** #755: a risky paste is held until the user confirms it. */
+  onPasteRequest: (request: PendingPaste) => void;
   pendingSecretsNoticeShownRef: MutableRefObject<boolean>;
   port: HostRecord["port"];
   privateKeyPath: HostRecord["privateKeyPath"];
@@ -133,6 +136,7 @@ export function useTerminalPaneLifecycle({
   label,
   nativeBridgeEnabled,
   pane,
+  onPasteRequest,
   pendingSecretsNoticeShownRef,
   port,
   privateKeyPath,
@@ -391,13 +395,14 @@ export function useTerminalPaneLifecycle({
           return true;
         });
 
-    const { contextMenuHandler, dataDisposable, selectionDisposable } = attachTerminalPaneInputWiring({
+    const { contextMenuHandler, dataDisposable, pasteHandler, selectionDisposable } = attachTerminalPaneInputWiring({
       paneId,
       allowBroadcast: !sandbox,
       commandBufferRef,
       connectionStateRef,
       container,
       notifyClipboard: (message) => clipboardNoticeRef.current(message),
+      onPasteRequest,
       requestContextMenu: (position) => contextMenuRequestRef.current(position),
       runMockCommand,
       setSearchOpen,
@@ -420,6 +425,7 @@ export function useTerminalPaneLifecycle({
         clearReconnectTimer,
         container,
         contextMenuHandler,
+        pasteHandler,
         dataDisposable,
         fitAddon,
         fitAddonRef,

@@ -6,16 +6,24 @@ import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/ter
 import { cn, formatHostAddress } from "../../lib/utils";
 import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { useAppStore } from "../../store/app-store";
+import { useBroadcastStore } from "../../store/broadcast-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { type HostRecord } from "../../types/host";
 import { formatSessionConnectionState, type SessionPane } from "../../types/session";
-import { copyTerminalSelection, pasteIntoTerminal, type TerminalContextMenuPosition } from "./terminal-pane-input-wiring";
+import { PasteConfirmation } from "../common/PasteConfirmation";
+import {
+  copyTerminalSelection,
+  evaluateTerminalPaste,
+  pasteIntoTerminal,
+  type TerminalContextMenuPosition,
+} from "./terminal-pane-input-wiring";
 import { terminalPaneStateStyles } from "./terminal-pane-state";
 import { TerminalContextMenu } from "./TerminalContextMenu";
 import { usePaneStatusAnnouncement } from "./use-pane-status-announcement";
 import { useTerminalScreenReaderMode } from "./use-terminal-screen-reader-mode";
 import { useTerminalPaneSession } from "./use-terminal-pane-session";
 import { isReconnectGiveUpNotice } from "./terminal-pane-native-session";
+import type { PendingPaste } from "../../lib/paste-guard";
 
 interface TerminalPaneProps {
   host: HostRecord;
@@ -46,6 +54,15 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     [terminalFontSizePreference]
   );
   const setPanePersistOutputPreview = useSessionsStore((state) => state.setPanePersistOutputPreview);
+  const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
+  const broadcastEnabled = useBroadcastStore((state) => state.enabled);
+  const broadcastPaneIds = useBroadcastStore((state) => state.paneIds);
+  const broadcastReceivers = broadcastEnabled
+    ? broadcastPaneIds.filter((paneId) => paneId !== pane.id).length
+    : 0;
+  const onPasteRequest = useCallback((request: PendingPaste) => {
+    setPendingPaste(request);
+  }, []);
   const [systemColorScheme, setSystemColorScheme] = useState<TerminalThemeMode>(() => detectSystemColorScheme());
 
   useEffect(() => {
@@ -64,7 +81,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     () => resolveTerminalTheme(terminalThemeName, systemColorScheme).entry.palette,
     [terminalThemeName, systemColorScheme]
   );
-  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize });
+  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, onPasteRequest });
 
   const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
   const workspaceFocus = useRef<{ wasVisible: boolean; pending: "return" | "dialog" | null }>({
@@ -162,6 +179,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
   );
 
   return (
+        <>
         <section
           className={cn(
             "tw-terminal-pane flex h-full min-h-40 min-w-0 flex-col rounded-control border bg-slate-950/70 transition",
@@ -328,7 +346,11 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                 if (terminalRef.current) copyTerminalSelection(terminalRef.current, showClipboardNotice);
               }}
               onPaste={() => {
-                if (terminalRef.current) pasteIntoTerminal(terminalRef.current, showClipboardNotice);
+                if (terminalRef.current) {
+                  pasteIntoTerminal(terminalRef.current, showClipboardNotice, (text) =>
+                    evaluateTerminalPaste(terminalRef.current!, text, onPasteRequest)
+                  );
+                }
               }}
               onClear={() => terminalRef.current?.clear()}
               onClose={closeContextMenu}
@@ -428,5 +450,23 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             ) : null}
           </div>
         </section>
+        <PasteConfirmation
+          request={pendingPaste}
+          broadcastReceivers={broadcastReceivers}
+          onCancel={() => {
+            setPendingPaste(null);
+            terminalRef.current?.focus();
+          }}
+          onConfirm={() => {
+            const held = pendingPaste;
+            setPendingPaste(null);
+            if (held) {
+              // The held text, not a fresh clipboard read.
+              terminalRef.current?.paste(held.text);
+              terminalRef.current?.focus();
+            }
+          }}
+        />
+        </>
   );
 }

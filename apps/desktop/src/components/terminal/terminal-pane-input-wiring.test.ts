@@ -18,6 +18,7 @@ function createTerminal() {
   const writes: string[] = [];
   return {
     terminal: {
+      modes: { bracketedPasteMode: false },
       attachCustomKeyEventHandler: vi.fn((handler: (event: KeyboardEvent) => boolean) => {
         keyHandler = handler;
       }),
@@ -55,6 +56,7 @@ describe("attachTerminalPaneInputWiring", () => {
       connectionStateRef,
       container,
       notifyClipboard: vi.fn(),
+      onPasteRequest: vi.fn(),
       requestContextMenu: vi.fn(),
       runMockCommand,
       setSearchOpen: vi.fn(),
@@ -98,6 +100,7 @@ describe("attachTerminalPaneInputWiring", () => {
       connectionStateRef: ref<"connected" | "disconnected">("connected"),
       container,
       notifyClipboard: vi.fn(),
+      onPasteRequest: vi.fn(),
       requestContextMenu,
       runMockCommand: vi.fn(),
       setSearchOpen: vi.fn(),
@@ -175,5 +178,71 @@ describe("#507: clipboard actions report what happened", () => {
       expect(notify).toHaveBeenCalledWith("Couldn't copy: clipboard access was refused.")
     );
     vi.unstubAllGlobals();
+  });
+});
+
+describe("#755 paste guard wiring", () => {
+  function setup() {
+    let pasteListener: ((event: ClipboardEvent) => void) | undefined;
+    const container = {
+      addEventListener: vi.fn(
+        (type: string, listener: (event: ClipboardEvent) => void, capture?: boolean) => {
+          if (type === "paste" && capture) {
+            pasteListener = listener;
+          }
+        }
+      ),
+      removeEventListener: vi.fn(),
+    } as unknown as HTMLDivElement;
+    const onPasteRequest = vi.fn();
+    const { terminal } = createTerminal();
+
+    attachTerminalPaneInputWiring({
+      paneId: "pane-1",
+      commandBufferRef: ref(""),
+      connectionStateRef: ref<"connected" | "disconnected">("connected"),
+      container,
+      notifyClipboard: vi.fn(),
+      onPasteRequest,
+      requestContextMenu: vi.fn(),
+      runMockCommand: vi.fn(),
+      setSearchOpen: vi.fn(),
+      socketRef: ref({ addEventListener: vi.fn(), close: vi.fn(), readyState: 1, sendInput: vi.fn() }),
+      terminal: terminal as never,
+      transportRef: ref<"ssh" | "mock">("ssh"),
+    });
+
+    const dispatchPaste = (text: string) => {
+      const event = {
+        clipboardData: { getData: () => text },
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      } as unknown as ClipboardEvent;
+      pasteListener?.(event);
+      return event;
+    };
+
+    return { dispatchPaste, onPasteRequest };
+  }
+
+  it("holds a risky paste back and asks for confirmation", () => {
+    const { dispatchPaste, onPasteRequest } = setup();
+    const event = dispatchPaste("echo one\necho two");
+
+    expect(onPasteRequest).toHaveBeenCalledWith({
+      text: "echo one\necho two",
+      reasons: ["line-break-without-bracketed-paste"],
+    });
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(event.stopPropagation).toHaveBeenCalled();
+  });
+
+  it("lets an ordinary paste through untouched", () => {
+    const { dispatchPaste, onPasteRequest } = setup();
+    const event = dispatchPaste("git status");
+
+    expect(onPasteRequest).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
   });
 });

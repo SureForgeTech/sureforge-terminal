@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Terminal } from "xterm";
 import "xterm/css/xterm.css";
 import { type SessionSocketLike } from "../../lib/api";
+import { type PendingPaste } from "../../lib/paste-guard";
 import { isTauriRuntime } from "../../lib/backend-runtime";
 import { findKnownHostMatch } from "../../lib/connections";
 import { terminalEnvironmentKey, terminalTagsKey } from "../../lib/terminal";
@@ -28,6 +29,8 @@ interface UseTerminalPaneSessionOptions {
   /** The terminal's font family and size, from the font picker. */
   terminalFontStack: string;
   terminalFontSize: number;
+  /** #755: a risky paste is held until the user confirms it. */
+  onPasteRequest: (request: PendingPaste) => void;
 }
 
 export function useTerminalPaneSession({
@@ -36,6 +39,7 @@ export function useTerminalPaneSession({
   resolvedTerminalPalette,
   terminalFontStack,
   terminalFontSize,
+  onPasteRequest,
 }: UseTerminalPaneSessionOptions) {
   const {
     agentForwarding,
@@ -222,6 +226,7 @@ export function useTerminalPaneSession({
     label,
     nativeBridgeEnabled,
     pane,
+    onPasteRequest,
     pendingSecretsNoticeShownRef,
     // The broadcast works on panes, not on hosts: a host can be open in two
     // panes at once, and each pane takes part in its own right.
