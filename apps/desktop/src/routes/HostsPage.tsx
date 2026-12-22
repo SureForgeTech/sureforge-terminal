@@ -4,10 +4,7 @@ import { useHosts } from "../hooks/useHosts";
 import { useListKeyboardNavigation } from "../hooks/useListKeyboardNavigation";
 import { describeHostRuntime, formatEnvironmentVariables, formatHostAddress, formatRelativeTime } from "../lib/utils";
 import { useAppStore } from "../store/app-store";
-import {
-  getHostConnectionSecrets,
-  useConnectionSecretsStore,
-} from "../store/connection-secrets-store";
+import { useConnectionSecretsStore } from "../store/connection-secrets-store";
 import { createHostRecord, useHostsStore } from "../store/hosts-store";
 import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade-actions";
 import { useIdentitiesStore } from "../store/identities-store";
@@ -288,11 +285,12 @@ export function parseQuickConnect(raw: string): QuickConnectParseResult {
 export function findQuickConnectHost(
   hosts: HostRecord[],
   target: QuickConnectTarget,
-  identities: Parameters<typeof resolveIdentityForHost>[1] = []
+  identities: Parameters<typeof resolveIdentityForHost>[1] = [],
+  protocol: HostRecord["protocol"] = "ssh"
 ) {
   const groupSettings = useGroupSettingsStore.getState().groupSettings;
   const matches = hosts.filter((host) => {
-    if (host.protocol !== "ssh") {
+    if (host.protocol !== protocol) {
       return false;
     }
     const effectiveHost = applyGroupSettings(
@@ -347,7 +345,6 @@ export function HostsPage() {
   const commandPaletteOpen = useAppStore((state) => state.commandPaletteOpen);
   const cheatsheetOpen = useAppStore((state) => state.cheatsheetOpen);
   const setHostSecrets = useConnectionSecretsStore((state) => state.setHostSecrets);
-  const hydrateHostSecrets = useConnectionSecretsStore((state) => state.hydrateHostSecrets);
   const createHost = useHostsStore((state) => state.createHost);
   const updateHost = useHostsStore((state) => state.updateHost);
   const toggleFavorite = useHostsStore((state) => state.toggleFavorite);
@@ -516,38 +513,61 @@ export function HostsPage() {
       port: String(Number(values.port)),
     };
     try {
+      // The person may have edited the draft target onto a host that is
+      // already saved. Never overwrite that record from a draft form: its
+      // group, tags, note, jump host, environment, trust policy, SFTP root,
+      // favorite flag and identity binding are not the draft's to replace.
+      const existingHost = findQuickConnectHost(
+        useHostsStore.getState().hosts,
+        target,
+        useIdentitiesStore.getState().identities,
+        values.protocol
+      );
+      if (existingHost) {
+        setQuickConnectDraft(null);
+        if (!hasUsableSshAuth(existingHost)) {
+          // The draft's sign-in details belong to this host; the editor is
+          // the surface that can apply them without losing the rest.
+          updateParams({ edit: existingHost.id, new: null });
+          return;
+        }
+        const reused = await launchHostSession(existingHost);
+        if (!reused.ok || !reused.tabId) {
+          if (reused.errorMessage) {
+            console.warn(`[quick-connect] ${reused.errorMessage}`);
+          }
+          return;
+        }
+        setQuickConnect("");
+        navigate(`/sessions?tabId=${reused.tabId}`);
+        return;
+      }
+
       const result = await launchHostSession(draftHost, {
         persistHost: async () => {
+          // Re-check: a matching host can appear while the host key is being
+          // trusted. It is returned unchanged rather than updated.
           const existing = findQuickConnectHost(
             useHostsStore.getState().hosts,
             target,
-            useIdentitiesStore.getState().identities
+            useIdentitiesStore.getState().identities,
+            values.protocol
           );
-          const hostId = existing
-            ? updateHost(existing.id, values)
-            : createHost(values);
           if (existing) {
-            if (values.password || values.passphrase) {
-              await hydrateHostSecrets(existing.id);
-              const existingSecrets = getHostConnectionSecrets(existing.id);
-              setHostSecrets(hostId, {
-                password: values.password || existingSecrets?.password || "",
-                passphrase: values.passphrase || existingSecrets?.passphrase || "",
-              });
-            }
-          } else {
-            setHostSecrets(hostId, {
-              password: values.password,
-              passphrase: values.passphrase,
-            });
+            return existing;
           }
+          const hostId = createHost(values);
+          setHostSecrets(hostId, {
+            password: values.password,
+            passphrase: values.passphrase,
+          });
           const saved = useHostsStore
             .getState()
             .hosts.find((entry) => entry.id === hostId);
           if (!saved) {
             throw new Error("Could not save the quick-connect host.");
           }
-          setSaveConfirmation(`Host "${values.label}" ${existing ? "updated" : "created"}.`);
+          setSaveConfirmation(`Host "${values.label}" created.`);
           return saved;
         },
       });

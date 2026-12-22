@@ -1,0 +1,1 @@
+- [FIX] Keep saved hosts intact when a Quick Connect draft targets an existing host (#749)

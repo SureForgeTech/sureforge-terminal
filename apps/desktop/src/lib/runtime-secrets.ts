@@ -8,6 +8,7 @@ import {
 import { useHostsStore } from "../store/hosts-store";
 import { useKeysStore } from "../store/keys-store";
 import type { HostRecord } from "../types/host";
+import { resolveConnectionUsername } from "./connections";
 import { resolveEffectiveHostCredentials } from "./host-identity-resolver";
 
 interface HostSecretRequirement {
@@ -108,7 +109,9 @@ export async function ensureRuntimeSecrets(
       hostId: entry.id,
       hostLabel: entry.label,
       hostname: entry.hostname,
-      username: entry.username,
+      // Name the user the connection will actually sign in as: a bound
+      // identity or the group can supply it, and the per-host copy may lag.
+      username: resolveConnectionUsername(entry),
       needsPassword: requirement.needsPassword,
       needsPassphrase: requirement.needsPassphrase,
     });

@@ -179,6 +179,35 @@ describe("findQuickConnectHost", () => {
     ).toBeUndefined();
   });
 
+  it("never reuses a saved host of another protocol", () => {
+    const sshHost = {
+      ...sampleHosts[0]!,
+      id: "ssh-one",
+      hostname: "quick.example.com",
+      username: "deploy",
+      port: 22,
+      protocol: "ssh" as const,
+      authMethod: "password" as const,
+    };
+
+    expect(
+      findQuickConnectHost(
+        [sshHost],
+        { username: "deploy", hostname: "quick.example.com", port: "22" },
+        [],
+        "mosh"
+      )
+    ).toBeUndefined();
+    expect(
+      findQuickConnectHost(
+        [sshHost],
+        { username: "deploy", hostname: "quick.example.com", port: "22" },
+        [],
+        "ssh"
+      )?.id
+    ).toBe("ssh-one");
+  });
+
   it("prefers a saved profile with a real sign-in method", () => {
     const hosts = [
       { ...sampleHosts[0]!, id: "manual", hostname: "quick.example.com", username: "deploy", port: 22, authMethod: "none" as const },
