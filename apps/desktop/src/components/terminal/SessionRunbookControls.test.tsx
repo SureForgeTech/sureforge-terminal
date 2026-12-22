@@ -59,6 +59,7 @@ it("sends one step for a double-click and ignores a held key", () => {
   expect(queued()).toEqual(["one"]);
   expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
   expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+  expect(fireEvent.keyDown(button, { key: "Tab", repeat: true })).toBe(true);
 });
 
 it.each([

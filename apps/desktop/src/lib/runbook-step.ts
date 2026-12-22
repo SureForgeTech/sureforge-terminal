@@ -11,7 +11,7 @@ export function describeStepTarget(tab: Pick<SessionTab, "title" | "paneIds">, p
 // After a step is sent the same button already stands for the next one, so a
 // held Enter or a double-click would send several. One press sends one step.
 export function ignoreHeldKey(event: KeyboardEvent) {
-  if (event.repeat) {
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
   }
 }
