@@ -57,11 +57,13 @@ otherwise:
   "Open a tab for host X", "Focus tab Y", "Show notice N on tab Y" - so the
   person judges the request, not a claimed origin.
 - Requests are rate limited: one confirmation at a time, no queue (a request
-  that arrives while one is pending is dropped, and the dialog says how many
-  were dropped), at most one new dialog per 10 seconds, and a pending dialog
-  closes as Cancel after 2 minutes so an ignored prompt never blocks the
-  channel. The dialog content never changes while it is open - a request that
-  replaces what the person is reading could get Allow for something else.
+  that arrives while one is pending is dropped), at most one new dialog per
+  10 seconds, and a pending dialog closes as Cancel after 2 minutes so an
+  ignored prompt never blocks the channel. The request shown never changes
+  while the dialog is open - a request that replaces what the person is
+  reading could get Allow for something else. A separate, non-interactive
+  counter may report how many newer requests were dropped; it carries no
+  request details and cannot change the decision under review.
 
 If a later version needs silent actions for first-party apps, the upgrade is a
 local Unix socket in the app's support directory whose peer is identified by
@@ -82,11 +84,11 @@ stays the authority.
   remember.
 - Settings has **Let other apps ask Terminal to open or focus a tab**, off by
   default, with a short description of what may be asked and what never may.
-  With it off, Terminal ignores requests without showing a dialog. Note that
-  LaunchServices still launches Terminal for a URL - the app is registered
-  for the scheme - so the setting stops the action, not the launch; a freshly
-  launched instance has no tabs, so only the `open` request can then do
-  anything.
+  With it off, Terminal ignores every request without showing a dialog. The
+  launch itself cannot be prevented - LaunchServices starts the app for a URL
+  because it is registered for the scheme - but no request is processed while
+  the setting is off, including one that arrives at a cold launch with
+  restored tabs.
 - The confirmation and the notice are keyboard operable and screen-reader
   labelled.
 
@@ -99,12 +101,17 @@ stays the authority.
    id - and says whether opening will start a connection, because opening a
    session tab does connect.
 2. **Focus an existing tab.** Only a tab id that exists in the current
-   workspace. If it is gone, the request does nothing and says so.
+   workspace; the confirmation names the tab's title and its host identity
+   (label, `user@host:port`), never just an id. If it is gone, the request
+   does nothing and says so.
 3. **Show a notice on a tab.** A short plain-text reason (capped, rendered as
    text, never HTML) shown as a badge or banner on that tab. It is prefixed
    "Requested by another app" and styled as untrusted content: it can never
    imitate Terminal's own security or credential UI. The notice is
-   informational; it cannot run anything.
+   informational; it cannot run anything. The same framing applies inside the
+   confirmation dialog: Terminal's own sentences are fixed text, and every
+   caller-supplied value is rendered in a clearly delimited monospace block,
+   escaped as above, never as part of Terminal's message.
 
 Request grammar (validated before anything is shown):
 
@@ -114,14 +121,18 @@ terminal-workspace://v1/focus?tab=<id>
 terminal-workspace://v1/notice?tab=<id>&text=<short reason>
 ```
 
-The parser accepts only these verbs and parameter names, caps every value
+The version segment must be exactly `v1`; any other version is rejected as
+unsupported rather than interpreted with v1 semantics. The parser accepts
+only these verbs and parameter names, requires each required parameter
+exactly once (a duplicate or missing one rejects the whole request), caps every value
 (ids 128 characters, notice text 200), rejects unknown parameters, and never
 treats a parameter as a command, path or shell word. Ids are restricted to
 `[A-Za-z0-9._:-]`. The notice text is NFC-normalised and rejects control
 characters and Unicode format characters (bidi overrides, zero-width joiners
-and the like) as well as anything outside printable text, so what the dialog
-shows cannot be reordered or hidden from the person. The dialog shows both the
-decoded request and an escaped form of the raw URL.
+and the like). Because printable non-ASCII text can still be reordered by the
+bidi algorithm or disguised by homoglyphs, every character outside printable
+ASCII is shown escaped (`\u{XXXX}`) in both the decoded request and the raw
+URL, so the person reads the same logical text that will be acted on.
 
 ## What is never allowed
 
@@ -134,8 +145,11 @@ decoded request and an escaped form of the raw URL.
   refused request; a caller can send it again, which the rate limit bounds,
   and the person can keep refusing or turn the channel off.
 
-These are absent from the API surface, not merely filtered: the implementation
-exposes three functions (`openTab`, `focusTab`, `showNotice`), so a later
+These are absent from the API surface, not merely filtered: the app-control
+channel exposes exactly three functions (`openTab`, `focusTab`, `showNotice`),
+and each runs the confirmation gate itself before touching any store action -
+there is no lower-level path a caller (in-app code included) can use to open,
+focus or badge through this channel without a confirmed request. A later
 change that wants to send input has to add a new capability on purpose.
 
 ## Carriers compared
@@ -169,16 +183,18 @@ One mechanism, three layers:
   never gets to focus a tab silently. A person clicking a notice inside
   Terminal is acting directly, which is not an app-control request.
 - **#721** (conversation locator) adds an optional `conversation=<locator>`
-  parameter to `open` once the guest can report a locator; the same
-  confirmation and the same never list apply.
+  parameter to `open` once the guest can report a locator. The locator is
+  guest-reported and therefore untrusted: it gets the same length cap, id
+  charset, normalisation, format-character rejection and escaped display as
+  every other value, and the same confirmation and never list apply.
 
 No app-control request carries credentials, and the guest boundary stays where
 it is: guest events are Sandbox integration, the tab request is local.
 
 ## Test plan for the implementation ticket
 
-- **Parser unit tests:** each verb; unknown verb; unknown parameter; duplicate
-  parameter; oversized id and notice; percent-encoding tricks; embedded
+- **Parser unit tests:** each verb; unknown verb; unsupported version;
+  unknown parameter; duplicate parameter (rejected); oversized id and notice; percent-encoding tricks; embedded
   newlines, control characters, bidi overrides, zero-width characters, HTML and
   quotes in the notice; a request that tries to smuggle a command
   (`target=; rm -rf ~`); empty values.
