@@ -10,6 +10,7 @@ import { useBroadcastStore } from "../../store/broadcast-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { type HostRecord } from "../../types/host";
 import { formatSessionConnectionState, type SessionPane } from "../../types/session";
+import { LinkConfirmation } from "../common/LinkConfirmation";
 import { PasteConfirmation } from "../common/PasteConfirmation";
 import {
   copyTerminalSelection,
@@ -25,6 +26,7 @@ import { useTerminalScreenReaderMode } from "./use-terminal-screen-reader-mode";
 import { useTerminalPaneSession } from "./use-terminal-pane-session";
 import { isReconnectGiveUpNotice } from "./terminal-pane-native-session";
 import type { PendingPaste } from "../../lib/paste-guard";
+import { parseTerminalLink, type TerminalLink } from "../../lib/terminal-link";
 import type { CommandMarkJumps } from "../../lib/command-mark-tracker";
 
 interface TerminalPaneProps {
@@ -73,6 +75,10 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
   const onPasteRequest = useCallback((request: PendingPaste) => {
     setPendingPaste(request);
   }, []);
+  const [pendingLink, setPendingLink] = useState<TerminalLink | null>(null);
+  const onLinkRequest = useCallback((address: string) => {
+    setPendingLink(parseTerminalLink(address));
+  }, []);
   const [systemColorScheme, setSystemColorScheme] = useState<TerminalThemeMode>(() => detectSystemColorScheme());
 
   useEffect(() => {
@@ -92,7 +98,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     [terminalThemeName, systemColorScheme]
   );
   const commandJumpsRef = useRef<CommandMarkJumps | null>(null);
-  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, onPasteRequest, commandJumpsRef });
+  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, onPasteRequest, onLinkRequest, commandJumpsRef });
 
   const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
   const workspaceFocus = useRef<{ wasVisible: boolean; pending: "return" | "dialog" | null }>({
@@ -467,6 +473,15 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             ) : null}
           </div>
         </section>
+        {pendingLink ? (
+          <LinkConfirmation
+            link={pendingLink}
+            onClose={() => {
+              setPendingLink(null);
+              terminalRef.current?.focus();
+            }}
+          />
+        ) : null}
         <PasteConfirmation
           request={pendingPaste}
           broadcastReceivers={broadcastReceivers}

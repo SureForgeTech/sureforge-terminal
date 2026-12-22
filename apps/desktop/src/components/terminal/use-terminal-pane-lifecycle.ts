@@ -76,6 +76,8 @@ interface TerminalPaneLifecycleOptions {
   pane: SessionPane;
   /** #755: a risky paste is held until the user confirms it. */
   onPasteRequest: (request: PendingPaste) => void;
+  /** Called with the raw address when a link in the output is clicked. */
+  onLinkRequest: (address: string) => void;
   pendingSecretsNoticeShownRef: MutableRefObject<boolean>;
   port: HostRecord["port"];
   privateKeyPath: HostRecord["privateKeyPath"];
@@ -141,6 +143,7 @@ export function useTerminalPaneLifecycle({
   nativeBridgeEnabled,
   pane,
   onPasteRequest,
+  onLinkRequest,
   pendingSecretsNoticeShownRef,
   port,
   privateKeyPath,
@@ -198,6 +201,15 @@ export function useTerminalPaneLifecycle({
       screenReaderMode: screenReaderModeRef.current,
       // #756: decorations (the failure mark) are a proposed API.
       allowProposedApi: true,
+      linkHandler: {
+        activate: (event, address) => {
+          // The library also reports the context-menu click and the end of a
+          // drag that selected the link's text.
+          if (event.button === 0 && !event.ctrlKey && !terminal.hasSelection()) {
+            onLinkRequest(address);
+          }
+        },
+      },
     });
     const commandJumps = installCommandMarks(terminal);
     commandJumpsRef.current = commandJumps;

@@ -35,10 +35,10 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_sql::{Migration, MigrationKind};
 use tokio::sync::mpsc::{channel, error::TrySendError, Sender};
 mod credential_consent;
-mod help_menu;
 mod ipc_error;
 mod ipc_types;
 mod sandbox_session;
+mod web_links;
 use sandbox_session::SandboxSession;
 mod keychain_support;
 mod native_host_keys;
@@ -4899,7 +4899,7 @@ fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let help_submenu = SubmenuBuilder::new(app, "Help")
         .item(
-            &MenuItemBuilder::with_id(help_menu::HELP_MENU_ID, "Terminal Workspace Documentation")
+            &MenuItemBuilder::with_id(web_links::HELP_MENU_ID, "Terminal Workspace Documentation")
                 .build(app)?,
         )
         .build()?;
@@ -5408,8 +5408,8 @@ fn main() {
             let event_handle = handle.clone();
             app.on_menu_event(move |_app_handle, event| {
                 let id_str = event.id().0.clone();
-                if id_str == help_menu::HELP_MENU_ID {
-                    help_menu::open_documentation();
+                if id_str == web_links::HELP_MENU_ID {
+                    web_links::open_documentation();
                     return;
                 }
                 if let Err(error) = event_handle.emit(MENU_EVENT_NAME, id_str.clone()) {
@@ -5482,6 +5482,7 @@ fn main() {
             terminal_workspace_import_private_key_from_body,
             terminal_workspace_copy_key_to_host,
             terminal_workspace_set_dock_badge,
+            web_links::terminal_workspace_open_web_link,
             terminal_workspace_confirm_close_window,
             terminal_workspace_set_close_guard_ready,
             terminal_workspace_ack_close_request,
