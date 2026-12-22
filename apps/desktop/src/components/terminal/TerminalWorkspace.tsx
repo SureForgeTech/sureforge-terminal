@@ -1,5 +1,6 @@
-import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
+import { launchHostSession } from "../../lib/launch-host-session";
 import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
 import { SESSION_DETAILS_WIDTH } from "../../lib/panel-widths";
@@ -26,6 +27,7 @@ import { TerminalPane } from "./TerminalPane";
 import { QuickConnectPanel } from "./QuickConnectPanel";
 import { TabContextMenu, type TabContextMenuPayload } from "./TabContextMenu";
 import { TerminalTabView } from "./TerminalTabView";
+import { useLaunchHostFromUrl } from "./use-launch-host-from-url";
 
 // Keep this threshold in step with the overlay rule in globals.css.
 const narrowSessionWorkspace = "(max-width: 1199px)";
@@ -75,7 +77,6 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   if (!visible && tabMenu) {
     setTabMenu(null);
   }
-  const openSession = useSessionsStore((state) => state.openSession);
   const duplicateSession = useSessionsStore((state) => state.duplicateSession);
   // Broadcast: what you type goes to every pane taking part, so the same
   // command can be run on several hosts at once. It is off by default.
@@ -118,19 +119,16 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const allHosts = useHostsStore((state) => state.hosts);
 
-  useEffect(() => {
-    if (!launchHost) {
-      return;
-    }
+  // A launch-host selection opens through the shared flow so the trust and
+  // sign-in check runs first; the relaunch guard lives in the hook.
+  useLaunchHostFromUrl(launchHost, tabs, selectTab);
 
-    const existingTab = tabs.find((tab) => tab.hostId === launchHost.id);
-    if (existingTab) {
-      selectTab(existingTab.id);
-      return;
+  const connectFromQuickConnect = async (host: HostRecord, newTab = false) => {
+    const result = await launchHostSession(host, newTab ? { newTab: true } : undefined);
+    if (!result.ok && result.errorMessage) {
+      console.warn(`[sessions:quick-connect] ${result.errorMessage}`);
     }
-
-    openSession(launchHost);
-  }, [launchHost, openSession, selectTab, tabs]);
+  };
 
   if (!activeTab) {
     return (
@@ -417,8 +415,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
           ) : null}
           <QuickConnectPanel
             hosts={allHosts}
-            onConnect={openSession}
-            onNewTab={duplicateSession}
+            onConnect={(host) => void connectFromQuickConnect(host)}
+            onNewTab={(host) => void connectFromQuickConnect(host, true)}
           />
           {activeHost ? (
             <p className="mt-1 text-footnote text-slate-400">{sandboxProtocol(activeHost.id) ? "Uses the installed oss-lane launcher" : describeHostRuntime(activeHost)}</p>

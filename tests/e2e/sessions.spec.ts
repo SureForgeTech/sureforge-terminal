@@ -304,6 +304,30 @@ test.describe("sessions page", () => {
     await expect(dismiss).toBeFocused();
   });
 
+  test("live Quick connect in Sessions refuses a host without sign-in and offers the fix", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Add a host manually" }).click();
+    const editor = page.getByRole("dialog", { name: "Add Host" });
+    await editor.getByPlaceholder("Production Gateway").fill("Needs Sign-in");
+    await editor.getByPlaceholder("bastion.acme.internal").fill("needs-signin.example.com");
+    await editor.getByPlaceholder("ops").fill("deploy");
+    await editor.getByRole("button", { name: "Create host" }).click();
+    await expect(editor).toBeHidden();
+
+    await page.getByRole("button", { name: "Open local terminal" }).click();
+    await expect(page).toHaveURL(/\/sessions/);
+    await page.getByRole("button", { name: "Connect to Needs Sign-in" }).click();
+    const alert = page.getByRole("alert", { name: "Connection failed" });
+    await expect(alert).toContainText(
+      "Choose a password or private key for Needs Sign-in before connecting."
+    );
+    await expect(page.getByRole("tab", { name: "Needs Sign-in" })).toHaveCount(0);
+    await expect(alert.getByRole("button", { name: "Open host" })).toBeVisible();
+  });
+
   test("at the minimum desktop size Sessions leaves room for the terminal", async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 600 });
     await page.goto("/hosts");
