@@ -74,6 +74,28 @@ test.describe("T17/T18/T19: OS-integration toggles", () => {
     await expect(page.getByLabel("Check for updates on launch")).toBeVisible();
   });
 
+  test("#753: Offline mode disables update controls and persists", async ({ page }) => {
+    await page.goto("/settings");
+    const offline = page.getByLabel("Offline mode");
+    const update = page.getByLabel("Check for updates on launch");
+    const check = page.getByRole("button", { name: "Check for updates" });
+
+    await expect(offline).toBeVisible();
+    await expect(offline).not.toBeChecked();
+    await offline.check();
+    await expect(check).toBeDisabled();
+    await expect(update).toBeDisabled();
+
+    await page.reload();
+    await expect(offline).toBeChecked();
+    await expect(check).toBeDisabled();
+    await expect(update).toBeDisabled();
+
+    await offline.uncheck();
+    await expect(check).toBeEnabled();
+    await expect(update).toBeEnabled();
+  });
+
   test("Toggling each one persists across reload", async ({ page }) => {
     await page.goto("/settings");
     // All three default false in browser preview.

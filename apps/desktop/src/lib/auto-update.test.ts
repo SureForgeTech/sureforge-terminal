@@ -17,7 +17,14 @@ async function loadModule() {
   return await import("./auto-update");
 }
 
-afterEach(() => {
+async function loadStore() {
+  const { useAppStore } = await import("../store/app-store");
+  return useAppStore;
+}
+
+afterEach(async () => {
+  const useAppStore = await loadStore();
+  useAppStore.setState({ offlineMode: false });
   invokeTauriCommand.mockReset();
   isTauriRuntime.mockReset();
 });
@@ -76,6 +83,51 @@ describe("installUpdateAndRestart", () => {
       "terminal_workspace_install_update_and_restart",
       { request: { force: true } },
     );
+  });
+});
+
+describe("Offline mode update guard", () => {
+  it("#753: blocks the update check and allows it again when Offline mode is off", async () => {
+    isTauriRuntime.mockReturnValue(true);
+    const useAppStore = await loadStore();
+    isTauriRuntime.mockClear();
+    useAppStore.setState({ offlineMode: true });
+    const { checkForUpdates, OFFLINE_MODE_UPDATE_MESSAGE } = await loadModule();
+
+    await expect(checkForUpdates()).rejects.toThrow(OFFLINE_MODE_UPDATE_MESSAGE);
+    expect(invokeTauriCommand).not.toHaveBeenCalled();
+    expect(isTauriRuntime).not.toHaveBeenCalled();
+
+    useAppStore.setState({ offlineMode: false });
+    invokeTauriCommand.mockResolvedValue({ available: false });
+    await expect(checkForUpdates()).resolves.toEqual({ available: false });
+    expect(invokeTauriCommand).toHaveBeenCalledWith("terminal_workspace_check_for_updates", {
+      request: {},
+    });
+  });
+
+  it("#753: blocks an update install while Offline mode is on", async () => {
+    isTauriRuntime.mockReturnValue(true);
+    const useAppStore = await loadStore();
+    isTauriRuntime.mockClear();
+    useAppStore.setState({ offlineMode: true });
+    const { installUpdateAndRestart, OFFLINE_MODE_UPDATE_MESSAGE } = await loadModule();
+
+    await expect(installUpdateAndRestart()).rejects.toThrow(OFFLINE_MODE_UPDATE_MESSAGE);
+    expect(invokeTauriCommand).not.toHaveBeenCalled();
+    expect(isTauriRuntime).not.toHaveBeenCalled();
+  });
+
+  it("#753: blocks a forced update install while Offline mode is on", async () => {
+    isTauriRuntime.mockReturnValue(true);
+    const useAppStore = await loadStore();
+    isTauriRuntime.mockClear();
+    useAppStore.setState({ offlineMode: true });
+    const { installUpdateAndRestart, OFFLINE_MODE_UPDATE_MESSAGE } = await loadModule();
+
+    await expect(installUpdateAndRestart(true)).rejects.toThrow(OFFLINE_MODE_UPDATE_MESSAGE);
+    expect(invokeTauriCommand).not.toHaveBeenCalled();
+    expect(isTauriRuntime).not.toHaveBeenCalled();
   });
 });
 

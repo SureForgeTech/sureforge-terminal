@@ -87,6 +87,7 @@ export function deriveUpdateInstallMessage(
 
 export function UpdateAvailableBanner() {
   const updateResult = useAppStore((state) => state.updateResult);
+  const offlineMode = useAppStore((state) => state.offlineMode);
   const dismissedUpdateVersion = useAppStore((state) => state.dismissedUpdateVersion);
   const dismissUpdate = useAppStore((state) => state.dismissUpdate);
   // #148: null until the install is refused because sessions are live; then it
@@ -110,6 +111,17 @@ export function UpdateAvailableBanner() {
   const [offeredResult, setOfferedResult] = useState(updateResult);
   if (offeredResult !== updateResult) {
     setOfferedResult(updateResult);
+    if (!installing) {
+      setLiveSessionCount(null);
+      dispatchInstallProgress({ type: "reset" });
+    }
+  }
+
+  // Offline mode hides an idle offer. Clear its confirmation and progress on
+  // either transition so a stale live-session count cannot arm a forced restart.
+  const [previousOfflineMode, setPreviousOfflineMode] = useState(offlineMode);
+  if (previousOfflineMode !== offlineMode) {
+    setPreviousOfflineMode(offlineMode);
     if (!installing) {
       setLiveSessionCount(null);
       dispatchInstallProgress({ type: "reset" });
@@ -171,6 +183,10 @@ export function UpdateAvailableBanner() {
       setInstalling(false);
     }
   };
+
+  if (offlineMode && !installing) {
+    return null;
+  }
 
   if (!shouldShowUpdateBanner(updateResult, dismissedUpdateVersion)) {
     return null;

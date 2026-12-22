@@ -11,11 +11,12 @@ import { useAppStore } from "../store/app-store";
 
 export function useAutoUpdateCheck() {
   const enabled = useAppStore((state) => state.autoUpdateCheckOnLaunch);
+  const offlineMode = useAppStore((state) => state.offlineMode);
   const setUpdateResult = useAppStore((state) => state.setUpdateResult);
   const fired = useRef(false);
 
   useEffect(() => {
-    if (!enabled || fired.current) {
+    if (!enabled || offlineMode || fired.current) {
       return;
     }
     fired.current = true;
@@ -42,5 +43,5 @@ export function useAutoUpdateCheck() {
           "[terminal-workspace] launch update check failed — open Settings › Check for updates for the reason.",
         );
       });
-  }, [enabled, setUpdateResult]);
+  }, [enabled, offlineMode, setUpdateResult]);
 }

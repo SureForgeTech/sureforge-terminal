@@ -37,6 +37,8 @@ export function SettingsPreferencesSection() {
   const setDockBadgeEnabled = useAppStore((state) => state.setDockBadgeEnabled);
   const autoUpdateCheckOnLaunch = useAppStore((state) => state.autoUpdateCheckOnLaunch);
   const setAutoUpdateCheckOnLaunch = useAppStore((state) => state.setAutoUpdateCheckOnLaunch);
+  const offlineMode = useAppStore((state) => state.offlineMode);
+  const setOfflineMode = useAppStore((state) => state.setOfflineMode);
   const setRequestedUpdateResult = useAppStore((state) => state.setRequestedUpdateResult);
   // T19 audit fix: manual check button status. null = idle (button
   // text shown by default); string = last result.
@@ -152,9 +154,12 @@ export function SettingsPreferencesSection() {
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
         <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show how many tabs are waiting for you to sign in."
           checked={dockBadgeEnabled} onChange={setDockBadgeEnabled} />
-        <PreferenceSwitch title="Check for updates on launch" checked={autoUpdateCheckOnLaunch} onChange={setAutoUpdateCheckOnLaunch} />
-        <PreferenceRow title="Updates" description={updateCheckStatus ? <span role="status">{updateCheckStatus}</span> : undefined}>
-          <button type="button" className="settings-button" onClick={checkForUpdate} disabled={updateCheckStatus === "Checking…"}>
+        <PreferenceSwitch title="Offline mode" description="No update checks or downloads. Your own connections still work, including automatic reconnects."
+          checked={offlineMode} onChange={setOfflineMode} />
+        <PreferenceSwitch title="Check for updates on launch" description={offlineMode ? "Not used while Offline mode is on." : undefined}
+          checked={autoUpdateCheckOnLaunch} onChange={setAutoUpdateCheckOnLaunch} disabled={offlineMode} />
+        <PreferenceRow title="Updates" description={offlineMode ? "Unavailable while Offline mode is on." : updateCheckStatus ? <span role="status">{updateCheckStatus}</span> : undefined}>
+          <button type="button" className="settings-button" onClick={checkForUpdate} disabled={offlineMode || updateCheckStatus === "Checking…"}>
             Check for updates
           </button>
         </PreferenceRow>
@@ -187,12 +192,13 @@ function PreferenceRow({ title, description, children }: {
   );
 }
 
-function PreferenceSwitch({ title, label = title, description, checked, onChange }: {
+function PreferenceSwitch({ title, label = title, description, checked, onChange, disabled = false }: {
   title: string;
   label?: string;
   description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="settings-row settings-toggle">
@@ -200,7 +206,7 @@ function PreferenceSwitch({ title, label = title, description, checked, onChange
         <span className="settings-label">{title}</span>
         {description && <span className="settings-description">{description}</span>}
       </span>
-      <input aria-label={label} type="checkbox" checked={checked} onChange={(event) => onChange(event.currentTarget.checked)} />
+      <input aria-label={label} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
     </label>
   );
 }

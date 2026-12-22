@@ -19,7 +19,12 @@ import { useAppStore } from "../store/app-store";
 import { SettingsPreferencesSection } from "./SettingsPreferencesSection";
 
 beforeEach(() => {
-  useAppStore.setState({ updateResult: null, dismissedUpdateVersion: null });
+  useAppStore.setState({
+    autoUpdateCheckOnLaunch: false,
+    offlineMode: false,
+    updateResult: null,
+    dismissedUpdateVersion: null,
+  });
 });
 
 afterEach(cleanup);
@@ -119,5 +124,56 @@ describe("Settings > Check for updates", () => {
 
     expect(await screen.findByText("You’re on the latest version.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install and restart" })).toBeNull();
+  });
+
+  it("#753: Offline mode disables update controls and hides an idle install offer", async () => {
+    useAppStore.setState({ autoUpdateCheckOnLaunch: true });
+    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    checkFromSettings();
+    expect(await screen.findByRole("button", { name: "Install and restart" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+
+    const launchCheck = screen.getByRole("checkbox", { name: "Check for updates on launch" });
+    expect(launchCheck).toHaveProperty("disabled", true);
+    expect(launchCheck).toHaveProperty("checked", true);
+    expect(screen.getByRole("button", { name: "Check for updates" })).toHaveProperty("disabled", true);
+    expect(screen.getByText("Not used while Offline mode is on.")).toBeTruthy();
+    expect(screen.getByText("Unavailable while Offline mode is on.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install and restart" })).toBeNull();
+  });
+
+  it("#753: changing Offline mode clears a leftover live-session warning", async () => {
+    const warning = "Restarting will close 2 live SSH sessions. Install anyway?";
+    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    updateMock.installUpdateAndRestart.mockRejectedValue(new Error("live-sessions:2"));
+    checkFromSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    expect(await screen.findByText(warning)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Close sessions and install" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+
+    expect(await screen.findByRole("button", { name: "Install and restart" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close sessions and install" })).toBeNull();
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it("#753: Offline mode keeps an already running install visible", async () => {
+    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    updateMock.installUpdateAndRestart.mockImplementation(() => new Promise<void>(() => {}));
+    checkFromSettings();
+    expect(await screen.findByRole("button", { name: "Install and restart" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+    expect(screen.queryByRole("button", { name: "Install and restart" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    expect(await screen.findByText("Downloading update…")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+
+    expect(screen.getByText("Downloading update…")).toBeTruthy();
   });
 });
