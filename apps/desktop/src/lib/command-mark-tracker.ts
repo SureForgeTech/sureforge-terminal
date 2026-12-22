@@ -106,6 +106,7 @@ export function installCommandMarks(
   };
 
   const oscDisposable = terminal.parser.registerOscHandler(133, (payload) => {
+    console.warn("DBG OSC", payload);
     const event = interpretCommandMark(payload);
     if (!event) {
       return true;
@@ -135,6 +136,7 @@ export function installCommandMarks(
 
   const jump = (direction: 1 | -1): boolean => {
     const live = liveRecords();
+    console.warn("DBG JUMP", direction, terminal.buffer.active.viewportY, live.map((r) => r.startMarker.line).join(","));
     if (live.length === 0) {
       return false;
     }
