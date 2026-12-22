@@ -285,11 +285,12 @@ export function parseQuickConnect(raw: string): QuickConnectParseResult {
 export function findQuickConnectHost(
   hosts: HostRecord[],
   target: QuickConnectTarget,
-  identities: Parameters<typeof resolveIdentityForHost>[1] = []
+  identities: Parameters<typeof resolveIdentityForHost>[1] = [],
+  protocol: HostRecord["protocol"] = "ssh"
 ) {
   const groupSettings = useGroupSettingsStore.getState().groupSettings;
   const matches = hosts.filter((host) => {
-    if (host.protocol !== "ssh") {
+    if (host.protocol !== protocol) {
       return false;
     }
     const effectiveHost = applyGroupSettings(
@@ -519,7 +520,8 @@ export function HostsPage() {
       const existingHost = findQuickConnectHost(
         useHostsStore.getState().hosts,
         target,
-        useIdentitiesStore.getState().identities
+        useIdentitiesStore.getState().identities,
+        values.protocol
       );
       if (existingHost) {
         setQuickConnectDraft(null);
@@ -548,7 +550,8 @@ export function HostsPage() {
           const existing = findQuickConnectHost(
             useHostsStore.getState().hosts,
             target,
-            useIdentitiesStore.getState().identities
+            useIdentitiesStore.getState().identities,
+            values.protocol
           );
           if (existing) {
             return existing;
