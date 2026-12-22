@@ -1,0 +1,1 @@
+- [FIX] Open the documentation in your browser from the Help menu, which did nothing in the Mac app. (#684)
