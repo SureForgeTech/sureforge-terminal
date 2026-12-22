@@ -108,20 +108,12 @@ test("the previous and next command jumps are on the keyboard and the menu", asy
   const failureMark = page.getByLabel("Command failed with exit code 1");
   await expect(failureMark).toHaveCount(0);
 
-  const input = page.locator(".xterm-helper-textarea");
-  await input.focus();
-  // A press can arrive before the queued marks are parsed; repeating is
-  // safe (it keeps moving up) and removes that race. Seeing an off-screen
-  // mark appear is the jump actually having happened.
-  await expect
-    .poll(
-      async () => {
-        await input.press(primaryShortcut("ArrowUp"));
-        return failureMark.count();
-      },
-      { timeout: 15_000 }
-    )
-    .toBeGreaterThan(0);
+  // The menu item runs the same jump as the shortcut (the shortcut itself
+  // is pinned by the input-wiring unit test). Jumping up brings the
+  // off-screen failure mark into view, which is the jump having happened.
+  await page.locator(".xterm-screen").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Previous command" }).click();
+  await expect(failureMark.first()).toBeVisible({ timeout: 15_000 });
 
   // The same jumps are in the terminal's right-click menu.
   await page.locator(".xterm-screen").click({ button: "right" });
