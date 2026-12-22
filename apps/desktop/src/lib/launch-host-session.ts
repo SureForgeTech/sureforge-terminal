@@ -39,10 +39,11 @@ interface LaunchHostSessionResult {
 // M07 / #89: per-host mutex. Double-tapping Open used to kick off two
 // parallel trust-key scans + two trust prompts, each of which could
 // write a duplicate entry to the known-hosts store. The mutex
-// dedupes by host id — concurrent calls receive the same Promise as
-// the first-in-flight call, and the map entry is cleared in finally
+// dedupes by host id — concurrent calls join the first-in-flight call's
+// Promise (a fresh-tab request that would be dropped by it waits for that
+// launch instead, then runs its own), and the map entry is cleared in finally
 // so the next legitimate connect attempt isn't blocked.
-const inFlight = new Map<string, Promise<LaunchHostSessionResult>>();
+const inFlight = new Map<string, { promise: Promise<LaunchHostSessionResult>; newTab: boolean }>();
 
 // UX-3: pending-state subscription. The mutex already prevents duplicate
 // launches; this lets every connect affordance (host card, list row,
@@ -88,13 +89,27 @@ export async function launchHostSession(
 ): Promise<LaunchHostSessionResult> {
   const existing = inFlight.get(host.id);
   if (existing) {
-    return existing;
+    // Quick connect Connect followed by New while the trust scan is pending:
+    // joining the in-flight launch would silently drop `newTab`, because that
+    // launch reuses the host's tab. Wait for the shared launch to settle, then
+    // honor the fresh-tab request — after a successful launch the host key is
+    // already trusted, so the second scan cannot prompt again. A failed shared
+    // launch already reported its error and opened no session, so its result
+    // stands. A caller bringing `persistHost` (the draft quick-connect flow)
+    // keeps the join semantics: that host is saved exactly once by the
+    // in-flight launch, and re-running it would persist twice.
+    if (options?.newTab && !options.persistHost && !existing.newTab) {
+      return existing.promise.then((result) =>
+        result.ok ? launchHostSession(host, { ...options, newTab: true }) : result
+      );
+    }
+    return existing.promise;
   }
   const promise = launchHostSessionInner(host, options).finally(() => {
     inFlight.delete(host.id);
     notifyPendingChanged();
   });
-  inFlight.set(host.id, promise);
+  inFlight.set(host.id, { promise, newTab: options?.newTab === true });
   notifyPendingChanged();
   return promise;
 }

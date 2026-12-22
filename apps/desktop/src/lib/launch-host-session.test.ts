@@ -149,6 +149,35 @@ describe("launchHostSession per-host mutex (M07)", () => {
     expect(openSessionMock).not.toHaveBeenCalled();
   });
 
+  it("honors a newTab request that joins an ordinary in-flight launch", async () => {
+    // Quick connect Connect followed by New while the trust scan is pending:
+    // the mutex used to hand the second caller the ordinary launch's promise,
+    // silently dropping `newTab`, so "New" reused the host's existing tab.
+    vi.mocked(ensureTrustedHostKey).mockResolvedValue({ ok: true });
+    let resolveTrust: (value: { ok: true }) => void = () => undefined;
+    vi.mocked(ensureTrustedHostKey).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveTrust = resolve as typeof resolveTrust))
+    );
+    duplicateSessionMock.mockClear();
+    openSessionMock.mockClear();
+
+    const ordinary = launchHostSession(host("a"));
+    const joining = launchHostSession(host("a"), { newTab: true });
+
+    // The trust scan itself stays deduplicated: one prompt for one host.
+    expect(ensureTrustedHostKey).toHaveBeenCalledTimes(1);
+
+    resolveTrust({ ok: true });
+    const [first, second] = await Promise.all([ordinary, joining]);
+
+    expect(first).toEqual({ ok: true, tabId: "tab-123" });
+    // After the shared launch succeeds the host key is already trusted, so the
+    // fresh-tab request runs its own (prompt-free) launch and opens a new tab.
+    expect(second).toEqual({ ok: true, tabId: "tab-new" });
+    expect(openSessionMock).toHaveBeenCalledTimes(1);
+    expect(duplicateSessionMock).toHaveBeenCalledTimes(1);
+  });
+
   it("clears the mutex when ensureTrustedHostKey rejects", async () => {
     // A throwing trust scan used to reject out of launchHostSession. None of
     // the call sites have a try/catch, so that surfaced as an unhandled

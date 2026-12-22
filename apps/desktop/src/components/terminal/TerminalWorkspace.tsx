@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSessions } from "../../hooks/useSessions";
 import { launchHostSession } from "../../lib/launch-host-session";
 import { sandboxProtocol } from "../../lib/sandbox-targets";
@@ -27,6 +27,7 @@ import { TerminalPane } from "./TerminalPane";
 import { QuickConnectPanel } from "./QuickConnectPanel";
 import { TabContextMenu, type TabContextMenuPayload } from "./TabContextMenu";
 import { TerminalTabView } from "./TerminalTabView";
+import { useLaunchHostFromUrl } from "./use-launch-host-from-url";
 
 // Keep this threshold in step with the overlay rule in globals.css.
 const narrowSessionWorkspace = "(max-width: 1199px)";
@@ -118,27 +119,9 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   const requestTabClose = useCloseGuardStore((state) => state.requestTabClose);
   const allHosts = useHostsStore((state) => state.hosts);
 
-  useEffect(() => {
-    if (!launchHost) {
-      return;
-    }
-
-    const existingTab = tabs.find((tab) => tab.hostId === launchHost.id);
-    if (existingTab) {
-      selectTab(existingTab.id);
-      return;
-    }
-
-    let cancelled = false;
-    void launchHostSession(launchHost).then((result) => {
-      if (!cancelled && !result.ok && result.errorMessage) {
-        console.warn(`[sessions] ${result.errorMessage}`);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [launchHost, selectTab, tabs]);
+  // A launch-host selection opens through the shared flow so the trust and
+  // sign-in check runs first; the relaunch guard lives in the hook.
+  useLaunchHostFromUrl(launchHost, tabs, selectTab);
 
   const connectFromQuickConnect = async (host: HostRecord, newTab = false) => {
     const result = await launchHostSession(host, newTab ? { newTab: true } : undefined);
