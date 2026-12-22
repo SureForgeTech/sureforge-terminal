@@ -84,7 +84,8 @@ stays the authority.
   remember.
 - Settings has **Let other apps ask Terminal to open or focus a tab**, off by
   default, with a short description of what may be asked and what never may.
-  With it off, Terminal ignores every request without showing a dialog. The
+  With it off, Terminal ignores every request without showing a dialog, and a
+  confirmation that is already open is cancelled. The
   launch itself cannot be prevented - LaunchServices starts the app for a URL
   because it is registered for the scheme - but no request is processed while
   the setting is off, including one that arrives at a cold launch with
@@ -105,7 +106,8 @@ stays the authority.
    (label, `user@host:port`), never just an id. If it is gone, the request
    does nothing and says so.
 3. **Show a notice on a tab.** A short plain-text reason (capped, rendered as
-   text, never HTML) shown as a badge or banner on that tab. It is prefixed
+   text, never HTML) shown as a badge or banner on that tab. The confirmation
+   names the tab's title and host identity, like `focus`. It is prefixed
    "Requested by another app" and styled as untrusted content: it can never
    imitate Terminal's own security or credential UI. The notice is
    informational; it cannot run anything. The same framing applies inside the
@@ -132,7 +134,9 @@ characters and Unicode format characters (bidi overrides, zero-width joiners
 and the like). Because printable non-ASCII text can still be reordered by the
 bidi algorithm or disguised by homoglyphs, every character outside printable
 ASCII is shown escaped (`\u{XXXX}`) in both the decoded request and the raw
-URL, so the person reads the same logical text that will be acted on.
+URL, and a literal backslash is doubled (`\\`), so the display is injective:
+no two different requests read the same. The notice banner uses the same
+escaping.
 
 ## What is never allowed
 
@@ -216,7 +220,12 @@ it is: guest events are Sandbox integration, the tab request is local.
   single-instance plugin keeps one window.
 - **Rate limit and timeout:** a second request while one is pending is dropped
   and counted; the dialog times out to Cancel; the dialog content does not
-  change under the person.
+  change under the person; turning the setting off cancels a pending dialog.
+- **Cold launch:** a URL that arrives before the persisted setting is read is
+  not processed when the setting is off.
+- **Missing parameter:** a request without a required parameter is rejected.
+- **No bypass:** calling `openTab`, `focusTab` or `showNotice` directly without
+  a confirmed request performs nothing (the gate is inside them).
 
 ## Non-goals
 
