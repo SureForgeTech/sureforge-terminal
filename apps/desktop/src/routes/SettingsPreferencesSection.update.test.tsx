@@ -176,4 +176,40 @@ describe("Settings > Check for updates", () => {
 
     expect(screen.getByText("Downloading update…")).toBeTruthy();
   });
+
+  async function failInstallWhileOffline(reason: string) {
+    let rejectInstall: (error: Error) => void = () => {};
+    updateMock.checkForUpdates.mockResolvedValue({ available: true, version: "9.9.9" });
+    updateMock.installUpdateAndRestart.mockImplementation(
+      () => new Promise<void>((_resolve, reject) => { rejectInstall = reject; })
+    );
+    checkFromSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+    await act(async () => rejectInstall(new Error(reason)));
+  }
+
+  it("#753: shows why a running install failed under Offline mode, without an install button", async () => {
+    await failInstallWhileOffline("disk full");
+
+    expect(screen.getByText("Update 9.9.9 could not be installed: disk full")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install and restart" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+
+    expect(screen.queryByText("Update 9.9.9 could not be installed: disk full")).toBeNull();
+    expect(screen.getByRole("button", { name: "Install and restart" })).toHaveProperty("disabled", false);
+  });
+
+  it("#753: a live-session refusal under Offline mode leaves no forced install behind", async () => {
+    await failInstallWhileOffline("live-sessions:2");
+
+    expect(screen.queryByRole("status", { name: "Update available" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Offline mode" }));
+
+    expect(screen.getByRole("button", { name: "Install and restart" })).toHaveProperty("disabled", false);
+    expect(screen.queryByRole("button", { name: "Close sessions and install" })).toBeNull();
+  });
 });
