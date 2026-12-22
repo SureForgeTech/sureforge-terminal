@@ -53,11 +53,17 @@ test("steps through a runbook by keyboard across two open sessions", async ({ pa
   await expect(page.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
   await expect(page).not.toHaveURL(/runbook=/);
   await expect(runbook).toContainText("Step 2 of 2");
-  await expect(page.locator(".xterm-helper-textarea:visible")).toHaveCount(1);
+  const visibleOutput = page.locator(".xterm-rows:visible");
+  await expect(visibleOutput).toHaveCount(1);
+  await expect(visibleOutput).not.toContainText("pwd");
 
   await runbook.getByRole("button", { name: "Run next step" }).press("Enter");
   await expect(runbook).toContainText("All steps were queued");
   await expect(runbook).toBeFocused();
+  await expect(visibleOutput).toContainText("whoami");
+  await page.getByRole("tab").nth(1).click();
+  await expect(visibleOutput).toContainText("pwd");
+  await expect(visibleOutput).not.toContainText("whoami");
   await runbook.getByRole("button", { name: "Close runbook" }).press("Enter");
   await expect(runbook).toBeHidden();
 });

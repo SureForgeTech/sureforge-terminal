@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { describeStepTarget, ignoreHeldKey, isFollowUpClick } from "../../lib/runbook-step";
+import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { useRunbooksStore } from "../../store/runbooks-store";
 import { useSessionsStore } from "../../store/sessions-store";
 
@@ -19,9 +21,12 @@ export function SessionRunbookControls({ runbookId, onClose }: { runbookId: stri
   }, []);
 
   const step = runbook?.steps[runbook.nextStepIndex];
-  const paneLabel = tab && pane
-    ? tab.paneIds.length > 1 ? `${tab.title} · pane ${tab.paneIds.indexOf(pane.id) + 1}` : tab.title
-    : undefined;
+  const paneLabel = tab && pane ? describeStepTarget(tab, pane.id) : undefined;
+  const blockedReason = pane && sandboxProtocol(pane.hostId)
+    ? "Runbook steps cannot be sent to a Sandbox session. Select another session."
+    : pane?.connectionState !== "connected"
+      ? "Select a connected terminal pane to run this step."
+      : undefined;
 
   const run = () => {
     const state = useSessionsStore.getState();
@@ -65,12 +70,18 @@ export function SessionRunbookControls({ runbookId, onClose }: { runbookId: stri
             </p>
             <pre className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap break-all text-xs">{step}</pre>
           </div>
-          <button type="button" disabled={pane?.connectionState !== "connected"} onClick={run} className="tw-workspace-action">
+          <button
+            type="button"
+            disabled={Boolean(blockedReason)}
+            onKeyDown={ignoreHeldKey}
+            onClick={(event) => {
+              if (!isFollowUpClick(event)) run();
+            }}
+            className="tw-workspace-action"
+          >
             Run next step
           </button>
-          {pane?.connectionState !== "connected" ? (
-            <p className="w-full text-xs text-slate-400">Select a connected terminal pane to run this step.</p>
-          ) : null}
+          {blockedReason ? <p className="w-full text-xs text-slate-400">{blockedReason}</p> : null}
         </div>
       ) : runbook ? (
         <p className="mt-1 text-xs text-slate-400">

@@ -12,10 +12,13 @@ export function SessionsPage({ visible }: { visible: boolean }) {
   // the address, so the open runbook is kept here until it is closed.
   const [seenRunbookId, setSeenRunbookId] = useState<string | null>(null);
   const [runbookId, setRunbookId] = useState<string | null>(null);
+  // Counted so that asking for the runbook that is already open focuses it again.
+  const [runbookOpens, setRunbookOpens] = useState(0);
   if (requestedRunbookId !== seenRunbookId) {
     setSeenRunbookId(requestedRunbookId);
     if (requestedRunbookId) {
       setRunbookId(requestedRunbookId);
+      setRunbookOpens(runbookOpens + 1);
     }
   }
   const hostId = visible ? searchParams.get("hostId") : null;
@@ -32,7 +35,7 @@ export function SessionsPage({ visible }: { visible: boolean }) {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-2.5">
-      {runbookId ? <SessionRunbookControls key={runbookId} runbookId={runbookId} onClose={() => {
+      {runbookId ? <SessionRunbookControls key={runbookOpens} runbookId={runbookId} onClose={() => {
         setRunbookId(null);
         setSearchParams((params) => {
           const next = new URLSearchParams(params);
