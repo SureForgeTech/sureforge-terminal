@@ -195,7 +195,7 @@ test.describe("T05: FirstRunTour", () => {
     await expect(editor.getByPlaceholder("Production Gateway")).toBeFocused();
     // Errors wait for interaction.
     await expect(editor.getByText("A label is required.")).toHaveCount(0);
-    await expect(editor.getByRole("button", { name: "Create host" })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Create host" })).toBeEnabled();
 
     await editor.getByRole("button", { name: "Cancel" }).click();
     await expect(editor).toHaveCount(0);

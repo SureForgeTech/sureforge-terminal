@@ -343,7 +343,7 @@ function HostEditorContent({
           <button
             type="submit"
             form={formId}
-            disabled={isInvalid || busy}
+            disabled={busy}
             className="rounded-2xl bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
           >
             {host ? "Save changes" : "Create host"}
@@ -641,9 +641,11 @@ function HostEditorContent({
           <span className="text-sm text-slate-300">Private key path</span>
           <input
             value={values.privateKeyPath}
-            onChange={(event) =>
-              setValues((current) => ({ ...current, privateKeyPath: event.target.value }))
-            }
+            onChange={(event) => {
+              setValues((current) => ({ ...current, privateKeyPath: event.target.value }));
+              markTouched("credentials");
+            }}
+            onBlur={() => markTouched("credentials")}
             className={fieldClassName}
             placeholder="~/.ssh/id_ed25519"
           />
