@@ -101,12 +101,29 @@ test("the previous and next command jumps are on the keyboard and the menu", asy
   const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
   const atBottom = () =>
     viewport.evaluate((element) => element.scrollTop >= element.scrollHeight - element.clientHeight - 1);
-  // Wait for the queued output to render, then take the settled height.
+  // Wait for the queued output to render AND to stop growing: while a write
+  // is still being parsed the terminal snaps back to the bottom, which would
+  // undo a jump made in the middle of it.
   await expect.poll(atBottom).toBe(true);
-  const maxScroll = await viewport.evaluate(
-    (element) => element.scrollHeight - element.clientHeight
-  );
-  expect(maxScroll).toBeGreaterThan(0);
+  let lastHeight = -1;
+  await expect
+    .poll(
+      async () => {
+        const height = await viewport.evaluate((element) => element.scrollHeight);
+        const stable = height === lastHeight;
+        lastHeight = height;
+        return stable;
+      },
+      { intervals: [300], timeout: 10_000 }
+    )
+    .toBe(true);
+  const { top, max } = await viewport.evaluate((element) => ({
+    top: element.scrollTop,
+    max: element.scrollHeight - element.clientHeight,
+  }));
+  expect(max).toBeGreaterThan(0);
+  // Start from the bottom, so "moved up" below means the jump did it.
+  expect(top).toBe(max);
 
   const input = page.locator(".xterm-helper-textarea");
   await input.focus();
@@ -118,14 +135,14 @@ test("the previous and next command jumps are on the keyboard and the menu", asy
       await input.press(primaryShortcut("ArrowUp"));
       return scrollTop();
     })
-    .toBeLessThan(maxScroll);
+    .toBeLessThan(max);
 
   await expect
     .poll(async () => {
       await input.press(primaryShortcut("ArrowDown"));
       return scrollTop();
     })
-    .toBe(maxScroll);
+    .toBe(max);
 
   // The same jumps are in the terminal's right-click menu.
   await page.locator(".xterm-screen").click({ button: "right" });
