@@ -110,11 +110,22 @@ test("the previous and next command jumps are on the keyboard and the menu", asy
 
   const input = page.locator(".xterm-helper-textarea");
   await input.focus();
-  await input.press(primaryShortcut("ArrowUp"));
-  await expect.poll(scrollTop).toBeLessThan(maxScroll);
+  // The marks are parsed from the queued writes, so a press can arrive
+  // before the first record exists. Repeating the jump inside the poll is
+  // safe (it keeps moving up) and removes that race.
+  await expect
+    .poll(async () => {
+      await input.press(primaryShortcut("ArrowUp"));
+      return scrollTop();
+    })
+    .toBeLessThan(maxScroll);
 
-  await input.press(primaryShortcut("ArrowDown"));
-  await expect.poll(scrollTop).toBe(maxScroll);
+  await expect
+    .poll(async () => {
+      await input.press(primaryShortcut("ArrowDown"));
+      return scrollTop();
+    })
+    .toBe(maxScroll);
 
   // The same jumps are in the terminal's right-click menu.
   await page.locator(".xterm-screen").click({ button: "right" });
