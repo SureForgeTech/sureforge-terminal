@@ -18,6 +18,7 @@ async function stubSandbox(page: import("@playwright/test").Page) {
       callbacks.get(stream ?? -1)?.({
         payload: { kind: "message", sessionId: "fixture", streamId: "fixture", data: JSON.stringify(frame) },
       });
+    const storedReply = () => JSON.parse(sessionStorage.getItem("sandbox-reply") ?? "null");
     Object.assign(window, {
       createdConnections: created,
       failSession: (message: string) => emit({ type: "error", message }),
@@ -36,7 +37,7 @@ async function stubSandbox(page: import("@playwright/test").Page) {
             case "terminal_workspace_sandbox_installed":
               return true;
             case "terminal_workspace_sandbox_sessions":
-              return JSON.parse(sessionStorage.getItem("sandbox-reply") ?? "null");
+              return storedReply();
             case "terminal_workspace_create_backend_session":
               created.push(args?.request?.host);
               return { ok: true, sessionId: "fixture" };
