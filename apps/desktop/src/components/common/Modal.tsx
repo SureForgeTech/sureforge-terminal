@@ -33,8 +33,18 @@ export function Modal({
   // Track open state transitions during render.
   // When transitioning closed -> open, record document.activeElement before any child
   // component's autoFocus or mount effect can shift focus (#505).
+  //
+  // A Modal that MOUNTS already open (the host editor is remounted per open via
+  // its key) never sees a transition, so the initial state records the element
+  // that was focused at mount instead. Without that, closing the editor restored
+  // nothing and focus fell to the body (#689).
   const [lastOpen, setLastOpen] = useState(open);
-  const [previouslyFocusedElement, setPreviouslyFocusedElement] = useState<HTMLElement | null>(null);
+  const [previouslyFocusedElement, setPreviouslyFocusedElement] = useState<HTMLElement | null>(
+    () =>
+      open && typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+  );
 
   if (open !== lastOpen) {
     setLastOpen(open);

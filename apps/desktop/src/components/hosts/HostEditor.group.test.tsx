@@ -105,6 +105,9 @@ describe("the host editor and the group's settings", () => {
       />
     );
 
+    expect(screen.queryByText("A username is required.")).toBeNull();
+    // The error waits for interaction, then names the field.
+    fireEvent.blur(screen.getByPlaceholderText("ops"));
     expect(screen.getByText("A username is required.")).toBeTruthy();
   });
 

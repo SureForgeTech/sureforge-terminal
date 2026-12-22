@@ -120,6 +120,15 @@ function HostEditorContent({
   const [values, setValues] = useState<HostFormValues>(() =>
     buildHostEditorValues(host, runtimeSecrets, initialValues)
   );
+  // #689: a field's error waits until the person has interacted with it or
+  // tried to submit. Errors on three untouched fields read as a broken form.
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const markTouched = (field: string) =>
+    setTouchedFields((current) =>
+      current[field] ? current : { ...current, [field]: true }
+    );
+  const showsError = (field: string) => submitAttempted || Boolean(touchedFields[field]);
   // Density: the everyday connection fields stay in the open form; trust,
   // jump host, agent forwarding, grouping, tags, identity label, SFTP
   // root, environment, notes and Favorites sit behind a disclosure so the
@@ -220,6 +229,14 @@ function HostEditorContent({
     (requiresUsername && !values.username.trim() && !groupUsername) ||
     portError !== null ||
     credentialError !== null;
+  // #689: only a field the person touched, or the whole form after a submit,
+  // shows its error. The required marker on each field is visible from the
+  // start, so the rules are known before anything is typed.
+  const shownLabelError = showsError("label") ? labelError : null;
+  const shownHostnameError = showsError("hostname") ? hostnameError : null;
+  const shownUsernameError = showsError("username") ? usernameError : null;
+  const shownPortError = showsError("port") ? portError : null;
+  const shownCredentialError = showsError("credentials") ? credentialError : null;
   const jumpHostOptions = hosts.filter(
     (candidate) => candidate.id !== host?.id && candidate.protocol === "ssh"
   );
@@ -308,7 +325,7 @@ function HostEditorContent({
       }}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {validationErrors.length > 0 ? (
+          {submitAttempted && validationErrors.length > 0 ? (
             <p className="mr-auto text-xs text-amber-200">
               {validationErrors.length === 1
                 ? "One field still needs attention."
@@ -339,14 +356,16 @@ function HostEditorContent({
         ref={formRef}
         onSubmit={(event) => {
           event.preventDefault();
+          setSubmitAttempted(true);
 
           if (isInvalid) {
-            // The inline error messages are already rendered and the footer
-            // counts them; move keyboard focus to the first offending field
-            // so the user does not have to hunt for it.
-            formRef.current
-              ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-              ?.focus();
+            // Reveal every error, then move keyboard focus to the first
+            // offending field once the marked fields have rendered.
+            requestAnimationFrame(() => {
+              formRef.current
+                ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+                ?.focus();
+            });
             return;
           }
 
@@ -356,19 +375,27 @@ function HostEditorContent({
       <div className="grid gap-5 md:grid-cols-2">
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">Label</span>
+            <span className="text-sm text-slate-300">
+              <span>Label</span><span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+              <span className="sr-only"> (required)</span>
+            </span>
             <input
+              autoFocus
               value={values.label}
-              onChange={(event) => setValues((current) => ({ ...current, label: event.target.value }))}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, label: event.target.value }));
+                markTouched("label");
+              }}
+              onBlur={() => markTouched("label")}
               className={fieldClassName}
               placeholder="Production Gateway"
-              aria-invalid={labelError ? true : undefined}
-              aria-describedby={labelError ? `${formId}-label-error` : undefined}
+              aria-invalid={shownLabelError ? true : undefined}
+              aria-describedby={shownLabelError ? `${formId}-label-error` : undefined}
             />
           </label>
-          {labelError ? (
+          {shownLabelError ? (
             <p id={`${formId}-label-error`} role="alert" className="mt-1 text-xs text-rose-200">
-              {labelError}
+              {shownLabelError}
             </p>
           ) : null}
         </div>
@@ -418,19 +445,26 @@ function HostEditorContent({
         {supportsNetworkFields ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">{hostnameLabel}</span>
+            <span className="text-sm text-slate-300">
+              <span>{hostnameLabel}</span><span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+              <span className="sr-only"> (required)</span>
+            </span>
             <input
               value={values.hostname}
-              onChange={(event) => setValues((current) => ({ ...current, hostname: event.target.value }))}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, hostname: event.target.value }));
+                markTouched("hostname");
+              }}
+              onBlur={() => markTouched("hostname")}
               className={fieldClassName}
               placeholder={hostnamePlaceholder}
-              aria-invalid={hostnameError ? true : undefined}
-              aria-describedby={hostnameError ? `${formId}-hostname-error` : undefined}
+              aria-invalid={shownHostnameError ? true : undefined}
+              aria-describedby={shownHostnameError ? `${formId}-hostname-error` : undefined}
             />
           </label>
-          {hostnameError ? (
+          {shownHostnameError ? (
             <p id={`${formId}-hostname-error`} role="alert" className="mt-1 text-xs text-rose-200">
-              {hostnameError}
+              {shownHostnameError}
             </p>
           ) : null}
         </div>
@@ -438,20 +472,27 @@ function HostEditorContent({
         {supportsNetworkFields && requiresUsername ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">Username</span>
+            <span className="text-sm text-slate-300">
+              <span>Username</span><span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+              <span className="sr-only"> (required unless the group supplies one)</span>
+            </span>
             <input
               autoComplete="username"
               value={values.username}
-              onChange={(event) => setValues((current) => ({ ...current, username: event.target.value }))}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, username: event.target.value }));
+                markTouched("username");
+              }}
+              onBlur={() => markTouched("username")}
               className={fieldClassName}
               placeholder={groupUsername ? `inherited from the group: ${groupUsername}` : "ops"}
-              aria-invalid={usernameError ? true : undefined}
-              aria-describedby={usernameError ? `${formId}-username-error` : undefined}
+              aria-invalid={shownUsernameError ? true : undefined}
+              aria-describedby={shownUsernameError ? `${formId}-username-error` : undefined}
             />
           </label>
-          {usernameError ? (
+          {shownUsernameError ? (
             <p id={`${formId}-username-error`} role="alert" className="mt-1 text-xs text-rose-200">
-              {usernameError}
+              {shownUsernameError}
             </p>
           ) : null}
         </div>
@@ -474,19 +515,26 @@ function HostEditorContent({
         {supportsNetworkFields ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">{portLabel}</span>
+            <span className="text-sm text-slate-300">
+              <span>{portLabel}</span><span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+              <span className="sr-only"> (required)</span>
+            </span>
             <input
               value={values.port}
-              onChange={(event) => setValues((current) => ({ ...current, port: event.target.value }))}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, port: event.target.value }));
+                markTouched("port");
+              }}
+              onBlur={() => markTouched("port")}
               className={fieldClassName}
               placeholder={portPlaceholder}
-              aria-invalid={portError ? true : undefined}
-              aria-describedby={portError ? `${formId}-port-error` : undefined}
+              aria-invalid={shownPortError ? true : undefined}
+              aria-describedby={shownPortError ? `${formId}-port-error` : undefined}
             />
           </label>
-          {portError ? (
+          {shownPortError ? (
             <p id={`${formId}-port-error`} role="alert" className="mt-1 text-xs text-rose-200">
-              {portError}
+              {shownPortError}
             </p>
           ) : null}
         </div>
@@ -549,17 +597,26 @@ function HostEditorContent({
         {supportsCredentials ? (
         <div className="block">
           <label className="block">
-            <span className="text-sm text-slate-300">Auth method</span>
+            <span className="text-sm text-slate-300">
+              <span>Auth method</span>{requireCredentials ? (
+                <>
+                  <span aria-hidden="true" className="ml-0.5 text-rose-300">*</span>
+                  <span className="sr-only"> (required)</span>
+                </>
+              ) : null}
+            </span>
             <select
               value={values.authMethod}
-              onChange={(event) =>
+              onChange={(event) => {
                 setValues((current) => ({
                   ...current,
                   authMethod: event.target.value as HostFormValues["authMethod"],
-                }))
-              }
-              aria-invalid={credentialError ? true : undefined}
-              aria-describedby={credentialError ? `${formId}-credentials-error` : undefined}
+                }));
+                markTouched("credentials");
+              }}
+              onBlur={() => markTouched("credentials")}
+              aria-invalid={shownCredentialError ? true : undefined}
+              aria-describedby={shownCredentialError ? `${formId}-credentials-error` : undefined}
               className={fieldClassName}
             >
               <option value="none">None / manual later</option>
@@ -567,9 +624,9 @@ function HostEditorContent({
               <option value="privateKey">Private key path</option>
             </select>
           </label>
-          {credentialError ? (
+          {shownCredentialError ? (
             <p id={`${formId}-credentials-error`} role="alert" className="mt-1 text-xs text-rose-200">
-              {credentialError}
+              {shownCredentialError}
             </p>
           ) : null}
         </div>

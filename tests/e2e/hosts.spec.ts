@@ -212,7 +212,10 @@ test.describe("hosts page", () => {
     );
     await expect(editor.getByPlaceholder("ops")).toHaveValue("deploy");
     await expect(editor.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
-    await expect(editor.getByText("Choose how to sign in: Password or Private key.")).toBeVisible();
+    // The sign-in error waits for interaction, then names the field.
+    await expect(editor.getByText("Choose how to sign in: Password or Private key.")).toHaveCount(0);
+    await editor.getByRole("combobox", { name: /^Auth method/ }).selectOption("privateKey");
+    await expect(editor.getByText("Add the private key path for this host.")).toBeVisible();
     await expect(editor.getByRole("button", { name: "Create host" })).toBeDisabled();
     await expect(quickConnect).toHaveValue("deploy@quick.example.com -p 2222");
 

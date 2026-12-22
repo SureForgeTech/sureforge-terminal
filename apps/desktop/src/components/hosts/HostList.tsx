@@ -60,7 +60,12 @@ export function HostList({
         action={
           <button
             type="button"
-            onClick={onCreateHost}
+            onClick={(event) => {
+              // Keep the trigger focused so the editor can return focus here
+              // when it closes (macOS does not focus a button on click, #689).
+              event.currentTarget.focus();
+              onCreateHost();
+            }}
             className="tw-workspace-action tw-workspace-action-primary"
           >
             Add host

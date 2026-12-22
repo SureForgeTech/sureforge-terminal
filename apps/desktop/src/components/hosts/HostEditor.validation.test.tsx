@@ -32,22 +32,45 @@ function inputFor(labelText: string): HTMLInputElement {
 }
 
 describe("HostEditor form validation", () => {
-  it("names every missing required field on a fresh form", () => {
+  it("marks required fields on a fresh form without showing errors", () => {
     renderEditor();
 
-    // A fresh SSH host has no label, hostname, or username.
+    // #689: the rules are known before typing (a required marker on each
+    // field), but nothing is red until the person interacts or submits.
+    expect(screen.getByPlaceholderText("Production Gateway").getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText("A label is required.")).toBeNull();
+    expect(screen.queryByText("A hostname is required.")).toBeNull();
+    expect(screen.queryByText("A username is required.")).toBeNull();
+    expect(screen.queryByText(/fields still need attention/)).toBeNull();
+    expect(screen.getAllByText(/required/).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("names every missing required field after a submit attempt", () => {
+    renderEditor();
+    const form = document.querySelector("form");
+    if (!form) {
+      throw new Error("host editor form not found");
+    }
+    fireEvent.submit(form);
+
     expect(screen.getByText("A label is required.")).toBeTruthy();
     expect(screen.getByText("A hostname is required.")).toBeTruthy();
     expect(screen.getByText("A username is required.")).toBeTruthy();
     expect(screen.getByText("3 fields still need attention.")).toBeTruthy();
   });
 
-  it("marks an invalid field for assistive tech", () => {
+  it("marks an invalid field for assistive tech after interaction", () => {
     renderEditor();
+
+    fireEvent.blur(inputFor("Label"));
+    fireEvent.change(inputFor("Hostname"), { target: { value: "x" } });
+    fireEvent.change(inputFor("Hostname"), { target: { value: "" } });
+    fireEvent.blur(inputFor("Username"));
 
     expect(inputFor("Label").getAttribute("aria-invalid")).toBe("true");
     expect(inputFor("Hostname").getAttribute("aria-invalid")).toBe("true");
     expect(inputFor("Username").getAttribute("aria-invalid")).toBe("true");
+    expect(inputFor("Port").getAttribute("aria-invalid")).toBeNull();
   });
 
   it("points each field's description at that field's own message", () => {
@@ -60,6 +83,7 @@ describe("HostEditor form validation", () => {
     ] as const;
 
     for (const [labelText, message] of fields) {
+      fireEvent.blur(inputFor(labelText));
       const describedBy = inputFor(labelText).getAttribute("aria-describedby");
       expect(describedBy, `${labelText} must describe itself`).toBeTruthy();
 
@@ -85,11 +109,13 @@ describe("HostEditor form validation", () => {
   it("clears a field's error once it is filled in", () => {
     renderEditor();
 
+    fireEvent.blur(inputFor("Label"));
+    expect(screen.getByText("A label is required.")).toBeTruthy();
+
     fireEvent.change(inputFor("Label"), { target: { value: "Production Gateway" } });
 
     expect(screen.queryByText("A label is required.")).toBeNull();
     expect(inputFor("Label").getAttribute("aria-invalid")).toBeNull();
-    expect(screen.getByText("2 fields still need attention.")).toBeTruthy();
   });
 
   it("rejects a port that is not a number", () => {
@@ -166,11 +192,11 @@ describe("HostEditor form validation", () => {
       />
     );
 
-    expect(screen.getByText("Choose how to sign in: Password or Private key.")).toBeTruthy();
+    expect(screen.queryByText("Choose how to sign in: Password or Private key.")).toBeNull();
     const submit = screen.getByRole("button", { name: "Create host" });
     expect(submit.hasAttribute("disabled")).toBe(true);
 
-    const auth = screen.getByLabelText("Auth method") as HTMLSelectElement;
+    const auth = screen.getByRole("combobox", { name: /^Auth method/ }) as HTMLSelectElement;
     fireEvent.change(auth, { target: { value: "privateKey" } });
     expect(screen.getByText("Add the private key path for this host.")).toBeTruthy();
     expect(submit.hasAttribute("disabled")).toBe(true);
@@ -224,6 +250,10 @@ describe("HostEditor form validation", () => {
     // when the error appears while focus is elsewhere.
     renderEditor();
 
+    fireEvent.blur(inputFor("Label"));
+    fireEvent.blur(inputFor("Hostname"));
+    fireEvent.blur(inputFor("Username"));
+
     expect(screen.getByText("A label is required.").getAttribute("role")).toBe("alert");
     expect(screen.getByText("A hostname is required.").getAttribute("role")).toBe("alert");
     expect(screen.getByText("A username is required.").getAttribute("role")).toBe("alert");
@@ -245,6 +275,7 @@ describe("HostEditor form validation", () => {
     // must not be rejected by the 1-65535 TCP port range.
     expect(inputFor("Baud rate").getAttribute("value")).toBe("115200");
     expect(screen.queryByText("Enter a port between 1 and 65535.")).toBeNull();
+    fireEvent.blur(inputFor("Device path"));
     expect(screen.getByText("A device path is required.")).toBeTruthy();
   });
 
@@ -259,6 +290,9 @@ describe("HostEditor form validation", () => {
 
     expect(screen.queryByText("A hostname is required.")).toBeNull();
     expect(screen.queryByText("A username is required.")).toBeNull();
+
+    // The remaining required field still explains itself once touched.
+    fireEvent.blur(inputFor("Label"));
     expect(screen.getByText("A label is required.")).toBeTruthy();
   });
 });
