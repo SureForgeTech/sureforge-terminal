@@ -91,7 +91,7 @@ interface TerminalPaneInputWiringOptions {
   notifyClipboard: (message: string) => void;
   /** #755: a risky paste is held here until the user confirms it. */
   onPasteRequest: (request: PendingPaste) => void;
-  /** #756: jump between shell command marks. */
+  /** #756: jump between shell command marks; false when there was nowhere to go. */
   onNextCommand?: () => boolean;
   onPreviousCommand?: () => boolean;
   /** Open the terminal's context menu at this position (#507). */
@@ -167,17 +167,20 @@ export function attachTerminalPaneInputWiring({
     }
     // #756: command-mark jumps. A full-screen program owns the tab's keys,
     // so the shortcut is only taken from the normal screen (#726's rule).
+    // With no command to jump to, the key is left to the shell.
     if (
       (isPrimaryShortcut(event, "ArrowUp") || isPrimaryShortcut(event, "ArrowDown")) &&
+      !event.altKey &&
+      !event.shiftKey &&
       terminal.buffer.active.type !== "alternate"
     ) {
-      event.preventDefault();
-      if (isPrimaryShortcut(event, "ArrowUp")) {
-        onPreviousCommand?.();
-      } else {
-        onNextCommand?.();
+      const handled = isPrimaryShortcut(event, "ArrowUp")
+        ? onPreviousCommand?.()
+        : onNextCommand?.();
+      if (handled) {
+        event.preventDefault();
+        return false;
       }
-      return false;
     }
     return true;
   });

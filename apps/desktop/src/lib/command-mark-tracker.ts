@@ -1,16 +1,16 @@
-// #756: turn OSC 133 command marks from the output stream into terminal
-// state: a record per command (where it began, where its output began, where
-// it ended, its exit status), a failure mark in the margin, and previous /
-// next jumps.
+// #756: turn OSC 133 command marks into terminal state: a record per command
+// (where it began, where its output began, where it ended, its exit status), a
+// failure mark, and previous / next jumps.
 //
-// The marks are observed by wrapping terminal.write: every byte still goes to
-// the terminal exactly as before, so a shell that sends no marks behaves
-// exactly as today. Markers are xterm line markers, so they follow their line
-// and are disposed when it leaves the scrollback; a record whose marker is
-// gone is dropped with it, keeping memory bounded.
+// The marks are read through the terminal's own parser (registerOscHandler),
+// so they are applied in the order the bytes are parsed. Registering markers
+// from a write wrapper instead would place them at the cursor from before the
+// chunk was parsed. Markers are xterm line markers: they follow their line and
+// are disposed when it leaves the scrollback; a record whose marker is gone is
+// dropped with it, keeping memory bounded.
 
 import { type IDecoration, type IMarker, type Terminal } from "xterm";
-import { CommandMarkParser } from "./command-marks";
+import { interpretCommandMark } from "./command-marks";
 
 export interface CommandMarkRecord {
   id: number;
@@ -26,10 +26,14 @@ export interface CommandMarkRecord {
 }
 
 export interface CommandMarkJumps {
-  previous: () => void;
-  next: () => void;
-  /** Live records, newest last. Exposed for the menu's disabled state and tests. */
+  /** Jump to the previous command; false when there is none. */
+  previous: () => boolean;
+  /** Jump to the next command; false when there is none. */
+  next: () => boolean;
+  /** Live records, oldest first. Exposed for the menu's disabled state and tests. */
   records: () => CommandMarkRecord[];
+  /** Stop observing the terminal's output. */
+  dispose: () => void;
 }
 
 export interface InstallCommandMarksOptions {
@@ -37,22 +41,23 @@ export interface InstallCommandMarksOptions {
   onRecordsChanged?: () => void;
 }
 
-function writeText(terminal: Terminal, data: string | Uint8Array): string {
-  return typeof data === "string" ? data : new TextDecoder().decode(data);
+/** The margin glyph and its screen-reader label for a failed command. */
+export function applyFailureMark(element: HTMLElement, exitCode: number | undefined) {
+  element.textContent = "✗";
+  element.setAttribute("role", "img");
+  element.setAttribute(
+    "aria-label",
+    exitCode === undefined ? "Command failed" : `Command failed with exit code ${exitCode}`
+  );
+  element.classList.add("tw-command-failed-mark");
 }
 
-/**
- * Observe the terminal's output for command marks and return the jumps.
- * The write wrapper is installed once; calling this twice on one terminal
- * would nest the wrappers, so the lifecycle installs it once per terminal.
- */
 export function installCommandMarks(
   terminal: Terminal,
   { onRecordsChanged }: InstallCommandMarksOptions = {}
 ): CommandMarkJumps {
-  const parser = new CommandMarkParser();
   const records: CommandMarkRecord[] = [];
-  let openCommand: Pick<CommandMarkRecord, "startMarker" | "outputMarker"> | null = null;
+  let openCommand: { startMarker: IMarker; outputMarker?: IMarker } | null = null;
   let nextId = 1;
 
   const dropRecord = (record: CommandMarkRecord) => {
@@ -67,75 +72,71 @@ export function installCommandMarks(
     if (!openCommand) {
       return;
     }
+    const { startMarker, outputMarker } = openCommand;
+    openCommand = null;
+    if (startMarker.isDisposed) {
+      // The command's first line already left the scrollback: there is no
+      // line to mark or jump to, and a record would only leak.
+      return;
+    }
     const record: CommandMarkRecord = {
       id: nextId++,
-      startMarker: openCommand.startMarker,
-      outputMarker: openCommand.outputMarker,
+      startMarker,
+      outputMarker,
       exitCode: event.exitCode,
       failed: event.exitCode !== undefined && event.exitCode !== 0,
+      endMarker: terminal.registerMarker(0),
     };
-    openCommand = null;
-    // The end marker sits at the cursor when the shell says the command is
-    // over, which is where the next prompt starts.
-    record.endMarker = terminal.registerMarker(0);
     records.push(record);
-    record.startMarker.onDispose(() => dropRecord(record));
+    startMarker.onDispose(() => dropRecord(record));
 
     if (record.failed) {
       const decoration = terminal.registerDecoration({
-        marker: record.startMarker,
+        marker: startMarker,
+        anchor: "right",
         x: 0,
         width: 1,
       });
       if (decoration) {
         record.decoration = decoration;
-        decoration.onRender((element) => {
-          element.textContent = "✗";
-          element.setAttribute("role", "img");
-          element.setAttribute(
-            "aria-label",
-            record.exitCode === undefined
-              ? "Command failed"
-              : `Command failed with exit code ${record.exitCode}`
-          );
-          element.classList.add("tw-command-failed-mark");
-        });
+        decoration.onRender((element) => applyFailureMark(element, record.exitCode));
       }
     }
     onRecordsChanged?.();
   };
 
-  const originalWrite = terminal.write.bind(terminal);
-  terminal.write = ((data: string | Uint8Array, callback?: () => void) => {
-    for (const event of parser.feed(writeText(terminal, data))) {
-      switch (event.kind) {
-        case "command-start":
-          openCommand = { startMarker: terminal.registerMarker(0) };
-          break;
-        case "output-start":
-          if (openCommand && !openCommand.outputMarker) {
-            openCommand.outputMarker = terminal.registerMarker(0);
-          }
-          break;
-        case "command-end":
-          addRecord(event);
-          break;
-        case "prompt-start":
-          // A prompt without a D mark still ends the open command; it is
-          // recorded without an exit status.
-          addRecord({});
-          break;
-      }
+  const oscDisposable = terminal.parser.registerOscHandler(133, (payload) => {
+    const event = interpretCommandMark(payload);
+    if (!event) {
+      return true;
     }
-    return originalWrite(data, callback);
-  }) as Terminal["write"];
+    switch (event.kind) {
+      case "command-start":
+        openCommand = { startMarker: terminal.registerMarker(0) };
+        break;
+      case "output-start":
+        if (openCommand && !openCommand.outputMarker) {
+          openCommand.outputMarker = terminal.registerMarker(0);
+        }
+        break;
+      case "command-end":
+        addRecord(event);
+        break;
+      case "prompt-start":
+        // A prompt without a D mark still ends the open command; it is
+        // recorded without an exit status.
+        addRecord({});
+        break;
+    }
+    return true;
+  });
 
   const liveRecords = () => records.filter((record) => !record.startMarker.isDisposed);
 
-  const jump = (direction: 1 | -1) => {
+  const jump = (direction: 1 | -1): boolean => {
     const live = liveRecords();
     if (live.length === 0) {
-      return;
+      return false;
     }
     const viewportTop = terminal.buffer.active.viewportY;
     if (direction === 1) {
@@ -145,17 +146,19 @@ export function installCommandMarks(
       } else {
         terminal.scrollToBottom();
       }
-      return;
+      return true;
     }
     const previous = [...live]
       .reverse()
       .find((record) => record.startMarker.line < viewportTop);
     terminal.scrollToLine(previous ? previous.startMarker.line : 0);
+    return true;
   };
 
   return {
     previous: () => jump(-1),
     next: () => jump(1),
     records: liveRecords,
+    dispose: () => oscDisposable.dispose(),
   };
 }

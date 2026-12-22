@@ -432,6 +432,7 @@ export function useTerminalPaneLifecycle({
     return () => {
       unregisterBroadcastSender?.();
       commandJumpsRef.current = null;
+      commandJumps.dispose();
       cleanupTerminalPaneLifecycle({
         clearReconnectTimer,
         container,
