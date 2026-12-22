@@ -1,0 +1,1 @@
+- [FIX] Remove the four Sandbox shortcuts from the sidebar and keep existing tabs accessible. (#750)
