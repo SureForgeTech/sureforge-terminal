@@ -1,7 +1,9 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { type IDisposable, type Terminal } from "xterm";
 import { type SessionSocketLike } from "../../lib/api";
+import { decidePaste, type PendingPaste } from "../../lib/paste-guard";
 import { isPrimaryShortcut } from "../../lib/shortcuts";
+import { useAppStore } from "../../store/app-store";
 import { broadcastInput, useBroadcastStore } from "../../store/broadcast-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { type SessionConnectionState, type SessionTransport } from "../../types/session";
@@ -34,19 +36,48 @@ export function copyTerminalSelection(terminal: ClipboardTerminal, notify: (mess
 }
 
 /** #507: paste the clipboard into the session, only when the user asked. */
-export function pasteIntoTerminal(terminal: ClipboardTerminal, notify: (message: string) => void) {
+export function pasteIntoTerminal(
+  terminal: ClipboardTerminal,
+  notify: (message: string) => void,
+  shouldSend: (text: string) => boolean = () => true
+) {
   if (typeof navigator === "undefined" || !navigator.clipboard) {
     notify("Clipboard isn't available in this window.");
     return;
   }
   navigator.clipboard.readText().then(
     (text) => {
-      if (text) {
+      if (text && shouldSend(text)) {
         terminal.paste(text);
       }
     },
     () => notify("Couldn't paste: clipboard access was refused.")
   );
+}
+
+/**
+ * #755: the one rule every paste route shares. It reads the live terminal
+ * mode and the stores at call time, and hands a risky paste to the caller
+ * instead of sending it. Returns true when the paste may go through now.
+ */
+export function evaluateTerminalPaste(
+  terminal: Pick<Terminal, "modes">,
+  text: string,
+  onPasteRequest: (request: PendingPaste) => void,
+  allowBroadcast = true
+): boolean {
+  const decision = decidePaste({
+    text,
+    bracketedPasteActive: terminal.modes.bracketedPasteMode,
+    // A Sandbox pane never broadcasts, so it is not a paste risk there.
+    broadcastEnabled: allowBroadcast && useBroadcastStore.getState().enabled,
+    askEnabled: useAppStore.getState().askBeforeRiskyPaste,
+  });
+  if (!decision.needsConfirmation) {
+    return true;
+  }
+  onPasteRequest({ text, reasons: decision.reasons });
+  return false;
 }
 
 interface TerminalPaneInputWiringOptions {
@@ -58,6 +89,8 @@ interface TerminalPaneInputWiringOptions {
   container: HTMLDivElement;
   /** Show a short clipboard message to the user (#507). */
   notifyClipboard: (message: string) => void;
+  /** #755: a risky paste is held here until the user confirms it. */
+  onPasteRequest: (request: PendingPaste) => void;
   /** Open the terminal's context menu at this position (#507). */
   requestContextMenu: (position: TerminalContextMenuPosition) => void;
   runMockCommand: (command: string) => void;
@@ -71,6 +104,7 @@ interface TerminalPaneInputWiring {
   dataDisposable: IDisposable;
   selectionDisposable: IDisposable;
   contextMenuHandler: (event: MouseEvent) => void;
+  pasteHandler: (event: ClipboardEvent) => void;
 }
 
 export function attachTerminalPaneInputWiring({
@@ -80,6 +114,7 @@ export function attachTerminalPaneInputWiring({
   connectionStateRef,
   container,
   notifyClipboard,
+  onPasteRequest,
   requestContextMenu,
   runMockCommand,
   setSearchOpen,
@@ -99,6 +134,22 @@ export function attachTerminalPaneInputWiring({
     requestContextMenu({ x: event.clientX, y: event.clientY });
   };
   container.addEventListener("contextmenu", contextMenuHandler);
+
+  // #755: the keyboard shortcut and Edit > Paste arrive as a paste event on
+  // the hidden textarea, which the terminal library handles itself. A
+  // capture listener on the container runs first: it holds a risky paste
+  // back by cancelling the event, so the library never sees it.
+  const pasteHandler = (event: ClipboardEvent) => {
+    const text = event.clipboardData?.getData("text") ?? "";
+    if (!text) {
+      return;
+    }
+    if (!evaluateTerminalPaste(terminal, text, onPasteRequest, allowBroadcast)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  container.addEventListener("paste", pasteHandler, true);
 
   terminal.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown") {
@@ -160,5 +211,5 @@ export function attachTerminalPaneInputWiring({
     }
   });
 
-  return { contextMenuHandler, dataDisposable, selectionDisposable };
+  return { contextMenuHandler, dataDisposable, pasteHandler, selectionDisposable };
 }
