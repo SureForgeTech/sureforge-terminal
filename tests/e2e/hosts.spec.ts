@@ -291,6 +291,52 @@ test.describe("hosts page", () => {
     await expect(alert.getByRole("button", { name: "Open host" })).toHaveCount(0);
   });
 
+  test("live quick connect draft onto a saved host keeps that host's metadata", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Add a host manually" }).click();
+    const add = page.getByRole("dialog", { name: "Add Host" });
+    await add.getByPlaceholder("Production Gateway").fill("Existing Host");
+    await add.getByPlaceholder("bastion.acme.internal").fill("existing.example.com");
+    await add.getByPlaceholder("ops").fill("deploy");
+    await add.getByRole("button", { name: "Show advanced settings" }).click();
+    await add.getByPlaceholder("Acme / Production").fill("Acme / Production");
+    await add.getByRole("button", { name: "Create host" }).click();
+    await expect(add).toBeHidden();
+
+    const quickConnect = page.getByLabel("Quick connect");
+    await quickConnect.fill("deploy@draft.example.com");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    const draft = page.getByRole("dialog", { name: "Add Host" });
+    await expect(draft.getByPlaceholder("bastion.acme.internal")).toHaveValue(
+      "draft.example.com"
+    );
+    await draft.getByPlaceholder("bastion.acme.internal").fill("existing.example.com");
+    await draft.getByRole("combobox", { name: /^Auth method/ }).selectOption("password");
+    await draft.getByRole("button", { name: "Create host" }).click();
+
+    // The target is already saved, so the draft hands off to that host's
+    // editor instead of overwriting it with empty-form defaults.
+    const edit = page.getByRole("dialog", { name: "Edit Existing Host" });
+    await expect(edit).toBeVisible();
+    await expect(edit.getByRole("combobox", { name: /^Auth method/ })).toHaveValue("none");
+    await edit.getByRole("button", { name: "Show advanced settings" }).click();
+    await expect(edit.getByPlaceholder("Acme / Production")).toHaveValue(
+      "Acme / Production"
+    );
+    await edit.getByRole("button", { name: "Cancel" }).click();
+    await expect(edit).toBeHidden();
+
+    const inventory = page.getByRole("list", { name: "Host inventory" });
+    await expect(
+      inventory.getByText("deploy@existing.example.com:22", { exact: true })
+    ).toHaveCount(1);
+    await expect(inventory.getByText(/draft\.example\.com/)).toHaveCount(0);
+    await expect(quickConnect).toHaveValue("deploy@draft.example.com");
+  });
+
   test("live saved host without a sign-in method offers a way to fix it", async ({ page }) => {
     await page.addInitScript(() => sessionStorage.removeItem("terminal-workspace-demo"));
     await page.goto("/hosts");
