@@ -96,6 +96,17 @@ html[data-app-theme="light"] {
 }
 
 /*
+ * #765: a notice requested by another app is untrusted external content.
+ * The dashed border and distinct tint keep it apart from Terminal's own
+ * security and credential surfaces.
+ */
+.tw-app-control-notice {
+  border: 1px dashed var(--shell-border);
+  background-color: color-mix(in srgb, #c084fc 8%, var(--shell-panel));
+  color: var(--shell-text);
+}
+
+/*
  * #110: density tokens. Compact vs comfortable is driven from ONE source —
  * the `data-density` attribute set on the sidebar — instead of per-element
  * compact/comfortable ternaries. Components read these variables (e.g.

@@ -25,6 +25,8 @@ export function SettingsPreferencesSection() {
   const setRedactCommandOutput = useAppStore((state) => state.setRedactCommandOutput);
   const askBeforeRiskyPaste = useAppStore((state) => state.askBeforeRiskyPaste);
   const setAskBeforeRiskyPaste = useAppStore((state) => state.setAskBeforeRiskyPaste);
+  const appControlEnabled = useAppStore((state) => state.appControlEnabled);
+  const setAppControlEnabled = useAppStore((state) => state.setAppControlEnabled);
   const terminalFont = useAppStore((state) => state.terminalFont);
   const setTerminalFont = useAppStore((state) => state.setTerminalFont);
   const terminalFontSize = useAppStore((state) => state.terminalFontSize);
@@ -154,6 +156,8 @@ export function SettingsPreferencesSection() {
           checked={redactCommandOutput} onChange={setRedactCommandOutput} />
         <PreferenceSwitch title="Ask before a paste that could run by itself" description="Shows the text first when a paste has control characters, could run a line at once, or would be broadcast to other sessions."
           checked={askBeforeRiskyPaste} onChange={setAskBeforeRiskyPaste} />
+        <PreferenceSwitch title="Let other apps ask Terminal to open or focus a tab" description="Other apps on this Mac can ask to open a tab, focus an existing tab or show a notice, after you approve each request. They can never send input, run commands or read passwords, keys, history or host details."
+          checked={appControlEnabled} onChange={setAppControlEnabled} />
         <PreferenceSwitch title="Native notifications" label="Enable native notifications" description="Notify me about disconnects and completed snippets in background tabs."
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
         <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show how many tabs are waiting for you to sign in."

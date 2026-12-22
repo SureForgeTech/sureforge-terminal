@@ -92,6 +92,19 @@ describe("#510: terminal screen reader setting", () => {
   });
 });
 
+describe("#765: app-control setting", () => {
+  it("is off by default on every install and survives a reload", () => {
+    expect(buildBaselineDefaults({}).appControlEnabled).toBe(false);
+    expect(buildBaselineDefaults({ appControlEnabled: true }).appControlEnabled).toBe(true);
+    const partialize = useAppStore.persist.getOptions().partialize;
+    const persisted = partialize?.({
+      ...useAppStore.getState(),
+      appControlEnabled: true,
+    }) as { appControlEnabled?: boolean };
+    expect(persisted.appControlEnabled).toBe(true);
+  });
+});
+
 describe("buildBaselineDefaults", () => {
   it("falls back to runtime-appropriate defaults for an empty payload", () => {
     const baseline = buildBaselineDefaults({});

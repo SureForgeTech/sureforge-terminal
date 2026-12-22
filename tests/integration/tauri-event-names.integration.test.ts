@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  APP_CONTROL_URL_EVENT,
   MENU_EVENT_NAME,
   SESSION_STREAM_EVENT_NAME,
   UPDATE_INSTALL_PROGRESS_EVENT_NAME,
@@ -38,6 +39,7 @@ function sharedEventNames(): Set<string> {
 describe("Tauri event names", () => {
   it("uses exactly the names the native shell and the renderer share", () => {
     const rendererNames = new Set([
+      APP_CONTROL_URL_EVENT,
       MENU_EVENT_NAME,
       SESSION_STREAM_EVENT_NAME,
       UPDATE_INSTALL_PROGRESS_EVENT_NAME,
@@ -55,6 +57,7 @@ describe("Tauri event names", () => {
   it("covers the events both sides depend on, so an empty list cannot pass", () => {
     expect(sharedEventNames().size).toBeGreaterThan(0);
     for (const name of [
+      "terminal_workspace://app-control-url",
       "terminal_workspace://menu-event",
       "terminal_workspace://session-stream",
       "terminal_workspace://update-install-progress",

@@ -32,7 +32,12 @@ tauri-plugin-log = "2"
 # #362: one process owns the SQLite file, the keychain reaper and the session
 # registry; a second launch focuses the running window instead. Registered
 # first so the second process exits before any other plugin touches state.
-tauri-plugin-single-instance = "2"
+# #765: the `deep-link` feature forwards URLs passed to a second launch to
+# the deep-link plugin so one instance receives every request.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+# #765: registers the `terminal-workspace://` URL scheme and delivers opened
+# URLs to the shell, which forwards them to the renderer's confirmation gate.
+tauri-plugin-deep-link = "2"
 tauri-plugin-sql = { version = "=2.6.0", features = ["sqlite"] } # #180: WAL bootstrap depends on private wrapper.rs path_mapper; re-check it before upgrading. Re-checked for 2.6.0 (#414): path_mapper is unchanged since 2.4.0.
 tauri-plugin-updater = "2"
 tokio = { version = "1", features = ["macros", "sync"] }

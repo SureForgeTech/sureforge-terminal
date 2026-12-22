@@ -7,8 +7,13 @@ import type { KeyMetadata } from "../types/key";
 import type { PortForwardRecord } from "../types/forward";
 import type { BackendHostConnection } from "./backend-contract";
 import type { NativeDeletionRecord, PersistedStoreName } from "./persistence";
+import type { AppControlUrlPayload } from "./app-control/delivery";
 
 export interface TauriCommands {
+  "terminal_workspace_drain_app_control_urls": {
+    request: undefined;
+    response: AppControlUrlPayload[];
+  };
   "terminal_workspace_read_ssh_config_file": {
     request: { path: string };
     response: ReadSshConfigFileResponse;

@@ -28,6 +28,7 @@ mod tests {
 
     fn declared_event_names() -> BTreeSet<String> {
         let mut names = BTreeSet::new();
+        names.insert(crate::APP_CONTROL_URL_EVENT.to_string());
         names.insert(crate::SESSION_STREAM_EVENT_NAME.to_string());
         names.insert(crate::UPDATE_INSTALL_PROGRESS_EVENT_NAME.to_string());
         names.insert(crate::MENU_EVENT_NAME.to_string());
