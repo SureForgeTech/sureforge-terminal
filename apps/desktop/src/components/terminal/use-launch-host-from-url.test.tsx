@@ -108,4 +108,53 @@ describe("useLaunchHostFromUrl", () => {
     expect(launchMock).toHaveBeenCalledTimes(2);
     expect(launchMock).toHaveBeenNthCalledWith(2, sampleHosts[0]);
   });
+
+  it("still warns when the launch fails after the tab list changes", async () => {
+    // The failure warning must survive an unrelated dependency change: the
+    // guard stops a relaunch, not the report of the attempt already running.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    launchMock.mockResolvedValueOnce({ ok: false, errorMessage: "boom" });
+    const { rerender } = render(
+      <Harness launchHost={sampleHosts[0]} tabs={[]} selectTab={vi.fn()} />
+    );
+
+    rerender(
+      <Harness
+        launchHost={sampleHosts[0]}
+        tabs={[{ id: "tab-other", hostId: "unrelated-host" }]}
+        selectTab={vi.fn()}
+      />
+    );
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("[sessions] boom"));
+
+    warn.mockRestore();
+  });
+
+  it("warns once when the same host is re-selected while its launch is in flight", async () => {
+    // Clearing and re-selecting the host before the first launch settles
+    // leaves two attempts observing the same shared result; one failure must
+    // produce exactly one warning.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let settle: (result: { ok: boolean; errorMessage?: string }) => void = () => undefined;
+    const shared = new Promise<Awaited<ReturnType<typeof launchHostSession>>>((resolve) => {
+      settle = resolve;
+    });
+    launchMock.mockReturnValueOnce(shared);
+    launchMock.mockReturnValueOnce(shared);
+
+    const { rerender } = render(
+      <Harness launchHost={sampleHosts[0]} tabs={[]} selectTab={vi.fn()} />
+    );
+    rerender(<Harness launchHost={undefined} tabs={[]} selectTab={vi.fn()} />);
+    rerender(<Harness launchHost={sampleHosts[0]} tabs={[]} selectTab={vi.fn()} />);
+    expect(launchMock).toHaveBeenCalledTimes(2);
+
+    settle({ ok: false, errorMessage: "boom" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("[sessions] boom");
+
+    warn.mockRestore();
+  });
 });

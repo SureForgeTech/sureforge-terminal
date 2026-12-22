@@ -23,13 +23,18 @@ export function useLaunchHostFromUrl(
   // One launch attempt per host selection. `tabs` is an effect dependency, so
   // the effect re-runs on every tab change; a host whose launch failed has no
   // tab, and without this guard each re-run started the launch again and
-  // repeated the trust prompt or sign-in. The guard clears when the selection
+  // repeated the trust prompt or sign-in. The record clears when the selection
   // goes away, so a later navigation to the same host is honored again.
-  const attemptedHostId = useRef<string | null>(null);
+  //
+  // `token` identifies this attempt, and only the attempt that still owns the
+  // selection reports its failure: clearing and re-selecting the host while
+  // the first launch is in flight leaves two attempts observing one shared
+  // result, which would otherwise warn twice for a single failure.
+  const attemptRef = useRef<{ hostId: string; token: symbol } | null>(null);
 
   useEffect(() => {
     if (!launchHost) {
-      attemptedHostId.current = null;
+      attemptRef.current = null;
       return;
     }
 
@@ -39,16 +44,16 @@ export function useLaunchHostFromUrl(
       return;
     }
 
-    if (attemptedHostId.current === launchHost.id) {
+    if (attemptRef.current?.hostId === launchHost.id) {
       return;
     }
-    attemptedHostId.current = launchHost.id;
+    const attempt = { hostId: launchHost.id, token: Symbol(launchHost.id) };
+    attemptRef.current = attempt;
 
-    // No cancellation flag: with one attempt per selection there is nothing
-    // to supersede, and cancelling on a dependency change would silence this
-    // failure warning the moment an unrelated tab changed the list.
+    // No cancellation flag: an unrelated tab change must not silence this
+    // warning, and the token above is what deduplicates it instead.
     void launchHostSession(launchHost).then((result) => {
-      if (!result.ok && result.errorMessage) {
+      if (!result.ok && result.errorMessage && attemptRef.current?.token === attempt.token) {
         console.warn(`[sessions] ${result.errorMessage}`);
       }
     });
