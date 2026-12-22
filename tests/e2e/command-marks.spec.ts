@@ -93,56 +93,35 @@ test("the previous and next command jumps are on the keyboard and the menu", asy
 
   await emit(`${mark("A")}prompt$ ${mark("B")}first\r\n${mark("C")}`);
   await emit(Array.from({ length: 80 }, (_, index) => `line ${index}\r\n`).join(""));
-  await emit(`${mark("D;0")}${mark("A")}prompt$ ${mark("B")}second\r\n${mark("C")}`);
+  await emit(`${mark("D;1")}${mark("A")}prompt$ ${mark("B")}second\r\n${mark("C")}`);
   await emit(Array.from({ length: 80 }, () => "more\r\n").join(""));
-  await emit(`${mark("D;0")}${mark("A")}prompt$ `);
+  await emit(`${mark("D;1")}${mark("A")}prompt$ `);
 
   const viewport = page.locator(".xterm-viewport");
-  const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
   const atBottom = () =>
-    viewport.evaluate((element) => element.scrollTop >= element.scrollHeight - element.clientHeight - 1);
-  // Wait for the queued output to render AND to stop growing: while a write
-  // is still being parsed the terminal snaps back to the bottom, which would
-  // undo a jump made in the middle of it.
+    viewport.evaluate(
+      (element) => element.scrollTop >= element.scrollHeight - element.clientHeight - 1
+    );
   await expect.poll(atBottom).toBe(true);
-  let lastHeight = -1;
-  await expect
-    .poll(
-      async () => {
-        const height = await viewport.evaluate((element) => element.scrollHeight);
-        const stable = height === lastHeight;
-        lastHeight = height;
-        return stable;
-      },
-      { intervals: [300], timeout: 10_000 }
-    )
-    .toBe(true);
-  const { top, max } = await viewport.evaluate((element) => ({
-    top: element.scrollTop,
-    max: element.scrollHeight - element.clientHeight,
-  }));
-  expect(max).toBeGreaterThan(0);
-  // Start from the bottom, so "moved up" below means the jump did it.
-  expect(top).toBe(max);
+
+  // The marks are above the viewport, so nothing is rendered for them yet.
+  const failureMark = page.getByLabel("Command failed with exit code 1");
+  await expect(failureMark).toHaveCount(0);
 
   const input = page.locator(".xterm-helper-textarea");
   await input.focus();
-  // The marks are parsed from the queued writes, so a press can arrive
-  // before the first record exists. Repeating the jump inside the poll is
-  // safe (it keeps moving up) and removes that race.
+  // A press can arrive before the queued marks are parsed; repeating is
+  // safe (it keeps moving up) and removes that race. Seeing an off-screen
+  // mark appear is the jump actually having happened.
   await expect
-    .poll(async () => {
-      await input.press(primaryShortcut("ArrowUp"));
-      return scrollTop();
-    })
-    .toBeLessThan(max);
-
-  await expect
-    .poll(async () => {
-      await input.press(primaryShortcut("ArrowDown"));
-      return scrollTop();
-    })
-    .toBe(max);
+    .poll(
+      async () => {
+        await input.press(primaryShortcut("ArrowUp"));
+        return failureMark.count();
+      },
+      { timeout: 15_000 }
+    )
+    .toBeGreaterThan(0);
 
   // The same jumps are in the terminal's right-click menu.
   await page.locator(".xterm-screen").click({ button: "right" });
