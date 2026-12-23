@@ -20,15 +20,17 @@ export function SandboxAttentionNotice() {
   };
 
   return (
-    <span role="status" className="shrink-0">
+    <span role="status" className="min-w-0 shrink-[20]">
       {ids.length ? (
         <button
           type="button"
           onClick={open}
           title={`${subject} ${reason}`}
-          className="tw-workspace-action flex max-w-full gap-1 whitespace-nowrap"
+          className="tw-workspace-action flex max-w-full gap-1 overflow-hidden whitespace-nowrap"
         >
-          <span className="min-w-0 max-w-40 truncate">{subject}</span> <span className="shrink-0">{reason}</span>
+          {/* The title gives way; the reason keeps its width. */}
+          <span className="min-w-0 max-w-40 truncate">{subject}</span>{" "}
+          <span className="shrink-0">{reason}</span>
         </button>
       ) : null}
     </span>

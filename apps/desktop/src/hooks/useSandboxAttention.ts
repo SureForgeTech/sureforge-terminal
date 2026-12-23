@@ -39,8 +39,10 @@ export function useSandboxAttention() {
       // The answer names conversations by ID only; the list has the rest. It
       // holds the newest ones, so an ID it lacks is looked up once.
       if (missing().some((id) => !unlisted.has(id))) {
+        // A list already on its way may be older than the conversation.
+        const shared = useSandboxSessionsStore.getState().loading;
         await refresh();
-        if (useSandboxSessionsStore.getState().status === "ok") missing().forEach((id) => unlisted.add(id));
+        if (!shared && useSandboxSessionsStore.getState().status === "ok") missing().forEach((id) => unlisted.add(id));
       }
       if (stopped) return;
       timer = setTimeout(() => void check(), waiting.length ? ATTENTION_RECHECK_MS : ATTENTION_CHECK_MS);
