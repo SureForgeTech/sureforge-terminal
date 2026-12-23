@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { sandboxTargets } from "../lib/sandbox-targets";
+import { sandboxConversationHost, unreadableConversationHost } from "../lib/sandbox-conversations";
+import { sandboxProtocol, sandboxTargets } from "../lib/sandbox-targets";
 import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 
@@ -20,8 +21,19 @@ export function useSessions() {
   );
 
   const hostById = useMemo(
-    () => Object.fromEntries([...hosts, ...sandboxTargets.map(({ host }) => host)].map((host) => [host.id, host])),
-    [hosts]
+    () => {
+      const conversations = tabs
+        .filter((tab) => sandboxProtocol(tab.hostId) === "sandbox-session")
+        .map((tab) =>
+          tab.sandboxConversation
+            ? sandboxConversationHost(tab.sandboxConversation)
+            : unreadableConversationHost(tab.hostId, tab.title)
+        );
+      return Object.fromEntries(
+        [...hosts, ...sandboxTargets.map(({ host }) => host), ...conversations].map((host) => [host.id, host])
+      );
+    },
+    [hosts, tabs]
   );
 
   return {

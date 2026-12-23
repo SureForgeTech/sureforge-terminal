@@ -36,6 +36,7 @@ type BackendConnectionHost = Pick<
   | "jumpHostId"
   | "sftpRoot"
   | "protocol"
+  | "sandboxConversation"
   | "username"
 >;
 
@@ -77,6 +78,14 @@ function buildBackendConnectionRecursive(
       port: 0,
       privateKeyPath: "",
       protocol: sandbox,
+      ...(host.sandboxConversation
+        ? {
+            sandboxConversation: {
+              sessionId: host.sandboxConversation.sessionId,
+              directory: host.sandboxConversation.directory,
+            },
+          }
+        : {}),
       username: "",
     };
   }

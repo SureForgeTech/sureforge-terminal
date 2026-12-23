@@ -356,6 +356,7 @@ export function createTerminalPaneNativeSessionController(options: TerminalPaneN
                 // deprecated per-host copies.
                 identityId: latestHost.identityId,
                 jumpHostId: latestHost.jumpHostId,
+                sandboxConversation: latestHost.sandboxConversation,
                 label,
                 port,
                 privateKeyPath,

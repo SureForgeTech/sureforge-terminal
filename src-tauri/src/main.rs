@@ -39,7 +39,7 @@ mod ipc_error;
 mod ipc_types;
 mod sandbox_session;
 mod web_links;
-use sandbox_session::SandboxSession;
+use sandbox_session::{is_sandbox_protocol, SandboxSession};
 mod keychain_support;
 mod native_host_keys;
 mod native_transport;
@@ -1152,7 +1152,10 @@ fn build_external_command_session_spec(
     host: &BackendHostConnection,
     session_id: &str,
 ) -> Result<ExternalCommandSessionSpec, String> {
-    if let Some(action) = SandboxSession::from_protocol(&host.protocol) {
+    if let Some(action) =
+        SandboxSession::from_connection(&host.protocol, host.sandbox_conversation.as_ref())
+    {
+        let action = action?;
         let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| {
             "The Sandbox launcher needs the current macOS home directory.".to_string()
         })?;
@@ -1553,7 +1556,7 @@ fn emit_native_session_error<E: SessionEventSink>(
 }
 
 fn should_use_native_session(host: &BackendHostConnection) -> bool {
-    if SandboxSession::from_protocol(&host.protocol).is_some() {
+    if is_sandbox_protocol(&host.protocol) {
         return cfg!(target_os = "macos");
     }
     match host.protocol.as_str() {
@@ -1618,7 +1621,7 @@ pub(crate) fn validate_ssh_host(host: &BackendHostConnection) -> Result<(), Stri
 }
 
 fn validate_session_target(host: &BackendHostConnection) -> Result<(), String> {
-    if SandboxSession::from_protocol(&host.protocol).is_some() {
+    if is_sandbox_protocol(&host.protocol) {
         if !cfg!(target_os = "macos") {
             return Err("Sandbox sessions require the macOS desktop app.".to_string());
         }
@@ -2209,7 +2212,13 @@ fn pty_exit_failure_message(exit_label: &str, status: &ExitStatus) -> String {
         // macOS names the signal through strsignal ("Terminated: 15"), so it
         // reads as a detail in brackets rather than as part of the sentence.
         Some(signal) => format!("{exit_label} was stopped by a signal ({signal})."),
-        None => format!("{exit_label} exited with code {}.", status.exit_code()),
+        None => {
+            let code = status.exit_code();
+            sandbox_session::conversation_exit_message(code)
+                .filter(|_| exit_label == sandbox_session::CONVERSATION_LABEL)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{exit_label} exited with code {code}."))
+        }
     }
 }
 
@@ -4564,7 +4573,7 @@ async fn terminal_workspace_create_backend_session(
     }
 
     let session_id = next_native_session_id();
-    let sandbox = SandboxSession::from_protocol(&request.host.protocol).is_some();
+    let sandbox = is_sandbox_protocol(&request.host.protocol);
     let wait_for_attach = sandbox.then(|| Arc::new(Condvar::new()));
     let state = Arc::new(Mutex::new(NativeSessionState {
         connection_state: "connecting".to_string(),
@@ -5482,6 +5491,8 @@ fn main() {
             terminal_workspace_import_private_key_from_body,
             terminal_workspace_copy_key_to_host,
             terminal_workspace_set_dock_badge,
+            sandbox_session::terminal_workspace_sandbox_installed,
+            sandbox_session::terminal_workspace_sandbox_sessions,
             web_links::terminal_workspace_open_web_link,
             terminal_workspace_confirm_close_window,
             terminal_workspace_set_close_guard_ready,
@@ -7030,6 +7041,7 @@ mod tests {
                 port: 2222,
                 private_key_path: "~/.ssh/jump".to_string(),
                 protocol: "ssh".to_string(),
+                sandbox_conversation: None,
                 sftp_root: None,
                 username: "jump".to_string(),
             })),
@@ -7040,6 +7052,7 @@ mod tests {
             port: 2223,
             private_key_path: "".to_string(),
             protocol: "ssh".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "deploy".to_string(),
         }
@@ -7060,6 +7073,7 @@ mod tests {
             port: 22,
             private_key_path: "".to_string(),
             protocol: "ssh".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "deploy".to_string(),
         }
@@ -7520,6 +7534,7 @@ mod tests {
             port: 23,
             private_key_path: "".to_string(),
             protocol: "telnet".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "".to_string(),
         };
@@ -7571,6 +7586,7 @@ mod tests {
             port: 23,
             private_key_path: "".to_string(),
             protocol: "telnet".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "".to_string(),
         };
@@ -7626,6 +7642,7 @@ mod tests {
             port: 115200,
             private_key_path: "".to_string(),
             protocol: "serial".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "".to_string(),
         };
@@ -7705,6 +7722,7 @@ mod tests {
             port: 60022,
             private_key_path: "~/.ssh/id_ops".to_string(),
             protocol: "mosh".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "ops".to_string(),
         };
@@ -7747,6 +7765,7 @@ mod tests {
             port: 22,
             private_key_path: "~/../terminal-workspace-validator-probe/id_ops".to_string(),
             protocol: "mosh".to_string(),
+            sandbox_conversation: None,
             sftp_root: None,
             username: "ops".to_string(),
         };

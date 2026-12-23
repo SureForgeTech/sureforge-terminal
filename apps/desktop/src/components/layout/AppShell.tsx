@@ -7,6 +7,7 @@ import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
 import { useDisconnectNotifications } from "../../hooks/useDisconnectNotifications";
 import { useDockBadgeSync } from "../../hooks/useDockBadgeSync";
+import { useSandboxSessionsSync } from "../../hooks/useSandboxSessionsSync";
 import { useKeyboardCheatsheet } from "../../hooks/useKeyboardCheatsheet";
 import { KeyboardCheatsheet } from "../common/KeyboardCheatsheet";
 import { FirstRunTour } from "../common/FirstRunTour";
@@ -74,6 +75,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
 
   const location = useLocation();
   const sessionsVisible = useMatch("/sessions") !== null;
+  useSandboxSessionsSync(sessionsVisible);
   const toggleSidebar = (collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
     window.requestAnimationFrame(() => {

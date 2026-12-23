@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createMigratingLocalStorage } from "../lib/persistence";
+import { conversationHostId, parseSandboxConversation } from "../lib/sandbox-conversations";
 import { sandboxProtocol } from "../lib/sandbox-targets";
 import type { HostRecord } from "../types/host";
 import {
@@ -171,6 +172,14 @@ function sanitizePersistedWorkspace(
 ) {
   return {
     ...workspace,
+    tabs: workspace.tabs.map((tab) => {
+      if (!tab.sandboxConversation) return tab;
+      const sandboxConversation = parseSandboxConversation(tab.sandboxConversation);
+      // A tab may only resume the conversation its own ID names.
+      return sandboxConversation && conversationHostId(sandboxConversation.sessionId) === tab.hostId
+        ? { ...tab, sandboxConversation }
+        : { ...tab, sandboxConversation: undefined };
+    }),
     panes: Object.fromEntries(
       Object.entries(workspace.panes).map(([paneId, pane]) => {
         const normalizedPane = normalizePersistedPane(pane);

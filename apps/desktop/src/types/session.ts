@@ -1,4 +1,5 @@
 import { sandboxProtocol } from "../lib/sandbox-targets";
+import type { SandboxConversation } from "../lib/sandbox-conversations";
 import type { HostRecord } from "./host";
 
 export type SessionConnectionState =
@@ -60,6 +61,8 @@ export interface SessionTab {
    * relaunch preserves the user's drag. Bonus parity round.
    */
   splitRatio?: number;
+  /** The exact Sandbox conversation this tab opens and resumes. */
+  sandboxConversation?: SandboxConversation;
   createdAt: string;
   updatedAt: string;
 }
@@ -118,6 +121,7 @@ export function createSessionTab(
     paneIds: [pane.id],
     activePaneId: pane.id,
     splitDirection: "vertical",
+    ...(host.sandboxConversation ? { sandboxConversation: host.sandboxConversation } : {}),
     createdAt: now,
     updatedAt: now,
   };

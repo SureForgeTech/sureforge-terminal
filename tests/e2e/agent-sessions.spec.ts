@@ -1,0 +1,154 @@
+import { expect, test } from "./helpers";
+import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
+
+const conversation = (sessionId: string, title: string, directory: string | null, branch: string | null) => ({
+  sessionId,
+  title,
+  directory,
+  repository: branch ? "owner/project" : null,
+  branch,
+});
+
+async function stubSandbox(page: import("@playwright/test").Page) {
+  await page.addInitScript((streamEventName) => {
+    const callbacks = new Map<number, (event: unknown) => void>();
+    const created: unknown[] = [];
+    let stream: number | undefined;
+    const emit = (frame: object) =>
+      callbacks.get(stream ?? -1)?.({
+        payload: { kind: "message", sessionId: "fixture", streamId: "fixture", data: JSON.stringify(frame) },
+      });
+    const storedReply = () => JSON.parse(sessionStorage.getItem("sandbox-reply") ?? "null");
+    Object.assign(window, {
+      createdConnections: created,
+      failSession: (message: string) => emit({ type: "error", message }),
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback(callback: (event: unknown) => void) {
+          callbacks.set(callbacks.size + 1, callback);
+          return callbacks.size;
+        },
+        async invoke(command: string, args?: { event?: string; handler?: number; request?: { host?: unknown } }) {
+          switch (command) {
+            case "plugin:event|listen":
+              if (args?.event === streamEventName) stream = args.handler;
+              return args?.handler;
+            case "terminal_workspace_sandbox_installed":
+              return true;
+            case "terminal_workspace_sandbox_sessions":
+              return storedReply();
+            case "terminal_workspace_create_backend_session":
+              created.push(args?.request?.host);
+              return { ok: true, sessionId: "fixture" };
+            case "terminal_workspace_list_session_forwards":
+              return { forwards: [] };
+            case "terminal_workspace_open_backend_session_stream":
+              emit({ type: "status", state: "connected" });
+              return { ok: true, streamId: "fixture" };
+            default:
+              return { ok: true };
+          }
+        },
+      },
+    });
+  }, SESSION_STREAM_EVENT_NAME);
+}
+
+const setReply = (page: import("@playwright/test").Page, reply: object) =>
+  page.evaluate((value) => sessionStorage.setItem("sandbox-reply", value), JSON.stringify(reply));
+const opened = (page: import("@playwright/test").Page) =>
+  page.evaluate(() =>
+    (Reflect.get(window, "createdConnections") as Array<{ sandboxConversation?: unknown }>).map((host) => host.sandboxConversation)
+  );
+
+test("opens one exact conversation and resumes the right one after a restart", async ({ page }) => {
+  await stubSandbox(page);
+  await page.goto("/hosts");
+  await setReply(page, {
+    status: "ok",
+    opencodeVersion: "2.5.1",
+    sessions: [
+      conversation("ses_first1", "Fix login", "/workspace/a", "main"),
+      conversation("ses_second", "Add export", "/workspace/b", "export"),
+      conversation("ses_third3", "", null, null),
+    ],
+  });
+
+  const dialog = page.getByRole("dialog", { name: "Agent sessions" });
+  const openList = () => page.getByRole("button", { name: "Agent sessions" }).click();
+  await openList();
+  await expect(dialog.getByRole("listitem")).toHaveCount(3);
+  await expect(dialog.getByText("owner/project · export")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Open: Untitled conversation" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Open: Fix login" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sandbox workspace" })).toContainText("OpenCode 2.5.1");
+
+  await openList();
+  await dialog.getByRole("button", { name: "Open: Add export" }).click();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await openList();
+  await expect(dialog.getByRole("button", { name: "Go to tab: Fix login" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await opened(page)).toEqual([
+    { sessionId: "ses_first1", directory: "/workspace/a" },
+    { sessionId: "ses_second", directory: "/workspace/b" },
+  ]);
+
+  // A restart keeps both tabs but opens nothing until the person resumes one.
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await page.getByRole("tab", { name: /Fix login/ }).click();
+  expect(await opened(page)).toEqual([]);
+  await page.locator("section:visible").getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+  expect(await opened(page)).toEqual([{ sessionId: "ses_first1", directory: "/workspace/a" }]);
+
+  // The Sandbox now reports another folder for it.
+  await setReply(page, {
+    status: "ok",
+    opencodeVersion: "2.5.1",
+    sessions: [conversation("ses_first1", "Fix login", "/workspace/c", "main")],
+  });
+  await openList();
+  await expect(dialog.getByText("/workspace/c")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Sandbox workspace" })).toContainText("now reports another folder");
+});
+
+test("a conversation that moved can be opened again from the list", async ({ page }) => {
+  await stubSandbox(page);
+  await page.goto("/hosts");
+  const reply = (directory: string) => ({
+    status: "ok",
+    opencodeVersion: "2.5.1",
+    sessions: [conversation("ses_first1", "Fix login", directory, "main")],
+  });
+  await setReply(page, reply("/workspace/a"));
+  const dialog = page.getByRole("dialog", { name: "Agent sessions" });
+  await page.getByRole("button", { name: "Agent sessions" }).click();
+  await dialog.getByRole("button", { name: "Open: Fix login" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+
+  await page.evaluate(() => Reflect.get(window, "failSession")("It now belongs to a different folder."));
+  await expect(page.getByRole("alert").filter({ hasText: "different folder" }).first()).toBeVisible();
+  await setReply(page, reply("/workspace/c"));
+  await page.getByRole("button", { name: "Agent sessions" }).click();
+  await dialog.getByRole("button", { name: "Open: Fix login" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveCount(1);
+  expect(await opened(page)).toEqual([
+    { sessionId: "ses_first1", directory: "/workspace/a" },
+    { sessionId: "ses_first1", directory: "/workspace/c" },
+  ]);
+});
+
+test("explains a Sandbox that cannot answer", async ({ page }) => {
+  await stubSandbox(page);
+  await page.goto("/hosts");
+  await setReply(page, { status: "outdated", opencodeVersion: null, sessions: [] });
+  await page.getByRole("button", { name: "Agent sessions" }).click();
+  await expect(page.getByRole("dialog", { name: "Agent sessions" }).getByRole("alert")).toContainText("Update Sandbox");
+});

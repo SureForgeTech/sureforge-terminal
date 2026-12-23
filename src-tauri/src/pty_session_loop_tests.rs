@@ -207,6 +207,7 @@ fn local_host(protocol: &str) -> BackendHostConnection {
         port: 22,
         private_key_path: String::new(),
         protocol: protocol.to_string(),
+        sandbox_conversation: None,
         sftp_root: None,
         username: "loop-test".to_string(),
     }
@@ -970,6 +971,30 @@ fn external_loop_never_reports_a_clean_exit_as_an_error() {
         );
         assert!(run.sink.output().contains('x'), "attempt {attempt}");
     }
+}
+
+#[test]
+fn a_refused_sandbox_conversation_says_why() {
+    let label = sandbox_session::CONVERSATION_LABEL;
+    for (code, words) in [
+        (2, "did not accept"),
+        (80, "no longer has this conversation"),
+        (81, "different folder"),
+        (82, "is gone"),
+        (83, "not available"),
+    ] {
+        let status = ExitStatus::with_exit_code(code);
+        assert!(pty_exit_failure_message(label, &status).contains(words));
+        // The same code from an ordinary shell keeps its plain message.
+        assert_eq!(
+            pty_exit_failure_message("Local shell", &status),
+            format!("Local shell exited with code {code}.")
+        );
+    }
+    assert_eq!(
+        pty_exit_failure_message(label, &ExitStatus::with_exit_code(1)),
+        "Sandbox conversation exited with code 1."
+    );
 }
 
 #[test]

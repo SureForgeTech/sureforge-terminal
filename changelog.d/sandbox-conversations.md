@@ -1,0 +1,1 @@
+- [FEATURE] Open one exact Sandbox conversation from Agent sessions, resume it after a restart, and see the repository, branch and folder it reports. (#721)
