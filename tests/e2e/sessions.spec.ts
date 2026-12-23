@@ -91,7 +91,7 @@ test.describe("sessions page", () => {
     await find.press("Escape");
 
     await page.getByRole("link", { name: /^Settings —/ }).click();
-    await expect(page.getByText("Show how many tabs are waiting for you to sign in.")).toBeVisible();
+    await expect(page.getByText("Show how many tabs need you to sign in and agent sessions wait for your answer.")).toBeVisible();
     await page.getByLabel("Enable dock badge").check();
     await page.getByRole("link", { name: /^Sessions —/ }).click();
     await expect(page.getByRole("tab", { name: /Local Shell/ })).toBeVisible();

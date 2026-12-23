@@ -203,6 +203,80 @@ impl SandboxSessionsResponse {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SandboxWaitingKind {
+    Permission,
+    Question,
+    Input,
+}
+
+/// One conversation waiting for the person. Only the kind is known here; what
+/// is asked, and the answer, stay inside the Sandbox.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxWaitingSession {
+    pub session_id: String,
+    pub kind: SandboxWaitingKind,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxWaitingResponse {
+    pub status: SandboxQueryStatus,
+    pub waiting: Vec<SandboxWaitingSession>,
+}
+
+#[derive(Deserialize)]
+struct LauncherWaiting {
+    session_id: String,
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct LauncherWaitingReply {
+    schema_version: u32,
+    kind: String,
+    status: String,
+    waiting: Option<Vec<LauncherWaiting>>,
+}
+
+fn parse_waiting(raw: &[u8]) -> SandboxWaitingResponse {
+    let failed = |status| SandboxWaitingResponse {
+        status,
+        waiting: Vec::new(),
+    };
+    let Ok(reply) = serde_json::from_slice::<LauncherWaitingReply>(raw) else {
+        return failed(SandboxQueryStatus::Unavailable);
+    };
+    if reply.schema_version != 1
+        || reply.kind != "sandbox_session"
+        || reply.status == "invalid_request"
+    {
+        return failed(SandboxQueryStatus::Outdated);
+    }
+    // Without the list there is no answer, and "nothing" would be a guess.
+    let (true, Some(waiting)) = (reply.status == "ok", reply.waiting) else {
+        return failed(SandboxQueryStatus::Unavailable);
+    };
+    SandboxWaitingResponse {
+        status: SandboxQueryStatus::Ok,
+        waiting: waiting
+            .into_iter()
+            .filter(|entry| is_session_id(&entry.session_id))
+            .take(200)
+            .map(|entry| SandboxWaitingSession {
+                session_id: entry.session_id,
+                kind: match entry.kind.as_str() {
+                    "permission" => SandboxWaitingKind::Permission,
+                    "question" => SandboxWaitingKind::Question,
+                    _ => SandboxWaitingKind::Input,
+                },
+            })
+            .collect(),
+    }
+}
+
 #[derive(Deserialize)]
 struct LauncherSession {
     session_id: String,
@@ -365,6 +439,39 @@ fn list_sessions(home: &Path) -> SandboxSessionsResponse {
         Some(raw) => parse_sessions(&raw),
         None => SandboxSessionsResponse::failed(SandboxQueryStatus::Unavailable),
     }
+}
+
+fn waiting_sessions(home: &Path) -> SandboxWaitingResponse {
+    let failed = |status| SandboxWaitingResponse {
+        status,
+        waiting: Vec::new(),
+    };
+    let Ok(launcher) = installed_launcher(home) else {
+        return failed(SandboxQueryStatus::NotInstalled);
+    };
+    match query_launcher(
+        &launcher,
+        home,
+        "{\"operation\":\"waiting\"}",
+        QUERY_TIMEOUT,
+    ) {
+        Some(raw) => parse_waiting(&raw),
+        None => failed(SandboxQueryStatus::Unavailable),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn terminal_workspace_sandbox_waiting() -> Result<SandboxWaitingResponse, IpcError>
+{
+    let Some(home) = home_directory().filter(|_| cfg!(target_os = "macos")) else {
+        return Ok(SandboxWaitingResponse {
+            status: SandboxQueryStatus::NotInstalled,
+            waiting: Vec::new(),
+        });
+    };
+    tauri::async_runtime::spawn_blocking(move || waiting_sessions(&home))
+        .await
+        .map_err(|error| IpcError::internal(error.to_string()))
 }
 
 #[tauri::command]
@@ -619,6 +726,47 @@ JSON"#,
             list_sessions(home.path()).status,
             SandboxQueryStatus::NotInstalled
         );
+    }
+
+    #[test]
+    fn waiting_conversations_are_read_by_kind_and_never_guessed() {
+        let home = TestHome::new();
+        install(
+            &home,
+            r#"[ "$(cat)" = '{"operation":"waiting"}' ] || exit 8
+cat <<'JSON'
+{"schema_version":1,"kind":"sandbox_session","status":"ok","waiting":[
+{"session_id":"ses_first1","kind":"permission"},{"session_id":"ses_first1","kind":"question"},
+{"session_id":"ses_second","kind":"something new"},{"session_id":"--bad","kind":"permission"}]}
+JSON"#,
+        );
+        let waiting = |session_id: &str, kind| SandboxWaitingSession {
+            session_id: session_id.to_string(),
+            kind,
+        };
+        let reply = waiting_sessions(home.path());
+        assert_eq!(reply.status, SandboxQueryStatus::Ok);
+        assert_eq!(
+            reply.waiting,
+            [
+                waiting("ses_first1", SandboxWaitingKind::Permission),
+                waiting("ses_first1", SandboxWaitingKind::Question),
+                waiting("ses_second", SandboxWaitingKind::Input),
+            ]
+        );
+        let head = r#""schema_version":1,"kind":"sandbox_session""#;
+        for (rest, status) in [
+            (r#""status":"ok","waiting":[]"#, SandboxQueryStatus::Ok),
+            (r#""status":"ok""#, SandboxQueryStatus::Unavailable),
+            (r#""status":"unavailable""#, SandboxQueryStatus::Unavailable),
+            (
+                r#""status":"invalid_request""#,
+                SandboxQueryStatus::Outdated,
+            ),
+        ] {
+            let raw = format!("{{{head},{rest}}}");
+            assert_eq!(parse_waiting(raw.as_bytes()).status, status, "{raw}");
+        }
     }
 
     #[test]

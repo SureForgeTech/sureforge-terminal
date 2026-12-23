@@ -10,7 +10,6 @@ import { useAppStore } from "../../store/app-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useSandboxSessionsStore } from "../../store/sandbox-sessions-store";
 import { useSessionsStore } from "../../store/sessions-store";
-import { AgentSessionsDialog } from "../terminal/AgentSessionsDialog";
 import { formatSessionConnectionState } from "../../types/session";
 import { SearchInput } from "../common/SearchInput";
 import { SidebarGroups } from "./SidebarGroups";
@@ -103,7 +102,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
   const selectSessionTab = useSessionsStore((state) => state.selectTab);
   const sandboxInstalled = useSandboxSessionsStore((state) => state.installed);
-  const [agentSessionsOpen, setAgentSessionsOpen] = useState(false);
+  const setAgentSessionsOpen = useSandboxSessionsStore((state) => state.setListOpen);
 
   // T01: one-click Local Terminal quick-launch. Ensures the canonical
   // local-shell host record exists, then routes to (or reuses) its
@@ -215,7 +214,6 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
           <span className="text-callout font-medium">Agent sessions</span>
         </button>
       ) : null}
-      {agentSessionsOpen ? <AgentSessionsDialog onClose={() => setAgentSessionsOpen(false)} /> : null}
 
       {/* #106: one scroll region for the whole source list (nav + sections).
           `sidebar-scroll` scopes the section-hiding in the collapsed rail. */}

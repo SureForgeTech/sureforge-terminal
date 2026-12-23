@@ -160,7 +160,7 @@ export function SettingsPreferencesSection() {
           checked={appControlEnabled} onChange={setAppControlEnabled} />
         <PreferenceSwitch title="Native notifications" label="Enable native notifications" description="Notify me about disconnects and completed snippets in background tabs."
           checked={notificationsEnabled} onChange={setNotificationsEnabled} />
-        <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show how many tabs are waiting for you to sign in."
+        <PreferenceSwitch title="Dock badge" label="Enable dock badge" description="Show how many tabs need you to sign in and agent sessions wait for your answer."
           checked={dockBadgeEnabled} onChange={setDockBadgeEnabled} />
         <PreferenceSwitch title="Offline mode" description="No update checks or downloads. Your own connections still work, including automatic reconnects."
           checked={offlineMode} onChange={setOfflineMode} />

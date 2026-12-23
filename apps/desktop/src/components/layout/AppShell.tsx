@@ -7,6 +7,7 @@ import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
 import { useDisconnectNotifications } from "../../hooks/useDisconnectNotifications";
 import { useDockBadgeSync } from "../../hooks/useDockBadgeSync";
+import { useSandboxAttention } from "../../hooks/useSandboxAttention";
 import { useSandboxSessionsSync } from "../../hooks/useSandboxSessionsSync";
 import { useKeyboardCheatsheet } from "../../hooks/useKeyboardCheatsheet";
 import { KeyboardCheatsheet } from "../common/KeyboardCheatsheet";
@@ -24,7 +25,10 @@ import {
   WINDOW_CLOSE_REQUESTED_EVENT,
 } from "../../store/close-guard-store";
 import { useHostsStore } from "../../store/hosts-store";
+import { useSandboxSessionsStore } from "../../store/sandbox-sessions-store";
 import { useSessionsStore } from "../../store/sessions-store";
+import { AgentSessionsDialog } from "../terminal/AgentSessionsDialog";
+import { SandboxAttentionNotice } from "./SandboxAttentionNotice";
 import { hasActiveTransfers, useTransfersStore } from "../../store/transfers-store";
 import { formatHostProtocol, type HostProtocol } from "../../types/host";
 import { PreviewBanner } from "../common/PreviewBanner";
@@ -76,6 +80,9 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const location = useLocation();
   const sessionsVisible = useMatch("/sessions") !== null;
   useSandboxSessionsSync(sessionsVisible);
+  useSandboxAttention();
+  const agentSessionsOpen = useSandboxSessionsStore((state) => state.listOpen);
+  const setAgentSessionsOpen = useSandboxSessionsStore((state) => state.setListOpen);
   const toggleSidebar = (collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
     window.requestAnimationFrame(() => {
@@ -499,6 +506,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
                       : `${pendingCount} tabs need sign-in`}
                   </button>
                 ) : null}
+                <SandboxAttentionNotice />
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {sessionsVisible && hasSessions ? (
@@ -553,6 +561,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
       ) : null}
       <CloseGuardDialog />
       <AppControlDialog />
+      {agentSessionsOpen ? <AgentSessionsDialog onClose={() => setAgentSessionsOpen(false)} /> : null}
       <ToastViewport />
       <KeyboardCheatsheet />
     </div>
