@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { waitingSessionIds } from "../lib/sandbox-attention";
+import { unlistedSessionIds } from "../lib/sandbox-attention";
 import { sandboxProtocol } from "../lib/sandbox-targets";
 import { useSandboxSessionsStore } from "../store/sandbox-sessions-store";
 import { useSessionsStore } from "../store/sessions-store";
@@ -29,14 +29,19 @@ export function useSandboxAttention() {
     if (!active) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    const unlisted = new Set<string>();
     const check = async () => {
       const { checkWaiting, refresh } = useSandboxSessionsStore.getState();
       const status = await checkWaiting();
-      if (stopped || status === "outdated" || status === "notInstalled") return;
-      const { waiting, sessions } = useSandboxSessionsStore.getState();
-      const known = new Set(sessions.map(({ sessionId }) => sessionId));
-      // The answer names conversations by ID only; the list has the rest.
-      if (waitingSessionIds(waiting).some((id) => !known.has(id))) await refresh();
+      if (stopped || status === undefined || status === "outdated" || status === "notInstalled") return;
+      const { waiting } = useSandboxSessionsStore.getState();
+      const missing = () => unlistedSessionIds(waiting, useSandboxSessionsStore.getState().sessions);
+      // The answer names conversations by ID only; the list has the rest. It
+      // holds the newest ones, so an ID it lacks is looked up once.
+      if (missing().some((id) => !unlisted.has(id))) {
+        await refresh();
+        if (useSandboxSessionsStore.getState().status === "ok") missing().forEach((id) => unlisted.add(id));
+      }
       if (stopped) return;
       timer = setTimeout(() => void check(), waiting.length ? ATTENTION_RECHECK_MS : ATTENTION_CHECK_MS);
     };

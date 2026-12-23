@@ -18,10 +18,20 @@ export function waitingSessionIds(waiting: SandboxWaitingSession[]) {
   return [...new Set(waiting.map(({ sessionId }) => sessionId))];
 }
 
+/** Waiting conversations the list does not contain; it holds the newest ones. */
+export function unlistedSessionIds(waiting: SandboxWaitingSession[], sessions: SandboxSessionSummary[]) {
+  const known = new Set(sessions.map(({ sessionId }) => sessionId));
+  return waitingSessionIds(waiting).filter((id) => !known.has(id));
+}
+
+/** The guest chooses the title, so it is kept apart from the reason. */
 export function describeWaiting(waiting: SandboxWaitingSession[], sessions: SandboxSessionSummary[]) {
   const ids = waitingSessionIds(waiting);
   const only = ids.length === 1 ? ids[0] : undefined;
-  if (!only) return `${ids.length} agent sessions need you`;
+  if (!only) return { subject: `${ids.length} agent sessions`, reason: "need you" };
   const session = sessions.find(({ sessionId }) => sessionId === only);
-  return `${session ? conversationTitle(session.title) : "An agent session"} ${waitingReason(waiting, only)}`;
+  return {
+    subject: session ? conversationTitle(session.title) : "An agent session",
+    reason: waitingReason(waiting, only),
+  };
 }

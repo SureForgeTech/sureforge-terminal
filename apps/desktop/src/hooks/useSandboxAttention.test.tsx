@@ -96,3 +96,45 @@ it("does not keep asking a Sandbox that is too old to answer", async () => {
   await settle(ATTENTION_CHECK_MS * 5);
   expect(count("waiting")).toBe(1);
 });
+
+it("ignores an answer that arrives after the last agent stopped", async () => {
+  let answer: (reply: SandboxWaitingResponse) => void = () => undefined;
+  invoke.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  const stop = runAgent();
+  renderHook(() => useSandboxAttention());
+  await settle();
+  stop();
+  answer({ status: "ok", waiting: [{ sessionId: "ses_first1", kind: "permission" }] });
+  await settle(ATTENTION_CHECK_MS * 5);
+  expect(shown()).toEqual([]);
+  expect(count("waiting")).toBe(1);
+});
+
+it("never runs two checks at once, and only the latest one counts", async () => {
+  const answers: Array<(reply: SandboxWaitingResponse) => void> = [];
+  invoke.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+  renderHook(() => useSandboxAttention());
+  const { setListOpen } = useSandboxSessionsStore.getState();
+  for (const open of [true, false, true, false, true]) {
+    act(() => setListOpen(open));
+    await settle();
+  }
+  expect(answers).toHaveLength(1);
+  answers[0]!({ status: "ok", waiting: [{ sessionId: "ses_first1", kind: "permission" }] });
+  await settle();
+  expect(answers).toHaveLength(2);
+  expect(shown()).toEqual([]);
+  answers[1]!({ status: "ok", waiting: [] });
+  await settle();
+  expect(shown()).toEqual([]);
+});
+
+it("looks up a conversation the list does not contain only once", async () => {
+  waiting = { status: "ok", waiting: [{ sessionId: "ses_older1", kind: "question" }] };
+  runAgent();
+  renderHook(() => useSandboxAttention());
+  await settle(ATTENTION_RECHECK_MS * 10);
+  expect(count("waiting")).toBeGreaterThan(5);
+  expect(count("sessions")).toBe(1);
+  expect(shown()).toHaveLength(1);
+});

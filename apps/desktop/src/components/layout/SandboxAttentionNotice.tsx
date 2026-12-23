@@ -10,6 +10,7 @@ export function SandboxAttentionNotice() {
   const sessions = useSandboxSessionsStore((state) => state.sessions);
   const setListOpen = useSandboxSessionsStore((state) => state.setListOpen);
   const ids = waitingSessionIds(waiting);
+  const { subject, reason } = describeWaiting(waiting, sessions);
 
   const open = () => {
     const only = ids.length === 1 ? sessions.find(({ sessionId }) => sessionId === ids[0]) : undefined;
@@ -19,10 +20,15 @@ export function SandboxAttentionNotice() {
   };
 
   return (
-    <span role="status" className="min-w-0">
+    <span role="status" className="shrink-0">
       {ids.length ? (
-        <button type="button" onClick={open} className="tw-workspace-action max-w-full truncate">
-          {describeWaiting(waiting, sessions)}
+        <button
+          type="button"
+          onClick={open}
+          title={`${subject} ${reason}`}
+          className="tw-workspace-action flex max-w-full gap-1 whitespace-nowrap"
+        >
+          <span className="min-w-0 max-w-40 truncate">{subject}</span> <span className="shrink-0">{reason}</span>
         </button>
       ) : null}
     </span>

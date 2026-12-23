@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { findConversationTab, openSandboxConversation } from "../../lib/open-sandbox-conversation";
-import { waitingReason } from "../../lib/sandbox-attention";
+import { unlistedSessionIds, waitingReason } from "../../lib/sandbox-attention";
 import { conversationTitle, plainText } from "../../lib/sandbox-conversations";
 import type { SandboxSessionSummary } from "../../lib/backend-contract";
 import { formatRelativeTime } from "../../lib/utils";
@@ -28,6 +28,7 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
   // Re-render when a tab opens, stops or closes; the lookup reads the store.
   useSessionsStore((state) => state.tabs);
   useSessionsStore((state) => state.panes);
+  const unlistedCount = unlistedSessionIds(waiting, sessions).length;
   // Those that need the person come first; the rest keep their order.
   const ordered = [...sessions].sort(
     (left, right) =>
@@ -63,6 +64,12 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
       {!loading && status && status !== "ok" ? (
         <p role="alert" className="mb-3 text-sm text-amber-100">
           {problem[status]}
+        </p>
+      ) : null}
+      {!loading && unlistedCount ? (
+        <p className="mb-3 text-sm text-amber-100">
+          {unlistedCount === 1 ? "A conversation that is not in this list needs you." : `${unlistedCount} conversations that are not in this list need you.`}{" "}
+          Open it from a Sandbox terminal.
         </p>
       ) : null}
       {sessions.length ? (
