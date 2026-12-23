@@ -1,12 +1,8 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  conversationFromSummary,
-  conversationHostId,
-  conversationTitle,
-  plainText,
-  sandboxConversationHost,
-} from "../../lib/sandbox-conversations";
+import { findConversationTab, openSandboxConversation } from "../../lib/open-sandbox-conversation";
+import { waitingReason } from "../../lib/sandbox-attention";
+import { conversationTitle, plainText } from "../../lib/sandbox-conversations";
 import type { SandboxSessionSummary } from "../../lib/backend-contract";
 import { formatRelativeTime } from "../../lib/utils";
 import { useSandboxSessionsStore } from "../../store/sandbox-sessions-store";
@@ -28,21 +24,19 @@ function describePlace(session: SandboxSessionSummary) {
 /** Lists the conversations inside the Sandbox and opens one exactly. */
 export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const { sessions, status, loading, stale, checkedAt, opencodeVersion, refresh } = useSandboxSessionsStore();
-  const tabs = useSessionsStore((state) => state.tabs);
-  const openSession = useSessionsStore((state) => state.openSession);
-  const selectTab = useSessionsStore((state) => state.selectTab);
-  const closeTab = useSessionsStore((state) => state.closeTab);
-  const panes = useSessionsStore((state) => state.panes);
+  const { sessions, waiting, status, loading, stale, checkedAt, opencodeVersion, refresh } = useSandboxSessionsStore();
+  // Re-render when a tab opens, stops or closes; the lookup reads the store.
+  useSessionsStore((state) => state.tabs);
+  useSessionsStore((state) => state.panes);
+  // Those that need the person come first; the rest keep their order.
+  const ordered = [...sessions].sort(
+    (left, right) =>
+      Number(Boolean(waitingReason(waiting, right.sessionId))) - Number(Boolean(waitingReason(waiting, left.sessionId)))
+  );
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  const show = (tabId: string) => {
-    onClose();
-    navigate(`/sessions?tabId=${tabId}`);
-  };
 
   return (
     <Modal
@@ -73,18 +67,9 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
       ) : null}
       {sessions.length ? (
         <ul aria-label="Conversations" className="max-h-96 space-y-2 overflow-y-auto">
-          {sessions.map((session) => {
-            const conversation = conversationFromSummary(session);
-            const tab = tabs.find(({ hostId }) => hostId === conversationHostId(session.sessionId));
-            // A tab that is not running and points at another folder, or at
-            // nothing usable, can only be refused again: open a fresh one.
-            const outdatedTab =
-              tab &&
-              conversation &&
-              tab.sandboxConversation?.directory !== conversation.directory &&
-              tab.paneIds.every((id) => !["connected", "connecting"].includes(panes[id]?.connectionState ?? ""))
-                ? tab
-                : undefined;
+          {ordered.map((session) => {
+            const { tab, conversation, outdated } = findConversationTab(session);
+            const reason = waitingReason(waiting, session.sessionId);
             const title = conversationTitle(session.title);
             return (
               <li
@@ -93,6 +78,7 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-slate-100">{title}</p>
+                  {reason ? <p className="text-xs font-medium text-amber-200">It {reason}</p> : null}
                   <p className="truncate text-xs text-slate-400">{describePlace(session)}</p>
                   <p className="truncate font-mono text-[11px] text-slate-400">
                     {conversation
@@ -102,33 +88,20 @@ export function AgentSessionsDialog({ onClose }: { onClose: () => void }) {
                         : "Folder unknown, so it cannot be opened from here"}
                   </p>
                 </div>
-                {tab && !outdatedTab ? (
-                  <button
-                    type="button"
-                    aria-label={`Go to tab: ${title}`}
-                    onClick={() => {
-                      selectTab(tab.id);
-                      show(tab.id);
-                    }}
-                    className="tw-workspace-action shrink-0"
-                  >
-                    Go to tab
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    aria-label={`Open: ${title}`}
-                    disabled={!conversation}
-                    onClick={() => {
-                      if (!conversation) return;
-                      if (outdatedTab) closeTab(outdatedTab.id);
-                      show(openSession(sandboxConversationHost(conversation)));
-                    }}
-                    className="tw-workspace-action shrink-0"
-                  >
-                    Open
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`${tab && !outdated ? "Go to tab" : "Open"}: ${title}`}
+                  disabled={!conversation && !tab}
+                  onClick={() => {
+                    const tabId = openSandboxConversation(session, { running: Boolean(reason) });
+                    if (!tabId) return;
+                    onClose();
+                    navigate(`/sessions?tabId=${tabId}`);
+                  }}
+                  className="tw-workspace-action shrink-0"
+                >
+                  {tab && !outdated ? "Go to tab" : "Open"}
+                </button>
               </li>
             );
           })}

@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { setDockBadge } from "../lib/dock-badge";
+import { waitingSessionIds } from "../lib/sandbox-attention";
 import { useAppStore } from "../store/app-store";
+import { useSandboxSessionsStore } from "../store/sandbox-sessions-store";
 import { useSessionsStore } from "../store/sessions-store";
 
 export function useDockBadgeSync() {
@@ -11,7 +13,8 @@ export function useDockBadgeSync() {
     const paneId = tab.paneIds.find((id) => panes[id]?.connectionState === "pendingSecrets");
     return paneId ? [{ tabId: tab.id, paneId }] : [];
   });
-  const badgeCount = dockBadgeEnabled ? pendingTabs.length : 0;
+  const waitingAgents = useSandboxSessionsStore((state) => waitingSessionIds(state.waiting).length);
+  const badgeCount = dockBadgeEnabled ? pendingTabs.length + waitingAgents : 0;
 
   useEffect(() => {
     void setDockBadge(badgeCount);

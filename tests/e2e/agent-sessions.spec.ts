@@ -19,6 +19,7 @@ async function stubSandbox(page: import("@playwright/test").Page) {
         payload: { kind: "message", sessionId: "fixture", streamId: "fixture", data: JSON.stringify(frame) },
       });
     const storedReply = () => JSON.parse(sessionStorage.getItem("sandbox-reply") ?? "null");
+    const storedWaiting = () => JSON.parse(sessionStorage.getItem("sandbox-waiting") ?? "[]");
     Object.assign(window, {
       createdConnections: created,
       failSession: (message: string) => emit({ type: "error", message }),
@@ -38,6 +39,8 @@ async function stubSandbox(page: import("@playwright/test").Page) {
               return true;
             case "terminal_workspace_sandbox_sessions":
               return storedReply();
+            case "terminal_workspace_sandbox_waiting":
+              return { status: "ok", waiting: storedWaiting() };
             case "terminal_workspace_create_backend_session":
               created.push(args?.request?.host);
               return { ok: true, sessionId: "fixture" };
@@ -151,4 +154,38 @@ test("explains a Sandbox that cannot answer", async ({ page }) => {
   await setReply(page, { status: "outdated", opencodeVersion: null, sessions: [] });
   await page.getByRole("button", { name: "Agent sessions" }).click();
   await expect(page.getByRole("dialog", { name: "Agent sessions" }).getByRole("alert")).toContainText("Update Sandbox");
+});
+
+test("a waiting conversation is named and opened directly, and clears once answered", async ({ page }) => {
+  await stubSandbox(page);
+  await page.goto("/hosts");
+  await setReply(page, {
+    status: "ok",
+    opencodeVersion: "2.5.1",
+    sessions: [
+      conversation("ses_busy01", "Busy run", "/workspace/a", "main"),
+      conversation("ses_done01", "Finished run", "/workspace/b", "done"),
+      conversation("ses_wait01", "Fix login", "/workspace/c", "login"),
+    ],
+  });
+  const setWaiting = (waiting: object[]) =>
+    page.evaluate((value) => sessionStorage.setItem("sandbox-waiting", value), JSON.stringify(waiting));
+  await setWaiting([{ sessionId: "ses_wait01", kind: "permission" }]);
+
+  await page.getByRole("button", { name: "Agent sessions" }).click();
+  const dialog = page.getByRole("dialog", { name: "Agent sessions" });
+  await expect(dialog.getByRole("listitem").first()).toContainText("It needs your permission");
+  await expect(dialog.getByText(/^It /)).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Open: Busy run" }).click();
+  await expect(page.getByText("Sandbox · connected")).toBeVisible();
+
+  await page.getByRole("button", { name: "Fix login needs your permission" }).click();
+  await expect(page.getByRole("tab", { name: /Fix login/ })).toHaveAttribute("aria-selected", "true");
+  expect(await opened(page)).toEqual([
+    { sessionId: "ses_busy01", directory: "/workspace/a" },
+    { sessionId: "ses_wait01", directory: "/workspace/c" },
+  ]);
+
+  await setWaiting([]);
+  await expect(page.getByRole("button", { name: "Fix login needs your permission" })).toBeHidden({ timeout: 25_000 });
 });

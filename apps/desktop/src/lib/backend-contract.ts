@@ -59,6 +59,17 @@ export interface SandboxSessionSummary {
   branch: string | null;
 }
 
+/** One conversation waiting for the person; it can appear once per kind. */
+export interface SandboxWaitingSession {
+  sessionId: string;
+  kind: "permission" | "question" | "input";
+}
+
+export interface SandboxWaitingResponse {
+  status: SandboxQueryStatus;
+  waiting: SandboxWaitingSession[];
+}
+
 export interface SandboxSessionsResponse {
   status: SandboxQueryStatus;
   opencodeVersion: string | null;

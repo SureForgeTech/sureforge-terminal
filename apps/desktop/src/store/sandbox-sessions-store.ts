@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { invokeTauriCommand, isTauriRuntime } from "../lib/backend-runtime";
-import type { SandboxQueryStatus, SandboxSessionSummary } from "../lib/backend-contract";
+import type { SandboxQueryStatus, SandboxSessionSummary, SandboxWaitingSession } from "../lib/backend-contract";
 
 /** After this long without a new answer, details are shown as out of date. */
 export const SANDBOX_DETAILS_FRESH_MS = 5 * 60_000;
@@ -16,8 +16,15 @@ interface SandboxSessionsState {
   sessions: SandboxSessionSummary[];
   checkedAt?: string;
   stale: boolean;
+  /** Conversations waiting for the person, as last reported. */
+  waiting: SandboxWaitingSession[];
+  listOpen: boolean;
+  setListOpen: (open: boolean) => void;
   detectInstalled: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Keeps the last answer when a check fails. */
+  checkWaiting: () => Promise<SandboxQueryStatus>;
+  clearWaiting: () => void;
   reset: () => void;
 }
 
@@ -29,6 +36,8 @@ const initialState = {
   sessions: [],
   checkedAt: undefined,
   stale: false,
+  waiting: [],
+  listOpen: false,
 };
 
 let inFlight: Promise<void> | undefined;
@@ -36,6 +45,18 @@ let staleTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useSandboxSessionsStore = create<SandboxSessionsState>()((set) => ({
   ...initialState,
+
+  setListOpen: (listOpen) => set({ listOpen }),
+  clearWaiting: () => set({ waiting: [] }),
+  checkWaiting: async () => {
+    try {
+      const reply = await invokeTauriCommand("terminal_workspace_sandbox_waiting");
+      if (reply.status === "ok") set({ waiting: reply.waiting });
+      return reply.status;
+    } catch {
+      return "unavailable";
+    }
+  },
 
   detectInstalled: async () => {
     if (!isTauriRuntime()) return;

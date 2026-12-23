@@ -31,6 +31,11 @@ choose **Resume** in its tab. Sandbox checks the conversation and its folder
 again first, and says why if it cannot open it. This needs a Sandbox version
 that can reopen a conversation.
 
+While an agent runs in a Sandbox tab, Terminal asks the Sandbox about once a
+minute whether a conversation waits for your permission or an answer. The
+notice at the top of the window goes straight to it, and the Dock badge counts
+it if you turned that on. You answer inside the conversation itself.
+
 Existing dedicated Sandbox tabs are still listed under **Sessions**. Terminal
 restores their layout without restarting Sandbox actions. Those panes are
 excluded from saved command history and keystroke broadcast.

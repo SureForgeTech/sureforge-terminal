@@ -5493,6 +5493,7 @@ fn main() {
             terminal_workspace_set_dock_badge,
             sandbox_session::terminal_workspace_sandbox_installed,
             sandbox_session::terminal_workspace_sandbox_sessions,
+            sandbox_session::terminal_workspace_sandbox_waiting,
             web_links::terminal_workspace_open_web_link,
             terminal_workspace_confirm_close_window,
             terminal_workspace_set_close_guard_ready,
