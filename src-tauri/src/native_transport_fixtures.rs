@@ -2849,15 +2849,17 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
             ..host.clone()
         };
         openssh(&ipv6(&approved)).expect("an approved IPv6 address");
-        for name in ["0:0:0:0:0:0:0:1", "::1"] {
-            // The app's name for a new host, and OpenSSH's in an earlier list.
-            let record = format!("[{name}]:{port} {algorithm} {key}\n");
-            let earlier = if name == "::1" { record.as_str() } else { "" };
-            fs::write(store.path(), earlier).expect("list");
-            openssh(&ipv6(&unapproved)).expect("OpenSSH by IPv6");
-            terminal(&ipv6(&unapproved)).expect("the terminal by IPv6");
-            assert_eq!(fs::read_to_string(store.path()).expect("list"), record);
-        }
+        // The app's spelling and OpenSSH's: one key, whoever records it first.
+        let record = |name: &str| format!("[{name}]:{port} {algorithm} {key}\n");
+        let (app, own) = (record("0:0:0:0:0:0:0:1"), record("::1"));
+        fs::write(store.path(), "").expect("list");
+        openssh(&ipv6(&unapproved)).expect("OpenSSH by IPv6");
+        terminal(&ipv6(&unapproved)).expect("then the terminal");
+        assert_eq!(fs::read_to_string(store.path()).expect("list"), own);
+        fs::write(store.path(), "").expect("list");
+        terminal(&ipv6(&unapproved)).expect("the terminal by IPv6");
+        openssh(&ipv6(&unapproved)).expect("then OpenSSH");
+        assert_eq!(fs::read_to_string(store.path()).expect("list"), app + &own);
 
         // Recorded by certificate in an earlier version.
         let pattern = known_hosts_host_pattern(&unapproved);

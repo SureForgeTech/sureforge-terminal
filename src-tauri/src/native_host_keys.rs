@@ -102,17 +102,9 @@ pub(crate) fn publish_durable_host_keys(store: SharedNativeHostKeyStore) {
     let _ = DURABLE_HOST_KEYS.set(store);
 }
 
-/// What OpenSSH needs to check a host against the durable store.
-pub(crate) struct OpenSshRecord {
-    pub(crate) path: &'static Path,
-    /// The name to look the host up by, and to record it under.
-    pub(crate) name: String,
-    /// The kind of key recorded for the host, if any.
-    pub(crate) algorithm: Option<String>,
-}
-
-/// The durable `known_hosts` file, once it is ready for OpenSSH to check
-/// `host_pattern` against it (see `NativeHostKeyStore::path_for_openssh`).
+/// The durable `known_hosts` path, once it is ready for OpenSSH to check
+/// `host_pattern` against it (see `NativeHostKeyStore::path_for_openssh`), and
+/// the kind of key recorded for the host, if any.
 ///
 /// #151 slice 3: this is an error rather than an `Option` with a fallback. It
 /// used to fall back to the per-session file, which is the very thing that made
@@ -120,20 +112,19 @@ pub(crate) struct OpenSshRecord {
 /// defect slice 2 fixed, in exactly the case where something had already gone
 /// wrong. Refusing is the fail-closed direction, and it guards the consequence
 /// no matter where publication moves to.
-pub(crate) fn durable_openssh_record(host_pattern: &str) -> Result<OpenSshRecord, String> {
+pub(crate) fn durable_known_hosts(
+    host_pattern: &str,
+) -> Result<(&'static Path, Option<String>), String> {
     let store = DURABLE_HOST_KEYS.get().ok_or_else(|| {
         "durable SSH host-key state was never initialised; refusing to connect".to_string()
     })?;
-    let name = store.name_for_openssh(host_pattern);
-    Ok(OpenSshRecord {
-        path: store.path_for_openssh(&name)?,
-        algorithm: store.recorded_algorithm(&name),
-        name,
-    })
+    let path = store.path_for_openssh(host_pattern)?;
+    let name = openssh_spelling(&host_pattern.to_ascii_lowercase());
+    Ok((path, store.recorded_algorithm(&name)))
 }
 
 /// OpenSSH's own spelling of a host pattern. It writes numeric addresses in one
-/// form, `::1` for `0:0::1`, and earlier versions let it record them that way.
+/// form, `::1` for `0:0::1`, and looks them up and records them that way.
 fn openssh_spelling(host_pattern: &str) -> String {
     let (open, address, rest) = match host_pattern
         .strip_prefix('[')
@@ -517,23 +508,6 @@ impl NativeHostKeyStore {
             .map(|(algorithm, _)| algorithm.clone())
     }
 
-    /// The name OpenSSH should use for a host: its own spelling if there is a
-    /// record under that, so that it stays checked, and otherwise the app's.
-    fn name_for_openssh(&self, host_pattern: &str) -> String {
-        let _guard = self.lock_in_process();
-        let name = host_pattern.to_ascii_lowercase();
-        let own = openssh_spelling(&name);
-        let is_recorded = self.lock_across_processes().is_ok_and(|_file_lock| {
-            self.records_for(&name)
-                .is_ok_and(|records| records.by_host.contains_key(&own))
-        });
-        if is_recorded {
-            own
-        } else {
-            name
-        }
-    }
-
     /// The store's path for OpenSSH, which reads and extends the file itself.
     /// An error when the file could not give one clear answer for the host.
     fn path_for_openssh(&self, host_pattern: &str) -> Result<&Path, String> {
@@ -551,13 +525,18 @@ impl NativeHostKeyStore {
                 self.path.display()
             ));
         }
-        // OpenSSH does not read the key inside the certificate.
+        // OpenSSH does not read the key inside a certificate, nor a record under
+        // another spelling, so it gets one of its own.
+        let own = openssh_spelling(&name);
+        let is_readable =
+            records.by_host.contains_key(&own) && !records.certificates.contains(&own);
         if let Some((algorithm, key)) = records
             .by_host
-            .get(&name)
-            .filter(|_| records.certificates.contains(&name))
+            .get(&own)
+            .or_else(|| records.by_host.get(&name))
+            .filter(|_| !is_readable)
         {
-            self.append_pin(&name, algorithm, key)?;
+            self.append_pin(&own, algorithm, key)?;
         }
         Ok(self.path())
     }
@@ -1301,9 +1280,7 @@ mod tests {
         let store = NativeHostKeyStore::new(dir.path()).expect("store");
         let (key, other) = (sample_key("ssh-ed25519", 1), sample_key("ssh-ed25519", 2));
         let (app, openssh) = ("2001:db8:0:0::7", "2001:db8::7");
-        assert_eq!(store.name_for_openssh(app), app);
         fs::write(store.path(), format!("{openssh} ssh-ed25519 {key}\n")).expect("list");
-        assert_eq!(store.name_for_openssh(app), openssh);
         assert_eq!(
             store.recorded_algorithm(app).as_deref(),
             Some("ssh-ed25519")
@@ -1317,17 +1294,22 @@ mod tests {
             Ok(HostKeyVerdict::Mismatch { .. })
         ));
 
-        // With a record under each name, both sides keep their own.
-        fs::write(
-            store.path(),
-            format!("{openssh} ssh-ed25519 {key}\n{app} ssh-ed25519 {other}\n"),
-        )
-        .expect("list");
-        assert_eq!(store.name_for_openssh(app), openssh);
-        assert_eq!(
-            store.verify_or_pin(app, "ssh-ed25519", &other),
-            Ok(HostKeyVerdict::Matches)
-        );
+        // OpenSSH gets the app's record, unless it has its own.
+        let app_record = format!("{app} ssh-ed25519 {other}");
+        for (own, expected) in [(None, &other), (Some(&key), &key)] {
+            let own = own.map(|key| format!("{openssh} ssh-ed25519 {key}\n"));
+            let list = format!("{}{app_record}\n", own.unwrap_or_default());
+            fs::write(store.path(), list).expect("list");
+            store.path_for_openssh(app).expect("path");
+            let mut lines = pin_lines(&store);
+            lines.sort();
+            let mut both = [
+                format!("{openssh} ssh-ed25519 {expected}"),
+                app_record.clone(),
+            ];
+            both.sort();
+            assert_eq!(lines, both);
+        }
     }
 
     /// A certificate for this key, with more after it as real ones have.

@@ -140,14 +140,20 @@ describe("backend SSH host-key trust", () => {
       await rm(join(root, "App"));
 
       const cut = `cut.example ssh-ed25519 ${key(3).toString("base64").slice(0, 32)}\n`;
+      // The browser cannot use this type, but the app can.
+      const type = "sk-ssh-ed25519@openssh.com";
+      const parts = [Buffer.from(type), Buffer.alloc(32, 5), Buffer.from("ssh:")].map(part);
+      const hardware = `hardware.example ${type} ${Buffer.concat(parts).toString("base64")}\n`;
       await writeFile(
         join(root, "App"),
-        line("known.example", key(2)) + line("Old.example,192.0.2.7", key(3)) + cut + line("*.example", key(4)),
+        line("known.example", key(2)) + line("Old.example,192.0.2.7", key(3)) + cut + line("*.example", key(4)) + hardware,
       );
       expect(await check("old.example", key(9))).toBe("mismatch");
       expect(await check("192.0.2.7", key(3))).toBe("matches");
       expect(await check("known.example", key(1))).toBe("matches");
       expect(await check("cut.example", key(9))).toBe("pinned");
+
+      expect(await readFile(path, "utf8")).toContain(hardware);
 
       // A record that the user removes later is not brought back.
       await writeFile(path, "");

@@ -1267,15 +1267,18 @@ pub(crate) fn build_native_ssh_config(
         let pattern = known_hosts_host_pattern(connection);
         let approved = approved_host_key(connection)?;
         let hop_is_pinned = approved.is_some();
-        let (hop_known_hosts, name, algorithm) = if let Some((algorithm, _)) = approved {
+        let (hop_known_hosts, algorithm) = if let Some((algorithm, _)) = approved {
+            // Otherwise OpenSSH looks an IPv6 address up in its own spelling.
+            lines.push(format!(
+                "  HostKeyAlias {}",
+                openssh_config_value(&pattern)?
+            ));
             let path = approved_key_path(known_hosts_path, index, last_index);
-            (path, pattern, Some(algorithm.to_string()))
+            (path, Some(algorithm.to_string()))
         } else {
-            let record = crate::native_host_keys::durable_openssh_record(&pattern)?;
-            (record.path.to_path_buf(), record.name, record.algorithm)
+            let (path, algorithm) = crate::native_host_keys::durable_known_hosts(&pattern)?;
+            (path.to_path_buf(), algorithm)
         };
-        // Otherwise OpenSSH looks an IPv6 address up in its own spelling.
-        lines.push(format!("  HostKeyAlias {}", openssh_config_value(&name)?));
         if let Some(names) = algorithm.as_deref().and_then(openssh_host_key_names) {
             lines.push(format!("  HostKeyAlgorithms {names}"));
         }
@@ -2280,7 +2283,7 @@ pub(crate) fn build_forward_spec(payload: &CreateForwardPayload) -> String {
 fn unapproved_hosts_can_be_checked(host: &BackendHostConnection) -> Result<(), String> {
     for connection in build_connection_chain(host) {
         if approved_host_key(connection)?.is_none() {
-            crate::native_host_keys::durable_openssh_record(&known_hosts_host_pattern(connection))?;
+            crate::native_host_keys::durable_known_hosts(&known_hosts_host_pattern(connection))?;
         }
     }
     Ok(())

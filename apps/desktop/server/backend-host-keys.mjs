@@ -110,6 +110,15 @@ function refuseRevocations(path, contents, listName) {
 /** The kinds of host key that this app can ask for. */
 const KNOWN_HOST_KEY_KIND = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/;
 
+/** How many parts a whole key has, its algorithm included, as in the native store. */
+const KEY_PART_COUNTS = {
+  "ssh-ed25519": 2,
+  "ssh-rsa": 3,
+  "sk-ssh-ed25519@openssh.com": 3,
+  "sk-ecdsa-sha2-nistp256@openssh.com": 4,
+  "ssh-dss": 5,
+};
+
 /** Whether a recorded key is whole. OpenSSH skips a record whose key is not. */
 function isCompleteKey(algorithm, key) {
   const blob = Buffer.from(key, "base64");
@@ -120,11 +129,10 @@ function isCompleteKey(algorithm, key) {
     count += 1;
   }
   return (
-    KNOWN_HOST_KEY_KIND.test(algorithm) &&
     blob.toString("base64") === key &&
     offset === blob.length &&
     hostKeyAlgorithmName(blob) === algorithm &&
-    count === (algorithm === "ssh-ed25519" ? 2 : 3)
+    count === (KEY_PART_COUNTS[algorithm] ?? (algorithm.startsWith("ecdsa-sha2-") ? 3 : count))
   );
 }
 

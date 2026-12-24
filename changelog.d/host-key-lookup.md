@@ -1,3 +1,3 @@
-- [FIX] Check each host on the way through a jump host against its own saved key
-- [FIX] Find a saved host key when an IP address can be written in more than one way, and ask a server with several keys for the saved kind
-- [FIX] In the browser, keep the host keys that earlier versions recorded, and say what to do when the host-key list revokes a key
+- [FIX] Check each host on the way through a jump host against its own saved key (#776)
+- [FIX] Find a saved host key when an IP address can be written in more than one way, and ask a server with several keys for the saved kind (#776)
+- [FIX] In the browser, keep the host keys that earlier versions recorded, and say what to do when the host-key list revokes a key (#776)
