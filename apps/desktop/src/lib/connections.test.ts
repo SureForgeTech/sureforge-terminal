@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildBackendConnection, buildBackendConnectionFromKnownHost } from "./connections";
+import { buildBackendConnection, buildBackendConnectionFromKnownHost, findKnownHostMatch } from "./connections";
 import { useConnectionSecretsStore } from "../store/connection-secrets-store";
 import { useHostsStore } from "../store/hosts-store";
 import { useGroupSettingsStore } from "../store/group-settings-store";
@@ -60,6 +60,18 @@ describe("connection helpers", () => {
     expect(connection.agentForwarding).toBe(true);
     expect(connection.environment).toEqual(baseHost.environment);
     expect(connection.protocol).toBe("ssh");
+  });
+
+  it("finds the approved key however the host name is capitalised", () => {
+    const lower = { ...trustedKnownHost, hostname: "web.example", publicKey: "LOWER" };
+    const upper = { ...trustedKnownHost, hostname: "Web.Example", publicKey: "UPPER" };
+    const host = { ...baseHost, hostname: "WEB.example" };
+
+    expect(buildBackendConnection(host, [lower]).knownHostPublicKey).toBe("LOWER");
+    expect(buildBackendConnection({ ...host, hostname: "web.example" }, [upper]).knownHostPublicKey).toBe("UPPER");
+    // Approved under both spellings: each host keeps its own.
+    expect(findKnownHostMatch([lower, upper], { ...host, hostname: "Web.Example" })).toBe(upper);
+    expect(findKnownHostMatch([lower], { ...host, port: 22 })).toBeUndefined();
   });
 
   it("requires a trusted host key in strict mode", () => {

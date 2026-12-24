@@ -53,7 +53,7 @@ import {
 import { readBoundedRegularFile, writeNewPrivateFile } from "./backend-files.mjs";
 import {
   createHostKeyStore,
-  parseKeyscanOutput,
+  scanHostKeys,
   resolveAppDataDirectory,
 } from "./backend-host-keys.mjs";
 import {
@@ -524,18 +524,6 @@ const { copyKeyToHostBackend, executeRemoteCommand } = createBackendCommandOpera
   runRemoteCommand,
 });
 
-async function scanKnownHost({ hostname, port }) {
-  const { stdout } = await execFileAsync("/usr/bin/ssh-keyscan", [
-    "-p",
-    String(port),
-    "-T",
-    "5",
-    hostname,
-  ]);
-
-  return parseKeyscanOutput(stdout, { hostname, port });
-}
-
 const routes = new Map([
   [
     "GET /api/backend/status",
@@ -671,7 +659,7 @@ const routes = new Map([
     async (request, response) => {
       try {
         const body = await readJson(request);
-        const entries = await scanKnownHost(body);
+        const entries = await scanHostKeys(body, execFileAsync);
         sendJson(response, 200, { entries });
       } catch (error) {
         respondError(response, error);

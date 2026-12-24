@@ -810,12 +810,23 @@ fn spawn_sshd(
     authorized_keys: &Path,
     host_key: &Path,
 ) -> TestSshd {
+    spawn_sshd_with(root, port, username, authorized_keys, host_key, "")
+}
+
+fn spawn_sshd_with(
+    root: &Path,
+    port: u16,
+    username: &str,
+    authorized_keys: &Path,
+    host_key: &Path,
+    extra_config: &str,
+) -> TestSshd {
     let config_path = root.join("sshd_config");
     let log_path = root.join("sshd.log");
     fs::write(
         &config_path,
         format!(
-            "Port {port}\n\
+            "{extra_config}Port {port}\n\
 ListenAddress 127.0.0.1\n\
 HostKey {}\n\
 PidFile {}\n\
@@ -1303,7 +1314,7 @@ fn run_openssh_accept_new(
         .arg("-o")
         .arg(format!(
             "UserKnownHostsFile={}",
-            known_hosts_path.to_string_lossy()
+            openssh_config_path(known_hosts_path)?
         ))
         .arg("-o")
         .arg("UpdateHostKeys=no")
@@ -1321,8 +1332,11 @@ fn run_openssh_accept_new(
         .arg("RequestTTY=no")
         .arg("-o")
         .arg("LogLevel=ERROR")
-        .arg("-i")
-        .arg(&host.private_key_path)
+        .arg("-o")
+        .arg(format!(
+            "IdentityFile={}",
+            openssh_config_path(Path::new(&host.private_key_path))?
+        ))
         .arg("-p")
         .arg(host.port.to_string())
         .arg(destination)
@@ -2538,4 +2552,354 @@ fn native_sftp_reports_a_failed_command_as_an_error() {
         message.contains("No such file") || message.contains("not found"),
         "the error names the reason: {message}"
     );
+}
+
+#[cfg(unix)]
+const SPACED_PATHS_CHILD: &str = "TERMSNIP_SPACED_PATHS_CHILD";
+
+/// The app data folder and a key's folder can both contain spaces. Runs the
+/// control session (transfers, snippets, tunnels) and a jump connection with
+/// real OpenSSH and checks that both use exactly those files.
+///
+/// The app publishes the durable store's path once per process, and another
+/// test needs it unpublished, so the body runs in a child test process.
+#[cfg(unix)]
+#[test]
+#[ignore = "requires an unsandboxed localhost sshd runtime"]
+fn openssh_sessions_use_files_in_folders_with_spaces() {
+    if env::var_os(SPACED_PATHS_CHILD).is_none() {
+        let output = Command::new(env::current_exe().expect("test executable should resolve"))
+            .arg("openssh_sessions_use_files_in_folders_with_spaces")
+            .args(["--ignored", "--nocapture"])
+            .env(SPACED_PATHS_CHILD, "1")
+            .output()
+            .expect("child test process should run");
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let fixture = NativeTransportFixture::new();
+    let store = SharedNativeHostKeyStore::new(
+        NativeHostKeyStore::new(&fixture._root.join("Application Support"))
+            .expect("store should be created"),
+    );
+    crate::native_host_keys::publish_durable_host_keys(store.clone());
+
+    let key_dir = fixture._root.join("Key Files");
+    fs::create_dir_all(&key_dir).expect("key folder should be created");
+    let key_path = key_dir.join("100% \"mine\"");
+    generate_keypair(&key_path, "ed25519", None);
+    let public_key =
+        fs::read(key_dir.join("100% \"mine\".pub")).expect("public key should be readable");
+    for server in ["jump-sshd", "target-sshd"] {
+        fs::write(
+            fixture._root.join(server).join("authorized_keys"),
+            &public_key,
+        )
+        .expect("authorized_keys should be written");
+    }
+
+    let unpinned = |host: &BackendHostConnection| BackendHostConnection {
+        host_key_policy: Some("allowUnknown".to_string()),
+        known_host_algorithm: None,
+        known_host_public_key: None,
+        passphrase: String::new(),
+        private_key_path: key_path.to_string_lossy().into_owned(),
+        ..host.clone()
+    };
+    let direct = unpinned(&fixture.direct_host);
+    let jump = unpinned(
+        fixture
+            .jump_target_host
+            .jump_host
+            .as_deref()
+            .expect("fixture should have a jump host"),
+    );
+    let mut through_jump = unpinned(&fixture.jump_target_host);
+    through_jump.jump_host = Some(Box::new(jump.clone()));
+
+    for host in [&direct, &through_jump] {
+        let output = with_native_ssh_control_session(host, &next_native_session_id(), |context| {
+            run_native_ssh_command(context, "printf SPACED_PATHS_OK")
+        })
+        .expect("a session using files in folders with spaces should connect");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("SPACED_PATHS_OK"));
+    }
+
+    // The app's own reader finds what OpenSSH recorded, for both servers.
+    for (host, server) in [(&direct, "target-sshd"), (&jump, "jump-sshd")] {
+        let (algorithm, key) =
+            parse_public_key(&fixture._root.join(server).join("ssh_host_ed25519_key.pub"));
+        assert_eq!(
+            store.verify_or_pin(&known_hosts_host_pattern(host), &algorithm, &key),
+            Ok(HostKeyVerdict::Matches),
+            "{server} should already be recorded in the app's known_hosts file"
+        );
+    }
+    assert!(!fixture._root.join("Application").exists());
+
+    // A server whose key has changed since is refused, at either position.
+    for (changed, server) in [(&direct, "jump-sshd"), (&jump, "target-sshd")] {
+        let (algorithm, key) =
+            parse_public_key(&fixture._root.join(server).join("ssh_host_ed25519_key.pub"));
+        fs::write(
+            store.path(),
+            format!("{} {algorithm} {key}\n", known_hosts_host_pattern(changed)),
+        )
+        .expect("the recorded key should be replaced");
+        assert!(
+            answering_port(&through_jump).is_err(),
+            "a different key recorded for {} should stop the connection",
+            known_hosts_host_pattern(changed)
+        );
+    }
+}
+
+/// Runs a command through the shared connection and returns the port of the
+/// server that ran it.
+#[cfg(unix)]
+fn answering_port(host: &BackendHostConnection) -> Result<String, String> {
+    let output = with_native_ssh_control_session(host, &next_native_session_id(), |context| {
+        run_native_ssh_command(context, "printf 'port=%s;' \"${SSH_CONNECTION##* }\"")
+    })?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    stdout
+        .split_once("port=")
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map(|(port, _)| port.to_string())
+        .ok_or_else(|| format!("no server answered: {stdout}"))
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires an unsandboxed localhost sshd runtime"]
+fn commands_through_a_jump_host_run_on_the_final_host() {
+    let fixture = NativeTransportFixture::new();
+    let host = &fixture.jump_target_host;
+    let jump = host
+        .jump_host
+        .as_deref()
+        .expect("fixture should have a jump host");
+
+    for _ in 0..3 {
+        assert_eq!(answering_port(host), Ok(host.port.to_string()));
+    }
+
+    let mut other_target_key = host.clone();
+    other_target_key.known_host_public_key = jump.known_host_public_key.clone();
+    assert!(answering_port(&other_target_key).is_err());
+
+    let mut other_jump_key = host.clone();
+    other_jump_key.jump_host = Some(Box::new(BackendHostConnection {
+        known_host_public_key: host.known_host_public_key.clone(),
+        ..jump.clone()
+    }));
+    assert!(answering_port(&other_jump_key).is_err());
+}
+
+#[cfg(unix)]
+const HOST_CERTIFICATE_CHILD: &str = "TERMSNIP_HOST_CERTIFICATE_CHILD";
+
+/// A server that offers a host certificate, besides its key or alone, is known
+/// by its key, so the terminal and OpenSSH agree whichever of them connects
+/// first. In a child process for the same reason as the test above.
+#[cfg(unix)]
+#[test]
+#[ignore = "requires an unsandboxed localhost sshd runtime"]
+fn a_server_with_a_host_certificate_connects_both_ways() {
+    if env::var_os(HOST_CERTIFICATE_CHILD).is_none() {
+        let output = Command::new(env::current_exe().expect("test executable should resolve"))
+            .arg("a_server_with_a_host_certificate_connects_both_ways")
+            .args(["--ignored", "--nocapture"])
+            .env(HOST_CERTIFICATE_CHILD, "1")
+            .output()
+            .expect("child test process should run");
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let fixture = NativeTransportFixture::new();
+    let store = SharedNativeHostKeyStore::new(
+        NativeHostKeyStore::new(&fixture._root.join("app-data")).expect("store"),
+    );
+    crate::native_host_keys::publish_durable_host_keys(store.clone());
+    let authority = fixture._root.join("authority");
+    generate_keypair(&authority, "ed25519", None);
+
+    // The kind of key with a certificate, the only name offered if any, and the
+    // server's other keys, which have none.
+    let servers: [(&str, Option<&str>, &[&str]); 7] = [
+        ("ed25519", None, &[]),
+        ("rsa", None, &[]),
+        ("ed25519", Some("ssh-ed25519-cert-v01@openssh.com"), &[]),
+        ("rsa", Some("rsa-sha2-512-cert-v01@openssh.com"), &[]),
+        (
+            "ecdsa",
+            Some("ecdsa-sha2-nistp256-cert-v01@openssh.com"),
+            &[],
+        ),
+        ("rsa", None, &["ed25519", "ecdsa"]),
+        ("ecdsa", None, &["ed25519", "rsa"]),
+    ];
+    for (index, (key_type, only, other_types)) in servers.into_iter().enumerate() {
+        let server = fixture._root.join(format!("certificate-{index}"));
+        fs::create_dir(&server).expect("server folder");
+        let host_key = server.join("host_key");
+        generate_keypair(&host_key, key_type, None);
+        let signed = Command::new("/usr/bin/ssh-keygen")
+            .args(["-q", "-h", "-I", "fixture", "-n", "127.0.0.1", "-s"])
+            .arg(&authority)
+            .arg(server.join("host_key.pub"))
+            .output()
+            .expect("ssh-keygen should run");
+        assert!(signed.status.success(), "{signed:?}");
+        let certificate = server.join("host_key-cert.pub");
+        let mut extra_config = format!("HostCertificate {}\n", certificate.to_string_lossy());
+        if let Some(algorithm) = only {
+            extra_config.push_str(&format!("HostKeyAlgorithms {algorithm}\n"));
+        }
+        let mut other_keys = Vec::new();
+        for other_type in other_types {
+            let path = server.join(format!("other_{other_type}"));
+            generate_keypair(&path, other_type, None);
+            extra_config.push_str(&format!("HostKey {}\n", path.to_string_lossy()));
+            other_keys.push(parse_public_key(&path.with_extension("pub")));
+        }
+        let port = reserve_port();
+        let _sshd = spawn_sshd_with(
+            &server,
+            port,
+            &fixture.direct_host.username,
+            &fixture._root.join("target-sshd/authorized_keys"),
+            &host_key,
+            &extra_config,
+        );
+
+        let (algorithm, key) = parse_public_key(&server.join("host_key.pub"));
+        let unapproved = BackendHostConnection {
+            host_key_policy: Some("allowUnknown".to_string()),
+            known_host_algorithm: None,
+            known_host_public_key: None,
+            port: u32::from(port),
+            ..fixture.direct_host.clone()
+        };
+        let approved = BackendHostConnection {
+            known_host_algorithm: Some(algorithm.clone()),
+            known_host_public_key: Some(key.clone()),
+            ..unapproved.clone()
+        };
+        let terminal = |host: &BackendHostConnection| {
+            connect_native_session(host, &store)
+                .map(|_| ())
+                .map_err(|error| error.message)
+        };
+        let openssh = |host: &BackendHostConnection| {
+            with_native_ssh_control_session(host, &next_native_session_id(), |context| {
+                run_native_ssh_command(context, "true").map(|_| ())
+            })
+        };
+
+        for terminal_first in [true, false] {
+            fs::write(store.path(), "").expect("empty list");
+            if terminal_first {
+                terminal(&unapproved).expect("terminal first");
+                openssh(&unapproved).expect("then OpenSSH");
+            } else {
+                openssh(&unapproved).expect("OpenSSH first");
+                terminal(&unapproved).expect("then the terminal");
+            }
+            assert_eq!(
+                fs::read_to_string(store.path()).expect("list"),
+                format!(
+                    "{} {algorithm} {key}\n",
+                    known_hosts_host_pattern(&unapproved)
+                )
+            );
+        }
+
+        // The server's other keys, recorded or approved.
+        for (algorithm, key) in &other_keys {
+            let pattern = known_hosts_host_pattern(&unapproved);
+            fs::write(store.path(), format!("{pattern} {algorithm} {key}\n")).expect("list");
+            let approved = BackendHostConnection {
+                known_host_algorithm: Some(algorithm.clone()),
+                known_host_public_key: Some(key.clone()),
+                ..unapproved.clone()
+            };
+            for host in [&unapproved, &approved] {
+                terminal(host).expect(algorithm);
+            }
+        }
+
+        // Recorded by certificate in an earlier version.
+        let pattern = known_hosts_host_pattern(&unapproved);
+        let (_, blob) = parse_public_key(&certificate);
+        fs::write(store.path(), format!("{pattern} unknown {blob}\n")).expect("old list");
+        terminal(&unapproved).expect("the terminal reads the old record");
+        openssh(&unapproved).expect("and so does OpenSSH");
+
+        // Another key than the one recorded or approved. Most of these servers
+        // have no key of that kind at all.
+        let (other_algorithm, other_key) = parse_public_key(&PathBuf::from(format!(
+            "{}.pub",
+            authority.to_string_lossy()
+        )));
+        fs::write(
+            store.path(),
+            format!("{pattern} {other_algorithm} {other_key}\n"),
+        )
+        .expect("changed list");
+        let changed = BackendHostConnection {
+            known_host_algorithm: Some(other_algorithm),
+            known_host_public_key: Some(other_key),
+            ..unapproved.clone()
+        };
+        for host in [&unapproved, &changed] {
+            let error = terminal(host).expect_err("a changed key is refused");
+            assert!(
+                error.contains("Host key verification failed")
+                    || error.contains("Trusted host key mismatch"),
+                "{error}"
+            );
+            openssh(host).expect_err("a changed key is refused by OpenSSH");
+        }
+        terminal(&approved).expect("an approved key connects in the terminal");
+        openssh(&approved).expect("an approved key connects with OpenSSH");
+
+        // Installing a key makes the same decision. This one cannot sign in, so
+        // it gets no further than that. Last, as sshd soon turns away an address
+        // that fails to sign in.
+        let install = |host: &BackendHostConnection| {
+            let private_key_path = authority.to_string_lossy().into_owned();
+            let request = CopyKeyToHostRequest {
+                private_key_path: private_key_path.clone(),
+                host: BackendHostConnection {
+                    private_key_path,
+                    ..host.clone()
+                },
+            };
+            match copy_key_to_host_blocking(&request, &store).failure {
+                Some(CopyKeyToHostFailure::RemoteCommandFailed {
+                    command: RemoteCommandFailure::SshFailed { stage },
+                    ..
+                }) => stage,
+                _ => panic!("the key should not be installed"),
+            }
+        };
+        assert_eq!(install(&unapproved), SshFailureStage::HostKeyVerification);
+        for (algorithm, key) in &other_keys {
+            fs::write(store.path(), format!("{pattern} {algorithm} {key}\n")).expect("list");
+            assert_eq!(install(&unapproved), SshFailureStage::Authentication);
+        }
+    }
 }

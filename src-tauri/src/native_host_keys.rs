@@ -36,7 +36,8 @@
 //! failure rather than a silent re-pin, which is the right way round — but it is
 //! why the malformed-store error names the file and the recovery.
 
-use std::collections::HashMap;
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -93,15 +94,16 @@ pub(crate) type SharedNativeHostKeyStore = Arc<NativeHostKeyStore>;
 /// file rather than checking keys itself. Threading the store through the five
 /// jump/mosh helper signatures and their 19 call sites purely to carry that
 /// constant would be churn, so the resolved path is published once at setup.
-static DURABLE_KNOWN_HOSTS: OnceLock<PathBuf> = OnceLock::new();
+static DURABLE_HOST_KEYS: OnceLock<SharedNativeHostKeyStore> = OnceLock::new();
 
-/// Publish the durable store path. Called once from Tauri setup; later calls are
+/// Publish the durable store. Called once from Tauri setup; later calls are
 /// ignored, so a test or a second init cannot repoint trust state at runtime.
-pub(crate) fn publish_durable_known_hosts_path(path: PathBuf) {
-    let _ = DURABLE_KNOWN_HOSTS.set(path);
+pub(crate) fn publish_durable_host_keys(store: SharedNativeHostKeyStore) {
+    let _ = DURABLE_HOST_KEYS.set(store);
 }
 
-/// The durable `known_hosts` path.
+/// The durable `known_hosts` path, once it is ready for OpenSSH to check
+/// `host_pattern` against it (see `NativeHostKeyStore::path_for_openssh`).
 ///
 /// #151 slice 3: this is an error rather than an `Option` with a fallback. It
 /// used to fall back to the per-session file, which is the very thing that made
@@ -109,10 +111,120 @@ pub(crate) fn publish_durable_known_hosts_path(path: PathBuf) {
 /// defect slice 2 fixed, in exactly the case where something had already gone
 /// wrong. Refusing is the fail-closed direction, and it guards the consequence
 /// no matter where publication moves to.
-pub(crate) fn durable_known_hosts_path() -> Result<&'static PathBuf, String> {
-    DURABLE_KNOWN_HOSTS.get().ok_or_else(|| {
-        "durable SSH host-key state was never initialised; refusing to connect".to_string()
-    })
+pub(crate) fn durable_known_hosts_path(host_pattern: &str) -> Result<&'static Path, String> {
+    DURABLE_HOST_KEYS
+        .get()
+        .ok_or_else(|| {
+            "durable SSH host-key state was never initialised; refusing to connect".to_string()
+        })?
+        .path_for_openssh(host_pattern)
+}
+
+/// The records of the store by host, in lower case like the patterns looked up.
+struct HostKeyRecords {
+    by_host: HashMap<String, (String, String)>,
+    /// Hosts recorded with more than one key.
+    ambiguous: HashSet<String>,
+    /// Hosts whose key is cut short, with the line it is on.
+    incomplete: HashMap<String, usize>,
+    /// Hosts whose key is recorded only inside a certificate.
+    certificates: HashSet<String>,
+}
+
+/// The name for a key of a type that this app does not know. Earlier versions
+/// also recorded host certificates under it.
+pub(crate) const UNKNOWN_ALGORITHM: &str = "unknown";
+
+/// A list that revokes keys is not used: only approved keys count then.
+fn refuse_revocations(path: &Path, contents: &str) -> Result<(), String> {
+    let revocation = contents
+        .lines()
+        .position(|line| line.split_whitespace().next() == Some("@revoked"));
+    match revocation {
+        Some(index) => Err(format!(
+            "The host-key list at {} revokes a key at line {}, and this app does not check \
+             revoked keys, so it connects only to hosts with an approved key. Scan and trust \
+             this host in Keys, or remove that line.",
+            path.display(),
+            index + 1
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The next length-prefixed part, or `None` when it is not all there.
+fn take_part<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (length, after) = rest.split_first_chunk::<4>()?;
+    let (part, after) = after.split_at_checked(u32::from_be_bytes(*length) as usize)?;
+    *rest = after;
+    Some(part)
+}
+
+/// The algorithm and base64 key inside a host certificate. `None` when this is
+/// not a certificate of a known type, or when it ends before the key does.
+///
+/// Only the key counts: who signed the certificate, for which names and until
+/// when is not checked, so a host is trusted by its key as any other. The parts
+/// are the ones libssh2 reads to check the handshake: the type, a nonce, the key.
+pub(crate) fn key_in_certificate(blob: &[u8]) -> Option<(String, String)> {
+    let mut rest = blob;
+    let certificate_type = std::str::from_utf8(take_part(&mut rest)?).ok()?;
+    let algorithm = certificate_type.strip_suffix("-cert-v01@openssh.com")?;
+    let part_count = match algorithm {
+        "ssh-ed25519" => 1,
+        "ssh-rsa" | "ecdsa-sha2-nistp256" | "ecdsa-sha2-nistp384" | "ecdsa-sha2-nistp521" => 2,
+        _ => return None,
+    };
+    take_part(&mut rest)?;
+    let mut parts = vec![algorithm.as_bytes()];
+    for _ in 0..part_count {
+        parts.push(take_part(&mut rest)?);
+    }
+    Some((algorithm.to_string(), encode_parts(&parts)))
+}
+
+fn encode_parts(parts: &[&[u8]]) -> String {
+    let mut blob = Vec::new();
+    for part in parts {
+        blob.extend((part.len() as u32).to_be_bytes());
+        blob.extend(*part);
+    }
+    BASE64_STANDARD.encode(blob)
+}
+
+/// Whether a recorded key is whole: base64 of length-prefixed parts that end
+/// exactly at its end, starting with the algorithm. OpenSSH skips a record whose
+/// key is not, as if the host had none.
+fn is_complete_key(algorithm: &str, key: &str) -> bool {
+    let Ok(blob) = BASE64_STANDARD.decode(key) else {
+        return false;
+    };
+    let mut rest = blob.as_slice();
+    let mut parts = Vec::new();
+    while let Some(part) = take_part(&mut rest) {
+        parts.push(part);
+    }
+    // A key can also be cut exactly between two parts.
+    let has_every_part = match algorithm {
+        "ssh-ed25519" => parts.len() == 2,
+        "ssh-dss" => parts.len() == 5,
+        "sk-ecdsa-sha2-nistp256@openssh.com" => parts.len() == 4,
+        "ssh-rsa" | "sk-ssh-ed25519@openssh.com" => parts.len() == 3,
+        _ if algorithm.starts_with("ecdsa-sha2-") => parts.len() == 3,
+        _ => parts.len() >= 2,
+    };
+    rest.is_empty() && has_every_part && parts[0] == algorithm.as_bytes()
+}
+
+/// A whole key for tests, different for each `fill`.
+#[cfg(test)]
+pub(crate) fn sample_key(algorithm: &str, fill: u8) -> String {
+    let body = [fill; 32];
+    let mut parts = vec![algorithm.as_bytes(), &body];
+    if algorithm != "ssh-ed25519" {
+        parts.push(&[7; 32]);
+    }
+    encode_parts(&parts)
 }
 
 impl NativeHostKeyStore {
@@ -170,13 +282,61 @@ impl NativeHostKeyStore {
         if algorithm.trim().is_empty() || presented.trim().is_empty() {
             return Err("SSH server presented an unusable host key".to_string());
         }
+        let _guard = self.lock_in_process();
+
+        // Held across load-decide-append so a second app instance cannot
+        // interleave. `ssh` does not take this lock and cannot be made to —
+        // see the module header for what that leaves open.
+        let _file_lock = self.lock_across_processes()?;
+
+        let host_pattern = host_pattern.to_ascii_lowercase();
+        let records = self.records_for(&host_pattern)?;
+        match records.by_host.get(&host_pattern) {
+            Some((_, pinned)) if pinned == presented => Ok(HostKeyVerdict::Matches),
+            Some((_, pinned)) => Ok(HostKeyVerdict::Mismatch {
+                pinned: pinned.clone(),
+            }),
+            None => {
+                // Written BEFORE the caller authenticates, so a crash between
+                // pinning and auth leaves the key pinned rather than unpinned.
+                self.append_pin(&host_pattern, algorithm, presented)?;
+                Ok(HostKeyVerdict::Pinned)
+            }
+        }
+    }
+
+    /// The records to decide about a host with, earlier ones included. When those
+    /// cannot be added, only a host that already has a record can go on.
+    fn records_for(&self, host_pattern: &str) -> Result<HostKeyRecords, String> {
+        let mut records = self.load()?;
+        let earlier = self.read_earlier_records();
+        if let Ok(Some((path, contents))) = &earlier {
+            refuse_revocations(path, contents)?;
+        }
+        let is_listed = records.by_host.contains_key(host_pattern);
+        let added = earlier.and_then(|earlier| match earlier {
+            Some((_, contents)) => self.add_earlier_records(&mut records, &contents),
+            None => Ok(0),
+        });
+        if !is_listed {
+            added.map_err(|error| {
+                format!(
+                    "Host keys saved by an earlier version could not be added to the app's list: \
+                     {error}. Correct that and connect again, or scan and trust this host in Keys."
+                )
+            })?;
+        }
+        Ok(records)
+    }
+
+    fn lock_in_process(&self) -> std::sync::MutexGuard<'_, ()> {
         // #151 slice 3: a poisoned mutex used to fail every later connection
         // until restart. This guard protects `()`, not an in-memory copy of the
         // trust state — a panic cannot leave it half-mutated, and every verdict
         // below is still re-derived from the file under the cross-process lock.
         // So poisoning carries no security signal here, and refusing forever was
         // a self-inflicted outage rather than a safety measure.
-        let _guard = match self.guard.lock() {
+        match self.guard.lock() {
             Ok(guard) => guard,
             Err(poisoned) => {
                 eprintln!(
@@ -186,25 +346,6 @@ impl NativeHostKeyStore {
                 let guard = poisoned.into_inner();
                 self.guard.clear_poison();
                 guard
-            }
-        };
-
-        // Held across load-decide-append so a second app instance cannot
-        // interleave. `ssh` does not take this lock and cannot be made to —
-        // see the module header for what that leaves open.
-        let _file_lock = self.lock_across_processes()?;
-
-        let records = self.load()?;
-        match records.get(host_pattern) {
-            Some((_, pinned)) if pinned == presented => Ok(HostKeyVerdict::Matches),
-            Some((_, pinned)) => Ok(HostKeyVerdict::Mismatch {
-                pinned: pinned.clone(),
-            }),
-            None => {
-                // Written BEFORE the caller authenticates, so a crash between
-                // pinning and auth leaves the key pinned rather than unpinned.
-                self.append_pin(host_pattern, algorithm, presented)?;
-                Ok(HostKeyVerdict::Pinned)
             }
         }
     }
@@ -235,10 +376,152 @@ impl NativeHostKeyStore {
         Ok(file)
     }
 
-    fn load(&self) -> Result<HashMap<String, (String, String)>, String> {
+    /// Where earlier versions recorded host keys for connections made through
+    /// OpenSSH: the store's path up to its first space. `None` when the path has
+    /// no space, because then it was this same file.
+    fn earlier_records_path(&self) -> Option<PathBuf> {
+        let path = self.path.to_str()?;
+        let (earlier, _) = path.split_once([' ', '\t'])?;
+        Some(PathBuf::from(earlier))
+    }
+
+    /// The file that earlier versions recorded host keys in, and what it holds.
+    /// `None` when there is none, or when its records were added already.
+    fn read_earlier_records(&self) -> Result<Option<(PathBuf, String)>, String> {
+        let Some(path) = self.earlier_records_path() else {
+            return Ok(None);
+        };
+        if self.imported_marker().exists() {
+            return Ok(None);
+        }
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+        let contents = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let contents = String::from_utf8_lossy(&contents).into_owned();
+        Ok(Some((path, contents)))
+    }
+
+    fn imported_marker(&self) -> PathBuf {
+        self.path.with_file_name("known_hosts.imported")
+    }
+
+    /// Add the host keys that earlier versions recorded elsewhere, so hosts first
+    /// seen by those versions are still checked. Returns how many were added.
+    ///
+    /// The earlier file is only read. A host already in this store keeps its
+    /// record, and lines that are not plain records are skipped. This happens
+    /// once: afterwards, removing a record from the store has to stay effective.
+    /// Until it has succeeded, no host is accepted on first use.
+    fn add_earlier_records(
+        &self,
+        records: &mut HostKeyRecords,
+        contents: &str,
+    ) -> Result<usize, String> {
+        let mut added = 0;
+        for line in contents.lines() {
+            let mut fields = line.split_whitespace();
+            let (Some(hosts), Some(algorithm), Some(key)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            // OpenSSH skips a record whose key is cut short, and a line with a
+            // pattern does not name each host it is about.
+            if hosts.starts_with(['#', '@', '|'])
+                || hosts.contains(['*', '?', '!'])
+                || !is_complete_key(algorithm, key)
+            {
+                continue;
+            }
+            for host in hosts.split(',').filter(|host| !host.is_empty()) {
+                let host = host.to_ascii_lowercase();
+                if records.by_host.contains_key(&host) {
+                    continue;
+                }
+                self.append_pin(&host, algorithm, key)?;
+                records
+                    .by_host
+                    .insert(host, (algorithm.to_string(), key.to_string()));
+                added += 1;
+            }
+        }
+        let done_path = self.imported_marker();
+        fs::write(&done_path, "").map_err(|error| format!("{}: {error}", done_path.display()))?;
+        Ok(added)
+    }
+
+    /// The kind of key recorded for a host, to ask the server for it. `None` when
+    /// there is none or the list is not usable, which `verify_or_pin` reports.
+    pub(crate) fn recorded_algorithm(&self, host_pattern: &str) -> Option<String> {
+        let _guard = self.lock_in_process();
+        let _file_lock = self.lock_across_processes().ok()?;
+        let name = host_pattern.to_ascii_lowercase();
+        let mut records = self.records_for(&name).ok()?;
+        records
+            .by_host
+            .remove(&name)
+            .map(|(algorithm, _)| algorithm)
+    }
+
+    /// The store's path for OpenSSH, which reads and extends the file itself.
+    /// An error when the file could not give one clear answer for the host.
+    fn path_for_openssh(&self, host_pattern: &str) -> Result<&Path, String> {
+        let _guard = self.lock_in_process();
+        let _file_lock = self.lock_across_processes()?;
+        let name = host_pattern.to_ascii_lowercase();
+        let records = self.records_for(&name)?;
+        if let Some(line) = records.incomplete.get(&name) {
+            return Err(self.malformed_at(*line));
+        }
+        if records.ambiguous.contains(&name) {
+            return Err(format!(
+                "The app's host-key list at {} has different keys for {host_pattern}. Remove the \
+                 outdated line and connect again, or scan and trust this host in Keys.",
+                self.path.display()
+            ));
+        }
+        // OpenSSH does not read the key inside the certificate.
+        if let Some((algorithm, key)) = records
+            .by_host
+            .get(&name)
+            .filter(|_| records.certificates.contains(&name))
+        {
+            self.append_pin(&name, algorithm, key)?;
+        }
+        Ok(self.path())
+    }
+
+    fn malformed_at(&self, line: usize) -> String {
+        format!(
+            "the SSH host-key store at {} is malformed at line {line}; refusing to \
+             authenticate. Remove that line, or delete the file to re-pin from \
+             scratch, then reconnect.",
+            self.path.display()
+        )
+    }
+
+    /// The last record for a host counts, unless it only spells the host
+    /// differently: earlier versions could record one server under two
+    /// spellings, and then the key seen first stays the trusted one.
+    fn load(&self) -> Result<HostKeyRecords, String> {
+        let mut records = HashMap::new();
+        let mut ambiguous = HashSet::new();
+        let mut incomplete = HashMap::new();
+        let mut certificates = HashSet::new();
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(HostKeyRecords {
+                    by_host: records,
+                    ambiguous,
+                    incomplete,
+                    certificates,
+                })
+            }
             Err(error) => return Err(format!("could not read the SSH host-key store: {error}")),
         };
         if !metadata.is_file() {
@@ -252,7 +535,8 @@ impl NativeHostKeyStore {
 
         let contents = fs::read_to_string(&self.path)
             .map_err(|error| format!("could not read the SSH host-key store: {error}"))?;
-        let mut records = HashMap::new();
+        refuse_revocations(&self.path, &contents)?;
+        let mut spellings: HashMap<String, String> = HashMap::new();
         for (index, line) in contents.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -261,20 +545,45 @@ impl NativeHostKeyStore {
             let mut fields = line.split_whitespace();
             match (fields.next(), fields.next(), fields.next()) {
                 (Some(host), Some(algorithm), Some(key)) => {
-                    records.insert(host.to_string(), (algorithm.to_string(), key.to_string()));
+                    let name = host.to_ascii_lowercase();
+                    let certified = (algorithm == UNKNOWN_ALGORITHM)
+                        .then(|| BASE64_STANDARD.decode(key).ok())
+                        .flatten()
+                        .and_then(|blob| key_in_certificate(&blob));
+                    let (algorithm, key) = match &certified {
+                        Some((algorithm, key)) => (algorithm.as_str(), key.as_str()),
+                        None => (algorithm, key),
+                    };
+                    if certified.is_some() {
+                        certificates.insert(name.clone());
+                    } else {
+                        certificates.remove(&name);
+                    }
+                    if !is_complete_key(algorithm, key) {
+                        incomplete.insert(name.clone(), index + 1);
+                    }
+                    if records
+                        .get(&name)
+                        .is_some_and(|(_, known): &(String, String)| known != key)
+                    {
+                        ambiguous.insert(name.clone());
+                    }
+                    let spelling = spellings
+                        .entry(name.clone())
+                        .or_insert_with(|| host.to_string());
+                    if spelling == host {
+                        records.insert(name, (algorithm.to_string(), key.to_string()));
+                    }
                 }
-                _ => {
-                    return Err(format!(
-                        "the SSH host-key store at {} is malformed at line {}; refusing to \
-                         authenticate. Remove that line, or delete the file to re-pin from \
-                         scratch, then reconnect.",
-                        self.path.display(),
-                        index + 1
-                    ))
-                }
+                _ => return Err(self.malformed_at(index + 1)),
             }
         }
-        Ok(records)
+        Ok(HostKeyRecords {
+            by_host: records,
+            ambiguous,
+            incomplete,
+            certificates,
+        })
     }
 
     /// Append one record. Never rewrites a line it did not author, so a pin that
@@ -397,6 +706,14 @@ mod tests {
         let dir = TempRoot::new(label);
         let store = NativeHostKeyStore::new(dir.path()).expect("store");
         (dir, store)
+    }
+
+    fn add_earlier(store: &NativeHostKeyStore) -> Result<usize, String> {
+        let mut records = store.load()?;
+        match store.read_earlier_records()? {
+            Some((_, contents)) => store.add_earlier_records(&mut records, &contents),
+            None => Ok(0),
+        }
     }
 
     /// Non-blank, non-comment records, in file order.
@@ -666,6 +983,322 @@ mod tests {
             reopened.verify_or_pin("example:2222", "ssh-ed25519", "AAAAKEY1"),
             Ok(HostKeyVerdict::Matches)
         );
+    }
+
+    #[test]
+    fn a_host_has_one_record_however_it_is_spelled() {
+        let (_root, store) = temp_store("spelling");
+        fs::write(store.path(), "Web.Example ssh-ed25519 AAAAFIRST\n").expect("seed");
+        for name in ["web.example", "WEB.example", "Web.Example"] {
+            assert_eq!(
+                store.verify_or_pin(name, "ssh-ed25519", "AAAAFIRST"),
+                Ok(HostKeyVerdict::Matches)
+            );
+        }
+        assert_eq!(pin_lines(&store).len(), 1);
+
+        // Two spellings with different keys: the key seen first is the one kept.
+        fs::write(
+            store.path(),
+            "web.example ssh-ed25519 AAAAFIRST\nWeb.Example ssh-ed25519 AAAALATER\n",
+        )
+        .expect("seed");
+        assert_eq!(
+            store.verify_or_pin("Web.Example", "ssh-ed25519", "AAAALATER"),
+            Ok(HostKeyVerdict::Mismatch {
+                pinned: "AAAAFIRST".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn host_keys_recorded_by_earlier_versions_are_added_once() {
+        let root = TempRoot::new("earlier");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        let earlier = root.path().join("App");
+        let ed = |fill| sample_key("ssh-ed25519", fill);
+        let (old, kept, new) = (ed(1), ed(2), ed(3));
+        let far = sample_key("ssh-rsa", 5);
+        let contents = format!(
+            "# note\n\nknown.example ssh-ed25519 {old}\n\
+             Only.Example,192.0.2.7 ssh-ed25519 {kept}\n[far.example]:2222 ssh-rsa {far}\n\
+             torn.example ssh-ed\nbad.example ssh-ed25519 not*base64\n|1|a|b ssh-rsa {far}\n\
+             cut.example ssh-ed25519 {}\nother.example ssh-rsa {kept}\n\
+             *.example,plain.example,!x.example ssh-ed25519 {old}\n\
+             web?.example ssh-ed25519 {old}\n@cert-authority * ssh-ed25519 {old}\n",
+            &kept[..32]
+        );
+        fs::write(&earlier, &contents).expect("earlier file");
+        fs::write(store.path(), format!("known.example ssh-ed25519 {new}\n")).expect("seed");
+
+        assert_eq!(add_earlier(&store), Ok(3));
+        assert_eq!(pin_lines(&store).len(), 4);
+
+        for (host, key) in [
+            ("known.example", &new),
+            ("only.example", &kept),
+            ("192.0.2.7", &kept),
+            ("[far.example]:2222", &far),
+        ] {
+            assert_eq!(
+                store.verify_or_pin(host, "ssh-ed25519", key),
+                Ok(HostKeyVerdict::Matches),
+                "{host}"
+            );
+            assert!(matches!(
+                store.verify_or_pin(host, "ssh-ed25519", "AAAACHANGED"),
+                Ok(HostKeyVerdict::Mismatch { .. })
+            ));
+        }
+        assert_eq!(
+            fs::read_to_string(&earlier).expect("earlier file"),
+            contents
+        );
+
+        // A record the user removes later is not brought back.
+        fs::remove_file(store.path()).expect("remove");
+        assert_eq!(add_earlier(&store), Ok(0));
+        assert!(!store.path().exists());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_unreadable_earlier_file_stops_first_use_only() {
+        let root = TempRoot::new("earlier-unreadable");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        let earlier = root.path().join("App");
+        let (kept, known) = (sample_key("ssh-ed25519", 1), sample_key("ssh-ed25519", 2));
+        fs::write(&earlier, format!("earlier.example ssh-ed25519 {kept}\n")).expect("earlier");
+        fs::write(store.path(), format!("known.example ssh-ed25519 {known}\n")).expect("seed");
+        fs::set_permissions(&earlier, fs::Permissions::from_mode(0o000)).expect("permissions");
+
+        for refused in [
+            store
+                .verify_or_pin("earlier.example", "ssh-ed25519", "AAAACHANGED")
+                .map(|_| ()),
+            store.path_for_openssh("earlier.example").map(|_| ()),
+        ] {
+            let error = refused.expect_err("first use should be refused");
+            assert!(error.contains(&earlier.display().to_string()), "{error}");
+            assert!(
+                error.contains("scan and trust this host in Keys"),
+                "{error}"
+            );
+        }
+        assert_eq!(
+            store.verify_or_pin("known.example", "ssh-ed25519", &known),
+            Ok(HostKeyVerdict::Matches)
+        );
+        assert_eq!(store.path_for_openssh("known.example"), Ok(store.path()));
+        assert_eq!(pin_lines(&store).len(), 1);
+
+        // It recovers by itself once the file can be read.
+        fs::set_permissions(&earlier, fs::Permissions::from_mode(0o600)).expect("permissions");
+        assert!(matches!(
+            store.verify_or_pin("earlier.example", "ssh-ed25519", "AAAACHANGED"),
+            Ok(HostKeyVerdict::Mismatch { .. })
+        ));
+        assert_eq!(store.path_for_openssh("earlier.example"), Ok(store.path()));
+    }
+
+    #[test]
+    fn openssh_gets_the_store_only_when_every_line_is_readable() {
+        let root = TempRoot::new("torn");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        let whole = sample_key("ssh-ed25519", 1);
+        let earlier = format!("earlier.example ssh-ed25519 {whole}");
+        fs::write(root.path().join("App"), format!("{earlier}\n")).expect("earlier file");
+        fs::write(store.path(), "torn.example ssh-ed\n").expect("seed");
+
+        let error = store
+            .path_for_openssh("earlier.example")
+            .expect_err("a torn line should be refused");
+        assert!(error.contains("malformed at line 1"), "{error}");
+        assert!(error.contains("Remove that line"), "{error}");
+
+        fs::write(store.path(), "").expect("repair");
+        assert_eq!(store.path_for_openssh("earlier.example"), Ok(store.path()));
+        assert_eq!(pin_lines(&store), [earlier]);
+
+        // A key cut short, a key of another type and one that is not base64.
+        let rsa = sample_key("ssh-rsa", 1);
+        let blob = BASE64_STANDARD.decode(&rsa).expect("sample key");
+        let two_parts = BASE64_STANDARD.encode(&blob[..blob.len() - 36]);
+        for (algorithm, key) in [
+            ("ssh-ed25519", &whole[..32]),
+            ("ssh-ed25519", &whole[..whole.len() - 1]),
+            // The end of the first part, and the end of the second.
+            ("ssh-rsa", "AAAAB3NzaC1yc2E="),
+            ("ssh-rsa", &two_parts),
+            ("ssh-ed25519", &rsa),
+            ("ssh-ed25519", "not*base64"),
+        ] {
+            fs::write(
+                store.path(),
+                format!("# note\nWeb.example {algorithm} {key}\n"),
+            )
+            .expect("seed");
+            let error = store
+                .path_for_openssh("web.example")
+                .expect_err("an incomplete key should be refused");
+            assert!(error.contains("malformed at line 2"), "{error}");
+            // It says nothing about other hosts.
+            assert_eq!(store.path_for_openssh("other.example"), Ok(store.path()));
+        }
+    }
+
+    #[test]
+    fn a_list_that_revokes_a_key_is_not_used() {
+        let root = TempRoot::new("revoked");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        let earlier = root.path().join("App");
+        let key = sample_key("ssh-ed25519", 1);
+        let listed = format!("known.example ssh-ed25519 {key}\n");
+        let revoking = format!("{listed}\n@revoked * ssh-ed25519 AAAA\n");
+
+        for (path, list, earlier_list) in [
+            (store.path(), &revoking, &listed),
+            (earlier.as_path(), &listed, &revoking),
+        ] {
+            fs::write(store.path(), list).expect("app list");
+            fs::write(&earlier, earlier_list).expect("earlier list");
+            for host in ["known.example", "new.example"] {
+                for refused in [
+                    store.verify_or_pin(host, "ssh-ed25519", &key).map(|_| ()),
+                    store.path_for_openssh(host).map(|_| ()),
+                ] {
+                    let error = refused.expect_err("only approved hosts can connect");
+                    let place = format!("{} revokes a key at line 3", path.display());
+                    assert!(error.contains(&place), "{error}");
+                }
+            }
+            assert_eq!(
+                &fs::read_to_string(store.path()).expect("app list"),
+                list,
+                "nothing is copied"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recorded_certificate_counts_as_the_key_inside_it() {
+        let (_root, store) = temp_store("certificate");
+        let key = sample_key("ssh-ed25519", 1);
+        let certificate = sample_certificate("ssh-ed25519", &[&[1; 32]]);
+        fs::write(
+            store.path(),
+            format!(
+                "Web.example unknown {}\n",
+                BASE64_STANDARD.encode(certificate)
+            ),
+        )
+        .expect("seed");
+        assert_eq!(
+            store.verify_or_pin("web.example", "ssh-ed25519", &key),
+            Ok(HostKeyVerdict::Matches)
+        );
+        assert_eq!(
+            store.verify_or_pin("web.example", "ssh-ed25519", &sample_key("ssh-ed25519", 2)),
+            Ok(HostKeyVerdict::Mismatch {
+                pinned: key.clone()
+            })
+        );
+        assert_eq!(pin_lines(&store).len(), 1);
+
+        // OpenSSH needs the key itself, once.
+        for _ in 0..2 {
+            assert_eq!(store.path_for_openssh("web.example"), Ok(store.path()));
+        }
+        assert_eq!(
+            pin_lines(&store)[1..],
+            [format!("web.example ssh-ed25519 {key}")]
+        );
+
+        fs::write(store.path(), "web.example unknown AAAACERT\n").expect("seed");
+        assert!(store.path_for_openssh("web.example").is_err());
+    }
+
+    /// A certificate for this key, with more after it as real ones have.
+    fn sample_certificate(algorithm: &str, key: &[&[u8]]) -> Vec<u8> {
+        let name = format!("{algorithm}-cert-v01@openssh.com");
+        let mut parts: Vec<&[u8]> = vec![name.as_bytes(), &[9; 32]];
+        parts.extend(key);
+        parts.push(b"more");
+        BASE64_STANDARD
+            .decode(encode_parts(&parts))
+            .expect("sample certificate")
+    }
+
+    #[test]
+    fn a_certificate_gives_the_whole_key_inside_it_or_nothing() {
+        let (one, two): (&[u8], &[u8]) = (&[1; 32], &[2; 65]);
+        for (algorithm, key) in [
+            ("ssh-ed25519", vec![one]),
+            ("ssh-rsa", vec![one, two]),
+            ("ecdsa-sha2-nistp256", vec![one, two]),
+            ("ecdsa-sha2-nistp384", vec![one, two]),
+            ("ecdsa-sha2-nistp521", vec![one, two]),
+        ] {
+            let certificate = sample_certificate(algorithm, &key);
+            let (found, plain) = key_in_certificate(&certificate).expect(algorithm);
+            assert_eq!(found, algorithm);
+            assert!(is_complete_key(algorithm, &plain), "{algorithm}");
+            let mut parts = vec![algorithm.as_bytes()];
+            parts.extend(&key);
+            assert_eq!(plain, encode_parts(&parts), "{algorithm}");
+
+            let end_of_key = certificate.len() - "more".len() - 4;
+            for length in 0..end_of_key {
+                assert_eq!(key_in_certificate(&certificate[..length]), None, "{length}");
+            }
+        }
+        for algorithm in [
+            "ssh-dss",
+            "sk-ssh-ed25519",
+            "sk-ecdsa-sha2-nistp256",
+            "ssh-later",
+        ] {
+            let certificate = sample_certificate(algorithm, &[one, two, one, two]);
+            assert_eq!(key_in_certificate(&certificate), None, "{algorithm}");
+        }
+        let plain = BASE64_STANDARD
+            .decode(sample_key("ssh-ed25519", 1))
+            .expect("key");
+        assert_eq!(key_in_certificate(&plain), None);
+    }
+
+    #[test]
+    fn openssh_does_not_choose_between_two_keys_for_a_host() {
+        let (_root, store) = temp_store("two-keys");
+        let (first, later) = (sample_key("ssh-ed25519", 1), sample_key("ssh-ed25519", 2));
+        fs::write(
+            store.path(),
+            format!(
+                "web.example ssh-ed25519 {first}\nWeb.Example ssh-ed25519 {later}\n\
+                 same.example ssh-ed25519 {first}\nSame.Example ssh-ed25519 {first}\n"
+            ),
+        )
+        .expect("seed");
+        let error = store
+            .path_for_openssh("WEB.example")
+            .expect_err("two keys should be refused");
+        assert!(error.contains("Remove the outdated line"), "{error}");
+        for host in ["same.example", "other.example"] {
+            assert_eq!(store.path_for_openssh(host), Ok(store.path()), "{host}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_added_without_an_earlier_file() {
+        let root = TempRoot::new("no-earlier");
+        let plain = NativeHostKeyStore::new(&root.path().join("AppData")).expect("store");
+        assert_eq!(add_earlier(&plain), Ok(0));
+
+        let spaced = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        assert_eq!(add_earlier(&spaced), Ok(0));
+        fs::create_dir(root.path().join("App")).expect("a folder of that name");
+        assert_eq!(add_earlier(&spaced), Ok(0));
+        assert!(!spaced.path().exists());
     }
 
     #[test]

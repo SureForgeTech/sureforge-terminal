@@ -59,7 +59,8 @@ There are two records of which host keys to trust, and they are allowed to disag
    reading or writing the pin store, and a difference fails with no fallback to the pin.
 3. Otherwise, if the host's policy is `requireTrusted`, the connection is refused.
 4. Otherwise the pin store decides: an unknown host is pinned, a match connects, and a difference
-   fails with a host-key-mismatch error before credentials are sent.
+   fails with a host-key-mismatch error before credentials are sent. A store with an `@revoked` line
+   is not used, so this step refuses every host until the line is removed.
 
 So the stores can hold different keys for a host without harm. An approved key always wins over a
 stale pin, so re-approving a rebuilt host recovers it, as long as the approved key is the one the

@@ -1017,7 +1017,7 @@ fn build_protocol_runtime_status(protocol: &str) -> ProtocolRuntimeStatusRespons
 /// the generated ssh_config or a spawned client's argv. Without this a
 /// renderer-XSS could put a newline in a hostname/username and inject arbitrary
 /// OpenSSH directives (ProxyCommand / LocalCommand → local code execution); see
-/// build_native_ssh_config, which writes `HostName`/`User` lines verbatim.
+/// build_native_ssh_config, whose `openssh_config_value` refuses them as well.
 fn reject_control_chars(field: &str, value: &str) -> Result<(), String> {
     if value.chars().any(char::is_control) {
         return Err(format!("{field} contains illegal control characters"));
@@ -1057,16 +1057,12 @@ fn validate_network_host(
 /// dash, so nothing legitimate is lost.
 fn validate_telnet_host(host: &BackendHostConnection) -> Result<(), String> {
     validate_network_host(host, false)?;
-
-    if host.hostname.starts_with('-') {
-        return Err("Telnet hostname cannot start with '-'".to_string());
-    }
-
-    Ok(())
+    validate_remote_hostname(&host.hostname)
 }
 
 fn validate_mosh_host(host: &BackendHostConnection) -> Result<(), String> {
     validate_network_host(host, true)?;
+    validate_remote_hostname(&host.hostname)?;
 
     // Mosh passes user@host on to OpenSSH as well as parsing it itself.
     // A leading dash must never turn a saved login into either tool's option.
@@ -1089,7 +1085,7 @@ fn validate_mosh_host(host: &BackendHostConnection) -> Result<(), String> {
     // Defense-in-depth: mirror validate_ssh_host — a mosh host that requires a
     // trusted key must not fall through to the accept-new TOFU branch in
     // build_mosh_ssh_command when no key has been pinned.
-    if host_requires_trusted_key(host) && host.known_host_public_key.is_none() {
+    if approved_host_key(host)?.is_none() && host_requires_trusted_key(host) {
         return Err(format!(
             "Trusted host key required for {}:{} but none was provided. Scan and trust the host first.",
             host.hostname, host.port
@@ -1117,11 +1113,11 @@ fn build_mosh_ssh_command(
         arguments.push("-o".to_string());
         arguments.push(format!(
             "UserKnownHostsFile={}",
-            known_hosts_path.to_string_lossy()
+            openssh_config_path(known_hosts_path)?
         ));
     }
 
-    if host.known_host_public_key.is_some() && host.known_host_algorithm.is_some() {
+    if approved_host_key(host)?.is_some() {
         arguments.push("-o".to_string());
         arguments.push("StrictHostKeyChecking=yes".to_string());
     } else {
@@ -1135,8 +1131,13 @@ fn build_mosh_ssh_command(
 
     if host.auth_method == "privateKey" && !host.private_key_path.trim().is_empty() {
         let private_key_path = validate_connection_identity_key_path(&host.private_key_path)?;
-        arguments.push("-i".to_string());
-        arguments.push(private_key_path.to_string_lossy().into_owned());
+        // Not `-i`: ssh checks that path before it expands `%` tokens and uses
+        // it after, so no spelling of a path containing `%` works there.
+        arguments.push("-o".to_string());
+        arguments.push(format!(
+            "IdentityFile={}",
+            openssh_config_path(&private_key_path)?
+        ));
         arguments.push("-o".to_string());
         arguments.push("IdentitiesOnly=yes".to_string());
     }
@@ -1146,6 +1147,23 @@ fn build_mosh_ssh_command(
         .map(|argument| shell_quote(argument))
         .collect::<Vec<_>>()
         .join(" "))
+}
+
+/// Writes the approved key, if any, to the session folder and builds the ssh
+/// command that uses it. The folder is removed again when either step fails.
+fn stage_mosh_ssh_command(
+    host: &BackendHostConnection,
+    session_dir: Option<&PathBuf>,
+) -> Result<String, String> {
+    session_dir
+        .map(|session_dir| write_native_known_hosts(host, session_dir))
+        .transpose()
+        .and_then(|known_hosts_path| build_mosh_ssh_command(host, known_hosts_path.as_ref()))
+        .inspect_err(|_| {
+            if let Some(session_dir) = session_dir {
+                let _ = fs::remove_dir_all(session_dir);
+            }
+        })
 }
 
 fn build_external_command_session_spec(
@@ -1269,15 +1287,9 @@ fn build_external_command_session_spec(
             } else {
                 None
             };
-            let known_hosts_path = match cleanup_dir.as_ref() {
-                Some(session_dir) => Some(write_native_known_hosts(host, session_dir)?),
-                None => None,
-            };
+            let ssh_command = stage_mosh_ssh_command(host, cleanup_dir.as_ref())?;
             let mut command = CommandBuilder::new(executable);
-            command.arg(format!(
-                "--ssh={}",
-                build_mosh_ssh_command(host, known_hosts_path.as_ref())?
-            ));
+            command.arg(format!("--ssh={ssh_command}"));
             command.arg("--");
             command.arg(format!("{}@{}", host.username, host.hostname));
 
@@ -1582,6 +1594,7 @@ pub(crate) fn validate_ssh_host(host: &BackendHostConnection) -> Result<(), Stri
     }
 
     reject_control_chars("Hostname", &host.hostname)?;
+    validate_remote_hostname(&host.hostname)?;
     reject_control_chars("Username", &host.username)?;
     if !host.private_key_path.trim().is_empty() {
         reject_control_chars("Private key path", &host.private_key_path)?;
@@ -1606,7 +1619,7 @@ pub(crate) fn validate_ssh_host(host: &BackendHostConnection) -> Result<(), Stri
     // Defense-in-depth: refuse to connect when a host requires a trusted key
     // and the renderer did not supply one. Mirrors the Node backend check in
     // apps/desktop/server/backend.mjs createConnectConfig().
-    if host_requires_trusted_key(host) && host.known_host_public_key.is_none() {
+    if approved_host_key(host)?.is_none() && host_requires_trusted_key(host) {
         return Err(format!(
             "Trusted host key required for {}:{} but none was provided. Scan and trust the host first.",
             host.hostname, host.port
@@ -1767,9 +1780,14 @@ fn verify_native_host_key(
     // #475: the algorithm is checked first inside the decision, before the
     // approved-key comparison and the pin store, so neither an earlier approval
     // nor an existing pin lets a refused key through and it is never pinned.
-    let algorithm = host_key_algorithm_name(key_type);
-    let presented = BASE64_STANDARD.encode(actual_key);
-    decide_native_host_key(host, store, algorithm, &presented)
+    let (algorithm, presented) =
+        native_host_keys::key_in_certificate(actual_key).unwrap_or_else(|| {
+            (
+                host_key_algorithm_name(key_type).to_string(),
+                BASE64_STANDARD.encode(actual_key),
+            )
+        });
+    decide_native_host_key(host, store, &algorithm, &presented)
 }
 
 /// The host-key decision once the presented key is known, split out of
@@ -1786,6 +1804,14 @@ fn decide_native_host_key(
         return Err(IpcError::internal(native_host_keys::weak_host_key_message(
             &host.hostname,
             host.port,
+        )));
+    }
+
+    if algorithm == native_host_keys::UNKNOWN_ALGORITHM {
+        return Err(IpcError::internal(format!(
+            "{}:{} offered a type of host key that this app does not support, so the connection \
+             was refused and credentials were not sent.",
+            host.hostname, host.port
         )));
     }
 
@@ -1837,8 +1863,60 @@ fn host_key_algorithm_name(key_type: ssh2::HostKeyType) -> &'static str {
         ssh2::HostKeyType::Ecdsa384 => "ecdsa-sha2-nistp384",
         ssh2::HostKeyType::Ecdsa521 => "ecdsa-sha2-nistp521",
         ssh2::HostKeyType::Ed25519 => "ssh-ed25519",
-        ssh2::HostKeyType::Unknown => "unknown",
+        ssh2::HostKeyType::Unknown => native_host_keys::UNKNOWN_ALGORITHM,
     }
+}
+
+/// The order to ask for host keys in: first the kind that is approved or recorded
+/// for the host, as a server can have several, and then the usual order. OpenSSH
+/// has the same one, so both see the same key of a new host.
+///
+/// This only chooses the key to ask for. Whatever the server presents is still
+/// checked in `verify_native_host_key`.
+fn order_host_key_names<'a>(mut names: Vec<&'a str>, known: Option<&str>) -> Vec<&'a str> {
+    fn kind(name: &str) -> &str {
+        match name {
+            "rsa-sha2-256" | "rsa-sha2-512" => "ssh-rsa",
+            _ => name,
+        }
+    }
+    let known = known
+        .map(kind)
+        .filter(|known| !native_host_keys::is_refused_host_key_algorithm(known));
+    // The sort is stable. The key itself comes before a certificate for it.
+    names.sort_by_key(|name| {
+        let certified = name.strip_suffix("-cert-v01@openssh.com");
+        match (known == Some(kind(certified.unwrap_or(name))), certified) {
+            (true, None) => 0,
+            (true, Some(_)) => 1,
+            (false, _) => 2,
+        }
+    });
+    names
+}
+
+/// A session on this stream that is ready for the handshake.
+fn new_native_session(
+    tcp_stream: TcpStream,
+    host: &BackendHostConnection,
+    store: &NativeHostKeyStore,
+) -> Result<Session, ssh2::Error> {
+    let mut session = Session::new()?;
+    session.set_tcp_stream(tcp_stream);
+    // Bound handshake, auth and any other blocking IO, so that a stalled SSH
+    // banner or an unresponsive host cannot hang a connection or a command.
+    session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
+    let known = match host.known_host_public_key {
+        Some(_) => host.known_host_algorithm.clone(),
+        None if host_requires_trusted_key(host) => None,
+        None => store.recorded_algorithm(&known_hosts_host_pattern(host)),
+    };
+    let host_keys = order_host_key_names(
+        session.supported_algs(ssh2::MethodType::HostKey)?,
+        known.as_deref(),
+    );
+    session.method_pref(ssh2::MethodType::HostKey, &host_keys.join(","))?;
+    Ok(session)
 }
 
 fn connect_native_session(
@@ -1854,11 +1932,7 @@ fn connect_native_session(
     )?;
     let _ = tcp_stream.set_nodelay(true);
 
-    let mut session = Session::new().map_err(IpcError::from)?;
-    session.set_tcp_stream(tcp_stream);
-    // Bound handshake/auth (and any blocking channel IO before the loop switches
-    // the session to non-blocking) so a stalled SSH banner cannot hang forever.
-    session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
+    let mut session = new_native_session(tcp_stream, host, store).map_err(IpcError::from)?;
     session.handshake().map_err(IpcError::from)?;
 
     verify_native_host_key(&session, host, store)?;
@@ -3094,7 +3168,7 @@ fn copy_key_to_host_blocking(
     };
     let _ = tcp_stream.set_nodelay(true);
 
-    let mut session = match Session::new() {
+    let mut session = match new_native_session(tcp_stream, &request.host, store) {
         Ok(s) => s,
         Err(_) => {
             return CopyKeyToHostResponse::remote_command_failed(
@@ -3105,10 +3179,6 @@ fn copy_key_to_host_blocking(
             );
         }
     };
-    session.set_tcp_stream(tcp_stream);
-    // Bound handshake, auth, and the blocking read_to_string below so a stalled
-    // banner or an unresponsive-but-connected host cannot hang this command.
-    session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
     if session.handshake().is_err() {
         return CopyKeyToHostResponse::remote_command_failed(
             &request.host.hostname,
@@ -5391,11 +5461,11 @@ fn main() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| format!("could not resolve the app data directory: {error}"))?;
-            let host_key_store = NativeHostKeyStore::new(&data_dir)?;
-            // #151 slice 2: publish the same path for the OpenSSH-driven jump
-            // path, which needs the location but not the store itself.
-            native_host_keys::publish_durable_known_hosts_path(host_key_store.path().to_path_buf());
-            app.manage(SharedNativeHostKeyStore::new(host_key_store));
+            let host_key_store = SharedNativeHostKeyStore::new(NativeHostKeyStore::new(&data_dir)?);
+            // #151 slice 2: publish the same store for the OpenSSH-driven jump
+            // path, which hands its file to `ssh`.
+            native_host_keys::publish_durable_host_keys(host_key_store.clone());
+            app.manage(host_key_store);
 
             // #472: the renderer's typed persistence commands. The SQL plugin's
             // setup has already created and migrated this file (plugins set up
@@ -7113,6 +7183,57 @@ mod tests {
         assert!(pinned_contents(&store).contains("AAAAEDKEY"));
     }
 
+    #[test]
+    fn the_known_kind_of_host_key_is_asked_for_first() {
+        let usual = vec![
+            "ssh-ed25519-cert-v01@openssh.com",
+            "rsa-sha2-512-cert-v01@openssh.com",
+            "ssh-ed25519",
+            "ecdsa-sha2-nistp256",
+            "rsa-sha2-512",
+            "ssh-rsa",
+            "ssh-dss",
+        ];
+        for known in ["ssh-rsa", "rsa-sha2-256"] {
+            assert_eq!(
+                order_host_key_names(usual.clone(), Some(known)),
+                [
+                    "rsa-sha2-512",
+                    "ssh-rsa",
+                    "rsa-sha2-512-cert-v01@openssh.com",
+                    "ssh-ed25519-cert-v01@openssh.com",
+                    "ssh-ed25519",
+                    "ecdsa-sha2-nistp256",
+                    "ssh-dss",
+                ],
+                "{known}"
+            );
+        }
+        // Nothing is asked for first when it is not known or is refused anyway.
+        for known in [None, Some("unknown"), Some("ssh-dss")] {
+            assert_eq!(order_host_key_names(usual.clone(), known), usual);
+        }
+    }
+
+    #[test]
+    fn a_host_key_of_an_unknown_type_is_refused_and_never_pinned() {
+        let (_root, store) = host_key_test_store();
+        let mut host = minimal_ssh_host();
+        host.host_key_policy = Some("allowUnknown".to_string());
+        for approved in [None, Some("AAAANEWTYPE".to_string())] {
+            host.known_host_algorithm = approved.as_ref().map(|_| "unknown".to_string());
+            host.known_host_public_key = approved;
+            let error = decide_native_host_key(&host, &store, "unknown", "AAAANEWTYPE")
+                .expect_err("an unknown type is refused");
+            assert!(
+                error.message.contains("does not support"),
+                "{}",
+                error.message
+            );
+        }
+        assert!(pinned_contents(&store).is_empty(), "nothing may be pinned");
+    }
+
     // #489: the precedence between an approved key and the pin store, as
     // documented in docs/architecture.md.
 
@@ -7166,6 +7287,24 @@ mod tests {
         let error = decide_native_host_key(&host, &store, "ssh-ed25519", "AAAACHANGED")
             .expect_err("a changed key fails against the pin");
         assert_eq!(error.code, IpcErrorCode::HostKeyMismatch);
+    }
+
+    #[test]
+    fn a_list_that_revokes_a_key_leaves_approved_hosts_alone() {
+        let (_root, store) = host_key_test_store();
+        let mut host = pinned_host(&store, "AAAAPINNED");
+        let mut list = pinned_contents(&store);
+        list.push_str("@revoked * ssh-ed25519 AAAAOTHER\n");
+        fs::write(store.path(), list).expect("revoke a key");
+
+        let error = decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAPINNED")
+            .expect_err("a list that revokes keys is not used");
+        assert!(error.message.contains("revokes a key"), "{}", error.message);
+
+        host.known_host_algorithm = Some("ssh-ed25519".to_string());
+        host.known_host_public_key = Some("AAAAPINNED".to_string());
+        decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAPINNED")
+            .expect("an approved key decides");
     }
 
     #[test]
@@ -7594,7 +7733,7 @@ mod tests {
 
         let error = validate_session_target(&host)
             .expect_err("a leading-dash telnet hostname must be refused");
-        assert!(error.contains("cannot start with"), "{error}");
+        assert!(error.contains("--version"), "{error}");
 
         // A single dash is enough to be read as an option cluster.
         let short = BackendHostConnection {
@@ -7733,9 +7872,44 @@ mod tests {
 
         assert!(ssh_command.contains("/usr/bin/ssh"));
         assert!(ssh_command.contains("-p 60022"));
-        assert!(ssh_command.contains("UserKnownHostsFile=/tmp/terminal-workspace-known-hosts"));
+        assert!(
+            ssh_command.contains("'UserKnownHostsFile=\"/tmp/terminal-workspace-known-hosts\"'")
+        );
         assert!(ssh_command.contains("StrictHostKeyChecking=yes"));
         assert!(ssh_command.contains("IdentitiesOnly=yes"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mosh_ssh_command_keeps_paths_with_spaces_whole() {
+        let mut host = minimal_ssh_host();
+        host.auth_method = "privateKey".to_string();
+        host.private_key_path = "~/Key Files/it's # mine".to_string();
+        let known_hosts_path = PathBuf::from("/tmp/Application Support/known_hosts");
+        let ssh_command =
+            build_mosh_ssh_command(&host, Some(&known_hosts_path)).expect("command builds");
+        let output = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                &format!("{ssh_command} -F /dev/null -G example.invalid"),
+            ])
+            .output()
+            .expect("ssh -G should run");
+        let settings = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        for expected in [
+            format!("userknownhostsfile {}", known_hosts_path.display()),
+            format!(
+                "identityfile {}",
+                expand_home(&host.private_key_path).display()
+            ),
+        ] {
+            assert!(settings.lines().any(|line| line == expected), "{settings}");
+        }
     }
 
     fn refuses_unowned_identity_path(error: String, requested_path: &str) {
@@ -7774,6 +7948,11 @@ mod tests {
         let error = build_mosh_ssh_command(&host, None)
             .expect_err("an unowned identity path must be refused before argv assembly");
         refuses_unowned_identity_path(error, &host.private_key_path);
+
+        let session_dir =
+            create_native_ssh_session_dir("mosh-refused").expect("session dir should be created");
+        assert!(stage_mosh_ssh_command(&host, Some(&session_dir)).is_err());
+        assert!(!session_dir.exists());
     }
 
     #[test]

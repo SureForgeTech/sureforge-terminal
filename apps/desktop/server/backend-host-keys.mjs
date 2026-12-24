@@ -105,6 +105,11 @@ export const HOST_KEY_VERDICT = Object.freeze({
  */
 const UNSAFE_HOSTNAME_CHARACTERS = /[\s#]/;
 
+/** Lower-cases ASCII letters only, like OpenSSH and the native store. */
+function asciiLowerCase(value) {
+  return value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
+
 /**
  * The OpenSSH `known_hosts` host pattern for a connection.
  *
@@ -115,10 +120,11 @@ const UNSAFE_HOSTNAME_CHARACTERS = /[\s#]/;
  *
  * A hostname that could break the record format is refused rather than
  * written. The store is shared with the native app, so a record written here
- * is trust that the native app reads too.
+ * is trust that the native app reads too. Names are lower case, as OpenSSH and
+ * the native app record them.
  */
 export function knownHostsHostPattern(hostname, port) {
-  const name = String(hostname ?? "").trim();
+  const name = asciiLowerCase(String(hostname ?? "").trim());
   if (!name) {
     throw new Error("cannot record a host key for a host with no hostname");
   }
@@ -391,6 +397,22 @@ export function createHostKeyVerifier({ hostname, port, store }) {
 }
 
 /**
+ * Scan a host with `ssh-keyscan` and return the keys offered for approval.
+ * `--` ends the options, so the host name is always read as a host name.
+ */
+export async function scanHostKeys({ hostname, port }, execFile) {
+  const { stdout } = await execFile("/usr/bin/ssh-keyscan", [
+    "-p",
+    String(port),
+    "-T",
+    "5",
+    "--",
+    hostname,
+  ]);
+  return parseKeyscanOutput(stdout, { hostname, port });
+}
+
+/**
  * Turn `ssh-keyscan` output into the host keys offered for approval. A refused
  * algorithm (#475) is never offered. When that leaves nothing, the refusal is
  * a `HostKeyRejectedError`, the one error type the HTTP layer relays verbatim,
@@ -577,6 +599,7 @@ export function createHostKeyStore({
     }
 
     const records = new Map();
+    const spellings = new Map();
     const lines = contents.split("\n");
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index].trim();
@@ -584,6 +607,12 @@ export function createHostKeyStore({
         continue;
       }
       const fields = line.split(/\s+/);
+      if (fields[0] === "@revoked") {
+        throw new Error(
+          `the SSH host-key list at ${path} revokes a key at line ${index + 1}, and this app does ` +
+            "not check revoked keys, so it connects only to hosts with an approved key",
+        );
+      }
       if (fields.length < 3) {
         throw new Error(
           `the SSH host-key store at ${path} is malformed at line ${index + 1}; refusing to ` +
@@ -592,8 +621,15 @@ export function createHostKeyStore({
         );
       }
       // Last record wins, so a host re-pinned later in the file is the one
-      // that counts. This matches the native store's HashMap insert.
-      records.set(fields[0], { algorithm: fields[1], key: fields[2] });
+      // that counts — unless it only spells the host differently: then the
+      // key seen first stays the trusted one. This matches the native store.
+      const name = asciiLowerCase(fields[0]);
+      if (!spellings.has(name)) {
+        spellings.set(name, fields[0]);
+      }
+      if (spellings.get(name) === fields[0]) {
+        records.set(name, { algorithm: fields[1], key: fields[2] });
+      }
     }
     return records;
   }

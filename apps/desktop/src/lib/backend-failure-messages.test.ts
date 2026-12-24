@@ -21,6 +21,28 @@ describe("backend failure messages", () => {
       })
     ).toBe("Could not authenticate with Build host.");
     expect(
+      formatSnippetExecutionFailure({
+        targetId: "host-1",
+        label: "Build host",
+        ok: false,
+        stdout: "",
+        stderr: "",
+        exitCode: null,
+        failure: { reason: "ssh-failed", stage: "host-key-verification" },
+      })
+    ).toBe("Could not verify the host key for Build host or for a jump host before it. Check and trust their keys in Keys, then try again.");
+    // The key install does not use an approved key or a jump host.
+    expect(
+      formatCopyKeyToHostFailure({
+        ok: false,
+        failure: {
+          reason: "remote-command-failed",
+          hostname: "build.example",
+          command: { reason: "ssh-failed", stage: "host-key-verification" },
+        },
+      })
+    ).toBe("Could not verify the host key for build.example.");
+    expect(
       formatCopyKeyToHostFailure({
         ok: false,
         failure: { reason: "public-key-unreadable", publicKeyPath: "~/.ssh/deploy.pub" },

@@ -10,6 +10,7 @@ import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade
 import { useIdentitiesStore } from "../store/identities-store";
 import { resolveIdentityForHost } from "../lib/host-identity-resolver";
 import { applyGroupSettings, groupSettingsFor, useGroupSettingsStore } from "../store/group-settings-store";
+import { findKnownHostMatch } from "../lib/connections";
 import { pushUndoToast } from "../lib/undo-toast";
 import { useKnownHostsStore } from "../store/known-hosts-store";
 import { HostEditor } from "../components/hosts/HostEditor";
@@ -639,9 +640,7 @@ export function HostsPage() {
 
   const renderHostDetails = (host: NonNullable<typeof detailsHost>) => {
       const trustedKnownHost = hostSupportsTrustedKeys(host.protocol)
-        ? knownHosts.find(
-            (knownHost) => knownHost.hostname === host.hostname && knownHost.port === host.port
-          )
+        ? findKnownHostMatch(knownHosts, host)
         : undefined;
       const environmentLines = formatEnvironmentVariables(host.environment)
         .split("\n")
