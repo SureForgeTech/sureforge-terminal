@@ -50,7 +50,6 @@ If a connection fails, read the full error in the app before you retry. The
 ## Limits
 
 - Everything stays on this Mac. There is no cloud sync, team sharing or phone app.
-- A host can go through one jump host, not a longer chain.
 - Mosh and Telnet connections need their command-line tools installed separately.
 - Passwords and key passphrases are kept in the macOS Keychain. They and your
   private key files are not included when you export your hosts.

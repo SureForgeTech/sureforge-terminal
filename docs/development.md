@@ -37,14 +37,15 @@
 
 ## Demo Mode
 
-Demo mode remains the default operator experience in the browser review surface. The native shell
-defaults to live transport.
+The browser preview uses live transport unless you open it with `?demo=1`. The native shell always
+uses live transport.
 
 - Sessions connect through the mock terminal transport.
 - Transfers use a deterministic in-memory filesystem keyed by host.
 - Key inspection, generation, known-host scans, snippet execution, and forward management return
   stable mock responses.
-- The toggle lives in Settings and is persisted in the app preference store.
+- **Open demo workspace** in Settings opens it in a new tab. The choice lasts for that tab, and
+  `?demo=0` leaves it.
 
 ## Native Shell Bridge
 
