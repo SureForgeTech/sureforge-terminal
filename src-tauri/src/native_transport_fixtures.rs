@@ -2539,3 +2539,94 @@ fn native_sftp_reports_a_failed_command_as_an_error() {
         "the error names the reason: {message}"
     );
 }
+
+#[cfg(unix)]
+const SPACED_PATHS_CHILD: &str = "TERMSNIP_SPACED_PATHS_CHILD";
+
+/// The app data folder and a key's folder can both contain spaces. Runs the
+/// control session (transfers, snippets, tunnels) and a jump connection with
+/// real OpenSSH and checks that both use exactly those files.
+///
+/// The app publishes the durable store's path once per process, and another
+/// test needs it unpublished, so the body runs in a child test process.
+#[cfg(unix)]
+#[test]
+#[ignore = "requires an unsandboxed localhost sshd runtime"]
+fn openssh_sessions_use_files_in_folders_with_spaces() {
+    if env::var_os(SPACED_PATHS_CHILD).is_none() {
+        let output = Command::new(env::current_exe().expect("test executable should resolve"))
+            .arg("openssh_sessions_use_files_in_folders_with_spaces")
+            .args(["--ignored", "--nocapture"])
+            .env(SPACED_PATHS_CHILD, "1")
+            .output()
+            .expect("child test process should run");
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let fixture = NativeTransportFixture::new();
+    let store = NativeHostKeyStore::new(&fixture._root.join("Application Support"))
+        .expect("store should be created");
+    crate::native_host_keys::publish_durable_known_hosts_path(store.path().to_path_buf());
+
+    let key_dir = fixture._root.join("Key Files");
+    fs::create_dir_all(&key_dir).expect("key folder should be created");
+    let key_path = key_dir.join("100% \"mine\"");
+    generate_keypair(&key_path, "ed25519", None);
+    let public_key =
+        fs::read(key_dir.join("100% \"mine\".pub")).expect("public key should be readable");
+    for server in ["jump-sshd", "target-sshd"] {
+        fs::write(
+            fixture._root.join(server).join("authorized_keys"),
+            &public_key,
+        )
+        .expect("authorized_keys should be written");
+    }
+
+    let unpinned = |host: &BackendHostConnection| BackendHostConnection {
+        host_key_policy: Some("allowUnknown".to_string()),
+        known_host_algorithm: None,
+        known_host_public_key: None,
+        passphrase: String::new(),
+        private_key_path: key_path.to_string_lossy().into_owned(),
+        ..host.clone()
+    };
+    let direct = unpinned(&fixture.direct_host);
+    let jump = unpinned(
+        fixture
+            .jump_target_host
+            .jump_host
+            .as_deref()
+            .expect("fixture should have a jump host"),
+    );
+    let mut through_jump = unpinned(&fixture.jump_target_host);
+    through_jump.jump_host = Some(Box::new(jump.clone()));
+
+    for host in [&direct, &through_jump] {
+        let output = with_native_ssh_control_session(host, &next_native_session_id(), |context| {
+            run_native_ssh_command(context, "printf SPACED_PATHS_OK")
+        })
+        .expect("a session using files in folders with spaces should connect");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("SPACED_PATHS_OK"));
+    }
+
+    // The app's own reader finds what OpenSSH recorded, for both servers.
+    for (host, server) in [(&direct, "target-sshd"), (&jump, "jump-sshd")] {
+        let (algorithm, key) =
+            parse_public_key(&fixture._root.join(server).join("ssh_host_ed25519_key.pub"));
+        assert_eq!(
+            store.verify_or_pin(&known_hosts_host_pattern(host), &algorithm, &key),
+            Ok(HostKeyVerdict::Matches),
+            "{server} should already be recorded in the app's known_hosts file"
+        );
+    }
+    assert!(
+        !fixture._root.join("Application").exists(),
+        "no file should be created at the part of the path before the space"
+    );
+}

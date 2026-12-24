@@ -1017,7 +1017,7 @@ fn build_protocol_runtime_status(protocol: &str) -> ProtocolRuntimeStatusRespons
 /// the generated ssh_config or a spawned client's argv. Without this a
 /// renderer-XSS could put a newline in a hostname/username and inject arbitrary
 /// OpenSSH directives (ProxyCommand / LocalCommand → local code execution); see
-/// build_native_ssh_config, which writes `HostName`/`User` lines verbatim.
+/// build_native_ssh_config, whose `openssh_config_value` refuses them as well.
 fn reject_control_chars(field: &str, value: &str) -> Result<(), String> {
     if value.chars().any(char::is_control) {
         return Err(format!("{field} contains illegal control characters"));
@@ -1117,7 +1117,7 @@ fn build_mosh_ssh_command(
         arguments.push("-o".to_string());
         arguments.push(format!(
             "UserKnownHostsFile={}",
-            known_hosts_path.to_string_lossy()
+            openssh_config_path(known_hosts_path)?
         ));
     }
 
@@ -1135,8 +1135,13 @@ fn build_mosh_ssh_command(
 
     if host.auth_method == "privateKey" && !host.private_key_path.trim().is_empty() {
         let private_key_path = validate_connection_identity_key_path(&host.private_key_path)?;
-        arguments.push("-i".to_string());
-        arguments.push(private_key_path.to_string_lossy().into_owned());
+        // Not `-i`: ssh checks that path before it expands `%` tokens and uses
+        // it after, so no spelling of a path containing `%` works there.
+        arguments.push("-o".to_string());
+        arguments.push(format!(
+            "IdentityFile={}",
+            openssh_config_path(&private_key_path)?
+        ));
         arguments.push("-o".to_string());
         arguments.push("IdentitiesOnly=yes".to_string());
     }
@@ -7733,9 +7738,44 @@ mod tests {
 
         assert!(ssh_command.contains("/usr/bin/ssh"));
         assert!(ssh_command.contains("-p 60022"));
-        assert!(ssh_command.contains("UserKnownHostsFile=/tmp/terminal-workspace-known-hosts"));
+        assert!(
+            ssh_command.contains("'UserKnownHostsFile=\"/tmp/terminal-workspace-known-hosts\"'")
+        );
         assert!(ssh_command.contains("StrictHostKeyChecking=yes"));
         assert!(ssh_command.contains("IdentitiesOnly=yes"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mosh_ssh_command_keeps_paths_with_spaces_whole() {
+        let mut host = minimal_ssh_host();
+        host.auth_method = "privateKey".to_string();
+        host.private_key_path = "~/Key Files/it's # mine".to_string();
+        let known_hosts_path = PathBuf::from("/tmp/Application Support/known_hosts");
+        let ssh_command =
+            build_mosh_ssh_command(&host, Some(&known_hosts_path)).expect("command builds");
+        let output = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                &format!("{ssh_command} -F /dev/null -G example.invalid"),
+            ])
+            .output()
+            .expect("ssh -G should run");
+        let settings = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        for expected in [
+            format!("userknownhostsfile {}", known_hosts_path.display()),
+            format!(
+                "identityfile {}",
+                expand_home(&host.private_key_path).display()
+            ),
+        ] {
+            assert!(settings.lines().any(|line| line == expected), "{settings}");
+        }
     }
 
     fn refuses_unowned_identity_path(error: String, requested_path: &str) {

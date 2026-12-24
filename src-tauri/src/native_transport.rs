@@ -1063,6 +1063,40 @@ pub(crate) fn shell_single_quote(value: &str) -> String {
     out
 }
 
+/// Quote one value for an OpenSSH config line or `-o` option, so that spaces,
+/// `#`, quotes and backslashes stay part of the value.
+///
+/// Inside double quotes OpenSSH reads `\"` and `\\` as the literal character.
+/// A line break cannot be represented at all, so control characters are refused.
+fn openssh_config_value(value: &str) -> Result<String, String> {
+    if value.chars().any(char::is_control) {
+        return Err("SSH settings cannot contain control characters".to_string());
+    }
+    Ok(format!(
+        "\"{}\"",
+        value.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
+}
+
+/// Keep `%` literal in a value where OpenSSH expands `%` tokens.
+fn escape_openssh_tokens(value: &str) -> String {
+    value.replace('%', "%%")
+}
+
+/// A file path as an OpenSSH config or `-o` value. File options also expand
+/// `${NAME}`, for which OpenSSH has no escape, so such a path is refused rather
+/// than silently turned into a different one.
+pub(crate) fn openssh_config_path(path: &Path) -> Result<String, String> {
+    let path = path.to_string_lossy();
+    if path.contains("${") {
+        return Err(
+            "OpenSSH cannot use a file path that contains \"${\". Rename the file or folder."
+                .to_string(),
+        );
+    }
+    openssh_config_value(&escape_openssh_tokens(&path))
+}
+
 pub(crate) fn build_native_ssh_config(
     host: &BackendHostConnection,
     session_dir: &Path,
@@ -1084,8 +1118,16 @@ pub(crate) fn build_native_ssh_config(
     for (index, connection) in chain.iter().enumerate() {
         let alias = build_ssh_host_alias(index, last_index);
         lines.push(format!("Host {alias}"));
-        lines.push(format!("  HostName {}", connection.hostname));
-        lines.push(format!("  User {}", connection.username));
+        lines.push(format!(
+            "  HostName {}",
+            openssh_config_value(&escape_openssh_tokens(connection.hostname.trim()))?
+        ));
+        // `%` is left alone here: whether OpenSSH expands it in `User`, and so
+        // whether `%%` means `%`, depends on the installed version.
+        lines.push(format!(
+            "  User {}",
+            openssh_config_value(connection.username.trim())?
+        ));
         lines.push(format!("  Port {}", connection.port));
         lines.push("  RequestTTY force".to_string());
         lines.push("  LogLevel ERROR".to_string());
@@ -1116,7 +1158,7 @@ pub(crate) fn build_native_ssh_config(
         };
         lines.push(format!(
             "  UserKnownHostsFile {}",
-            hop_known_hosts.to_string_lossy()
+            openssh_config_path(&hop_known_hosts)?
         ));
         // Never let OpenSSH add or rotate keys behind our back after auth.
         lines.push("  UpdateHostKeys no".to_string());
@@ -1129,7 +1171,10 @@ pub(crate) fn build_native_ssh_config(
         lines.push("  HashKnownHosts no".to_string());
         if let Some(control_path) = control_path {
             lines.push("  ControlMaster auto".to_string());
-            lines.push(format!("  ControlPath {}", control_path.to_string_lossy()));
+            lines.push(format!(
+                "  ControlPath {}",
+                openssh_config_path(control_path)?
+            ));
             lines.push("  ControlPersist no".to_string());
         }
 
@@ -1152,7 +1197,10 @@ pub(crate) fn build_native_ssh_config(
         match connection.auth_method.as_str() {
             "privateKey" => {
                 let identity_path = prepare_native_identity_file(connection, session_dir, &alias)?;
-                lines.push(format!("  IdentityFile {}", identity_path));
+                lines.push(format!(
+                    "  IdentityFile {}",
+                    openssh_config_path(Path::new(&identity_path))?
+                ));
                 lines.push("  IdentitiesOnly yes".to_string());
                 lines.push("  PreferredAuthentications publickey".to_string());
             }
@@ -3774,6 +3822,64 @@ LogLevel VERBOSE\n",
             config.contains("HashKnownHosts no"),
             "hashed entries would be unmatchable against our plain records: {config}"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn openssh_config_values_escape_or_refuse_special_characters() {
+        assert_eq!(
+            openssh_config_path(Path::new("/a b/100% \"c\"\\d")),
+            Ok(r#""/a b/100%% \"c\"\\d""#.to_string())
+        );
+        assert!(openssh_config_path(Path::new("/a/${HOME}/b")).is_err());
+        for value in ["a\nb", "a\rb", "a\0b"] {
+            assert!(openssh_config_value(value).is_err());
+        }
+    }
+
+    /// Asks OpenSSH itself how it reads the generated file, rather than
+    /// matching the text we wrote.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn openssh_reads_generated_paths_and_names_as_single_values() {
+        let root = test_root("config-values");
+        let session_dir = root.join("Session \"Files\"");
+        fs::create_dir_all(&session_dir).expect("session dir should be created");
+        let known_hosts = session_dir.join("known hosts");
+        let control_path = session_dir.join("control socket");
+        let key_path = root.join("Key Files").join("it's # my\\key");
+        let mut host = test_host(&key_path, "");
+        host.username = "EXAMPLE\\first last".to_string();
+        host.hostname = "fe80::1%en0".to_string();
+
+        let (config_path, alias) =
+            build_native_ssh_config(&host, &session_dir, &known_hosts, Some(&control_path))
+                .expect("config builds");
+        let output = Command::new("/usr/bin/ssh")
+            .arg("-G")
+            .arg("-F")
+            .arg(&config_path)
+            .arg(alias)
+            .output()
+            .expect("ssh -G should run");
+        let settings = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            output.status.success(),
+            "OpenSSH refused the config: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        for expected in [
+            format!("userknownhostsfile {}", known_hosts.display()),
+            format!("identityfile {}", key_path.display()),
+            format!("controlpath {}", control_path.display()),
+            format!("user {}", host.username),
+            format!("hostname {}", host.hostname),
+        ] {
+            assert!(
+                settings.lines().any(|line| line == expected),
+                "expected `{expected}` in:\n{settings}"
+            );
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

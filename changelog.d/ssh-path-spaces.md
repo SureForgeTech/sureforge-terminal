@@ -1,0 +1,1 @@
+- [FIX] Handle spaces and special characters in SSH key and known-hosts file paths (#773)
