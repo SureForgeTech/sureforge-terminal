@@ -2844,6 +2844,10 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
         }
 
         // An IPv6 address in a spelling that OpenSSH would shorten.
+        let compressed = |host: &BackendHostConnection| BackendHostConnection {
+            hostname: "::1".to_string(),
+            ..host.clone()
+        };
         let ipv6 = |host: &BackendHostConnection| BackendHostConnection {
             hostname: "0:0:0:0:0:0:0:1".to_string(),
             ..host.clone()
@@ -2859,7 +2863,24 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
         fs::write(store.path(), "").expect("list");
         terminal(&ipv6(&unapproved)).expect("the terminal by IPv6");
         openssh(&ipv6(&unapproved)).expect("then OpenSSH");
-        assert_eq!(fs::read_to_string(store.path()).expect("list"), app + &own);
+        assert_eq!(
+            fs::read_to_string(store.path()).expect("list"),
+            app.clone() + &own
+        );
+        // From one spelling to the other, with the key as recorded or another one.
+        let (_, wrong_key) = parse_public_key(&authority.with_extension("pub"));
+        let wrong = |list: &str| {
+            list.replace(&algorithm, "ssh-ed25519")
+                .replace(&key, &wrong_key)
+        };
+        for (list, host) in [(&app, compressed(&unapproved)), (&own, ipv6(&unapproved))] {
+            for connect in [&terminal as &dyn Fn(&BackendHostConnection) -> _, &openssh] {
+                fs::write(store.path(), list).expect("list");
+                connect(&host).expect("the recorded key in another spelling");
+                fs::write(store.path(), wrong(list)).expect("list");
+                connect(&host).expect_err("a changed key in another spelling");
+            }
+        }
 
         // Recorded by certificate in an earlier version.
         let pattern = known_hosts_host_pattern(&unapproved);

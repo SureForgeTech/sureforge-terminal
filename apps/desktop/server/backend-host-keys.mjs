@@ -110,6 +110,29 @@ function refuseRevocations(path, contents, listName) {
 /** The kinds of host key that this app can ask for. */
 const KNOWN_HOST_KEY_KIND = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/;
 
+/** One spelling for all that a numeric address can have, to compare names by. */
+function addressKey(pattern) {
+  const [, address, port] = /^\[(.*)\](:\d+)$/.exec(pattern) ?? [null, pattern, ""];
+  const [ip, zone = ""] = address.split("%");
+  if (!ip.includes(":") && !/^[\d.]+$/.test(ip)) {
+    return pattern;
+  }
+  try {
+    return `${new URL(`http://${ip.includes(":") ? `[${ip}]` : ip}`).hostname}%${zone}${port}`;
+  } catch {
+    return pattern;
+  }
+}
+
+/** The records under this name, or else under other spellings of its address. */
+function recordsForHost(records, pattern) {
+  if (records.has(pattern)) {
+    return [records.get(pattern)];
+  }
+  const wanted = addressKey(pattern);
+  return [...records].filter(([name]) => addressKey(name) === wanted).map(([, record]) => record);
+}
+
 /** How many parts a whole key has, its algorithm included, as in the native store. */
 const KEY_PART_COUNTS = {
   "ssh-ed25519": 2,
@@ -949,13 +972,13 @@ export function createHostKeyStore({
     }
   }
 
-  /** The records to decide about a host with, earlier ones included. */
+  /** The records to check a host against, earlier ones included. */
   async function recordsFor(pattern) {
     const records = await load();
-    if (!records.has(pattern)) {
+    if (!recordsForHost(records, pattern).length) {
       await addEarlierRecords(records);
     }
-    return records;
+    return recordsForHost(records, pattern);
   }
 
   return {
@@ -967,7 +990,7 @@ export function createHostKeyStore({
         const pattern = knownHostsHostPattern(hostname, port);
         const release = await acquireLock();
         try {
-          return (await recordsFor(pattern)).get(pattern)?.algorithm;
+          return (await recordsFor(pattern))[0]?.algorithm;
         } finally {
           await release();
         }
@@ -993,12 +1016,11 @@ export function createHostKeyStore({
 
       const release = await acquireLock();
       try {
-        const records = await recordsFor(pattern);
-        const existing = records.get(pattern);
-        if (existing) {
-          return existing.key === presented
+        const known = await recordsFor(pattern);
+        if (known.length) {
+          return known.some(({ key }) => key === presented)
             ? { verdict: HOST_KEY_VERDICT.MATCHES }
-            : { verdict: HOST_KEY_VERDICT.MISMATCH, pinned: existing.key };
+            : { verdict: HOST_KEY_VERDICT.MISMATCH, pinned: known[0].key };
         }
         await appendPin(pattern, algorithm, presented);
         return { verdict: HOST_KEY_VERDICT.PINNED };

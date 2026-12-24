@@ -138,6 +138,8 @@ describe("backend SSH host-key trust", () => {
       await expect(check("new.example", key(9))).rejects.toThrow("earlier SSH host-key list");
       expect(await check("known.example", key(1))).toBe("matches");
       await rm(join(root, "App"));
+      await writeFile(join(root, "App"), "@revoked * ssh-rsa AAAA\n");
+      await expect(check("new.example", key(9))).rejects.toThrow("revokes a key at line 1");
 
       const cut = `cut.example ssh-ed25519 ${key(3).toString("base64").slice(0, 32)}\n`;
       // The browser cannot use this type, but the app can.
@@ -158,6 +160,30 @@ describe("backend SSH host-key trust", () => {
       // A record that the user removes later is not brought back.
       await writeFile(path, "");
       expect(await check("old.example", key(9))).toBe("pinned");
+    });
+
+    it("finds a record under another spelling of a numeric address", async () => {
+      const { createHostKeyStore } = await load();
+      const store = createHostKeyStore({ path: storePath });
+      const [short, long, longer] = ["::1", "0:0::1", "0:0:0:0:0:0:0:1"];
+      const check = async (hostname: string, filler: string) =>
+        (await store.verifyOrPin({ hostname, port: 2222, keyBlob: keyBlob("ssh-ed25519", filler) })).verdict;
+      for (const [first, second] of [[long, short], [short, long], ["127.1", "127.0.0.1"]]) {
+        await rm(storePath, { force: true });
+        expect(await check(first, "ONE")).toBe("pinned");
+        const list = await readFile(storePath, "utf8");
+        expect(await check(second, "TWO")).toBe("mismatch");
+        expect(await check(second, "ONE")).toBe("matches");
+        expect(await store.recordedAlgorithm({ hostname: second, port: 2222 })).toBe("ssh-ed25519");
+        expect(await readFile(storePath, "utf8")).toBe(list);
+      }
+      // Different keys: each name keeps its own, and no third key is accepted.
+      const line = (name: string, filler: string) =>
+        `[${name}]:2222 ssh-ed25519 ${keyBlob("ssh-ed25519", filler).toString("base64")}\n`;
+      await writeFile(storePath, line(long, "ONE") + line(longer, "TWO"));
+      expect(await check(long, "TWO")).toBe("mismatch");
+      expect(await check(short, "TWO")).toBe("matches");
+      expect(await check(short, "SIX")).toBe("mismatch");
     });
 
     it("asks a server with several keys for the kind that is recorded or approved", async () => {
