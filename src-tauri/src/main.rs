@@ -1780,9 +1780,14 @@ fn verify_native_host_key(
     // #475: the algorithm is checked first inside the decision, before the
     // approved-key comparison and the pin store, so neither an earlier approval
     // nor an existing pin lets a refused key through and it is never pinned.
-    let algorithm = host_key_algorithm_name(key_type);
-    let presented = BASE64_STANDARD.encode(actual_key);
-    decide_native_host_key(host, store, algorithm, &presented)
+    let (algorithm, presented) =
+        native_host_keys::key_in_certificate(actual_key).unwrap_or_else(|| {
+            (
+                host_key_algorithm_name(key_type).to_string(),
+                BASE64_STANDARD.encode(actual_key),
+            )
+        });
+    decide_native_host_key(host, store, &algorithm, &presented)
 }
 
 /// The host-key decision once the presented key is known, split out of
@@ -1799,6 +1804,14 @@ fn decide_native_host_key(
         return Err(IpcError::internal(native_host_keys::weak_host_key_message(
             &host.hostname,
             host.port,
+        )));
+    }
+
+    if algorithm == native_host_keys::UNKNOWN_ALGORITHM {
+        return Err(IpcError::internal(format!(
+            "{}:{} offered a type of host key that this app does not support, so the connection \
+             was refused and credentials were not sent.",
+            host.hostname, host.port
         )));
     }
 
@@ -1850,7 +1863,7 @@ fn host_key_algorithm_name(key_type: ssh2::HostKeyType) -> &'static str {
         ssh2::HostKeyType::Ecdsa384 => "ecdsa-sha2-nistp384",
         ssh2::HostKeyType::Ecdsa521 => "ecdsa-sha2-nistp521",
         ssh2::HostKeyType::Ed25519 => "ssh-ed25519",
-        ssh2::HostKeyType::Unknown => "unknown",
+        ssh2::HostKeyType::Unknown => native_host_keys::UNKNOWN_ALGORITHM,
     }
 }
 
@@ -1861,13 +1874,13 @@ fn new_native_session(tcp_stream: TcpStream) -> Result<Session, ssh2::Error> {
     // Bound handshake, auth and any other blocking IO, so that a stalled SSH
     // banner or an unresponsive host cannot hang a connection or a command.
     session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
-    // Ask for the host's key and not for a certificate: approvals and the
-    // host-key list hold keys, and OpenSSH records the key as well.
-    let host_keys = session
+    // Ask for the host's key first: approvals and the host-key list hold keys.
+    // Some servers offer only a certificate, and then the key inside it counts.
+    let (keys, certificates) = session
         .supported_algs(ssh2::MethodType::HostKey)?
         .into_iter()
-        .filter(|name| !name.contains("-cert-v01@"))
-        .collect::<Vec<_>>();
+        .partition::<Vec<_>, _>(|name| !name.contains("-cert-v01@"));
+    let host_keys = [keys, certificates].concat();
     session.method_pref(ssh2::MethodType::HostKey, &host_keys.join(","))?;
     Ok(session)
 }
@@ -7134,6 +7147,25 @@ mod tests {
         decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAEDKEY")
             .expect("an ed25519 key is still pinned on first use");
         assert!(pinned_contents(&store).contains("AAAAEDKEY"));
+    }
+
+    #[test]
+    fn a_host_key_of_an_unknown_type_is_refused_and_never_pinned() {
+        let (_root, store) = host_key_test_store();
+        let mut host = minimal_ssh_host();
+        host.host_key_policy = Some("allowUnknown".to_string());
+        for approved in [None, Some("AAAANEWTYPE".to_string())] {
+            host.known_host_algorithm = approved.as_ref().map(|_| "unknown".to_string());
+            host.known_host_public_key = approved;
+            let error = decide_native_host_key(&host, &store, "unknown", "AAAANEWTYPE")
+                .expect_err("an unknown type is refused");
+            assert!(
+                error.message.contains("does not support"),
+                "{}",
+                error.message
+            );
+        }
+        assert!(pinned_contents(&store).is_empty(), "nothing may be pinned");
     }
 
     // #489: the precedence between an approved key and the pin store, as

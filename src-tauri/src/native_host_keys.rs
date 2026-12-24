@@ -127,12 +127,13 @@ struct HostKeyRecords {
     ambiguous: HashSet<String>,
     /// Hosts whose key is cut short, with the line it is on.
     incomplete: HashMap<String, usize>,
-    /// Hosts recorded with a host certificate, with the line it is on.
-    certificates: HashMap<String, usize>,
+    /// Hosts whose key is recorded only inside a certificate.
+    certificates: HashSet<String>,
 }
 
-/// Earlier versions recorded a host certificate under this name.
-const CERTIFICATE_ALGORITHM: &str = "unknown";
+/// The name for a key of a type that this app does not know. Earlier versions
+/// also recorded host certificates under it.
+pub(crate) const UNKNOWN_ALGORITHM: &str = "unknown";
 
 /// A list that revokes keys is not used: only approved keys count then.
 fn refuse_revocations(path: &Path, contents: &str) -> Result<(), String> {
@@ -151,6 +152,46 @@ fn refuse_revocations(path: &Path, contents: &str) -> Result<(), String> {
     }
 }
 
+/// The next length-prefixed part, or `None` when it is not all there.
+fn take_part<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (length, after) = rest.split_first_chunk::<4>()?;
+    let (part, after) = after.split_at_checked(u32::from_be_bytes(*length) as usize)?;
+    *rest = after;
+    Some(part)
+}
+
+/// The algorithm and base64 key inside a host certificate. `None` when this is
+/// not a certificate of a known type, or when it ends before the key does.
+///
+/// Only the key counts: who signed the certificate, for which names and until
+/// when is not checked, so a host is trusted by its key as any other. The parts
+/// are the ones libssh2 reads to check the handshake: the type, a nonce, the key.
+pub(crate) fn key_in_certificate(blob: &[u8]) -> Option<(String, String)> {
+    let mut rest = blob;
+    let certificate_type = std::str::from_utf8(take_part(&mut rest)?).ok()?;
+    let algorithm = certificate_type.strip_suffix("-cert-v01@openssh.com")?;
+    let part_count = match algorithm {
+        "ssh-ed25519" => 1,
+        "ssh-rsa" | "ecdsa-sha2-nistp256" | "ecdsa-sha2-nistp384" | "ecdsa-sha2-nistp521" => 2,
+        _ => return None,
+    };
+    take_part(&mut rest)?;
+    let mut parts = vec![algorithm.as_bytes()];
+    for _ in 0..part_count {
+        parts.push(take_part(&mut rest)?);
+    }
+    Some((algorithm.to_string(), encode_parts(&parts)))
+}
+
+fn encode_parts(parts: &[&[u8]]) -> String {
+    let mut blob = Vec::new();
+    for part in parts {
+        blob.extend((part.len() as u32).to_be_bytes());
+        blob.extend(*part);
+    }
+    BASE64_STANDARD.encode(blob)
+}
+
 /// Whether a recorded key is whole: base64 of length-prefixed parts that end
 /// exactly at its end, starting with the algorithm. OpenSSH skips a record whose
 /// key is not, as if the host had none.
@@ -160,13 +201,8 @@ fn is_complete_key(algorithm: &str, key: &str) -> bool {
     };
     let mut rest = blob.as_slice();
     let mut parts = Vec::new();
-    while let Some((length, after)) = rest.split_first_chunk::<4>() {
-        let Some((part, after)) = after.split_at_checked(u32::from_be_bytes(*length) as usize)
-        else {
-            return false;
-        };
+    while let Some(part) = take_part(&mut rest) {
         parts.push(part);
-        rest = after;
     }
     // A key can also be cut exactly between two parts.
     let has_every_part = match algorithm {
@@ -188,12 +224,7 @@ pub(crate) fn sample_key(algorithm: &str, fill: u8) -> String {
     if algorithm != "ssh-ed25519" {
         parts.push(&[7; 32]);
     }
-    let mut blob = Vec::new();
-    for part in parts {
-        blob.extend((part.len() as u32).to_be_bytes());
-        blob.extend(part);
-    }
-    BASE64_STANDARD.encode(blob)
+    encode_parts(&parts)
 }
 
 impl NativeHostKeyStore {
@@ -294,14 +325,6 @@ impl NativeHostKeyStore {
                      {error}. Correct that and connect again, or scan and trust this host in Keys."
                 )
             })?;
-        }
-        if let Some(line) = records.certificates.get(host_pattern) {
-            return Err(format!(
-                "The app's host-key list at {} has a certificate for this host at line {line}, \
-                 saved by an earlier version, and not the host's key. Scan and trust this host in \
-                 Keys to connect.",
-                self.path.display()
-            ));
         }
         Ok(records)
     }
@@ -448,6 +471,14 @@ impl NativeHostKeyStore {
                 self.path.display()
             ));
         }
+        // OpenSSH does not read the key inside the certificate.
+        if let Some((algorithm, key)) = records
+            .by_host
+            .get(&name)
+            .filter(|_| records.certificates.contains(&name))
+        {
+            self.append_pin(&name, algorithm, key)?;
+        }
         Ok(self.path())
     }
 
@@ -467,7 +498,7 @@ impl NativeHostKeyStore {
         let mut records = HashMap::new();
         let mut ambiguous = HashSet::new();
         let mut incomplete = HashMap::new();
-        let mut certificates = HashMap::new();
+        let mut certificates = HashSet::new();
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -502,9 +533,20 @@ impl NativeHostKeyStore {
             match (fields.next(), fields.next(), fields.next()) {
                 (Some(host), Some(algorithm), Some(key)) => {
                     let name = host.to_ascii_lowercase();
-                    if algorithm == CERTIFICATE_ALGORITHM {
-                        certificates.insert(name.clone(), index + 1);
-                    } else if !is_complete_key(algorithm, key) {
+                    let certified = (algorithm == UNKNOWN_ALGORITHM)
+                        .then(|| BASE64_STANDARD.decode(key).ok())
+                        .flatten()
+                        .and_then(|blob| key_in_certificate(&blob));
+                    let (algorithm, key) = match &certified {
+                        Some((algorithm, key)) => (algorithm.as_str(), key.as_str()),
+                        None => (algorithm, key),
+                    };
+                    if certified.is_some() {
+                        certificates.insert(name.clone());
+                    } else {
+                        certificates.remove(&name);
+                    }
+                    if !is_complete_key(algorithm, key) {
                         incomplete.insert(name.clone(), index + 1);
                     }
                     if records
@@ -1126,23 +1168,90 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_certificate_asks_for_approval() {
+    fn a_recorded_certificate_counts_as_the_key_inside_it() {
         let (_root, store) = temp_store("certificate");
-        fs::write(store.path(), "web.example unknown AAAACERT\n").expect("seed");
-        for refused in [
-            store
-                .verify_or_pin("web.example", "ssh-ed25519", "AAAAKEY")
-                .map(|_| ()),
-            store.path_for_openssh("web.example").map(|_| ()),
-        ] {
-            let error = refused.expect_err("a certificate is not the host's key");
-            assert!(
-                error.contains("a certificate for this host at line 1"),
-                "{error}"
-            );
-            assert!(error.contains("Scan and trust this host"), "{error}");
+        let key = sample_key("ssh-ed25519", 1);
+        let certificate = sample_certificate("ssh-ed25519", &[&[1; 32]]);
+        fs::write(
+            store.path(),
+            format!(
+                "Web.example unknown {}\n",
+                BASE64_STANDARD.encode(certificate)
+            ),
+        )
+        .expect("seed");
+        assert_eq!(
+            store.verify_or_pin("web.example", "ssh-ed25519", &key),
+            Ok(HostKeyVerdict::Matches)
+        );
+        assert_eq!(
+            store.verify_or_pin("web.example", "ssh-ed25519", &sample_key("ssh-ed25519", 2)),
+            Ok(HostKeyVerdict::Mismatch {
+                pinned: key.clone()
+            })
+        );
+        assert_eq!(pin_lines(&store).len(), 1);
+
+        // OpenSSH needs the key itself, once.
+        for _ in 0..2 {
+            assert_eq!(store.path_for_openssh("web.example"), Ok(store.path()));
         }
-        assert_eq!(store.path_for_openssh("other.example"), Ok(store.path()));
+        assert_eq!(
+            pin_lines(&store)[1..],
+            [format!("web.example ssh-ed25519 {key}")]
+        );
+
+        fs::write(store.path(), "web.example unknown AAAACERT\n").expect("seed");
+        assert!(store.path_for_openssh("web.example").is_err());
+    }
+
+    /// A certificate for this key, with more after it as real ones have.
+    fn sample_certificate(algorithm: &str, key: &[&[u8]]) -> Vec<u8> {
+        let name = format!("{algorithm}-cert-v01@openssh.com");
+        let mut parts: Vec<&[u8]> = vec![name.as_bytes(), &[9; 32]];
+        parts.extend(key);
+        parts.push(b"more");
+        BASE64_STANDARD
+            .decode(encode_parts(&parts))
+            .expect("sample certificate")
+    }
+
+    #[test]
+    fn a_certificate_gives_the_whole_key_inside_it_or_nothing() {
+        let (one, two): (&[u8], &[u8]) = (&[1; 32], &[2; 65]);
+        for (algorithm, key) in [
+            ("ssh-ed25519", vec![one]),
+            ("ssh-rsa", vec![one, two]),
+            ("ecdsa-sha2-nistp256", vec![one, two]),
+            ("ecdsa-sha2-nistp384", vec![one, two]),
+            ("ecdsa-sha2-nistp521", vec![one, two]),
+        ] {
+            let certificate = sample_certificate(algorithm, &key);
+            let (found, plain) = key_in_certificate(&certificate).expect(algorithm);
+            assert_eq!(found, algorithm);
+            assert!(is_complete_key(algorithm, &plain), "{algorithm}");
+            let mut parts = vec![algorithm.as_bytes()];
+            parts.extend(&key);
+            assert_eq!(plain, encode_parts(&parts), "{algorithm}");
+
+            let end_of_key = certificate.len() - "more".len() - 4;
+            for length in 0..end_of_key {
+                assert_eq!(key_in_certificate(&certificate[..length]), None, "{length}");
+            }
+        }
+        for algorithm in [
+            "ssh-dss",
+            "sk-ssh-ed25519",
+            "sk-ecdsa-sha2-nistp256",
+            "ssh-later",
+        ] {
+            let certificate = sample_certificate(algorithm, &[one, two, one, two]);
+            assert_eq!(key_in_certificate(&certificate), None, "{algorithm}");
+        }
+        let plain = BASE64_STANDARD
+            .decode(sample_key("ssh-ed25519", 1))
+            .expect("key");
+        assert_eq!(key_in_certificate(&plain), None);
     }
 
     #[test]

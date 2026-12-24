@@ -810,19 +810,23 @@ fn spawn_sshd(
     authorized_keys: &Path,
     host_key: &Path,
 ) -> TestSshd {
+    spawn_sshd_with(root, port, username, authorized_keys, host_key, "")
+}
+
+fn spawn_sshd_with(
+    root: &Path,
+    port: u16,
+    username: &str,
+    authorized_keys: &Path,
+    host_key: &Path,
+    extra_config: &str,
+) -> TestSshd {
     let config_path = root.join("sshd_config");
     let log_path = root.join("sshd.log");
-    // Offered as well when the test made one with `ssh-keygen -s`.
-    let certificate = PathBuf::from(format!("{}-cert.pub", host_key.to_string_lossy()));
-    let certificate_line = if certificate.exists() {
-        format!("HostCertificate {}\n", certificate.to_string_lossy())
-    } else {
-        String::new()
-    };
     fs::write(
         &config_path,
         format!(
-            "{certificate_line}Port {port}\n\
+            "{extra_config}Port {port}\n\
 ListenAddress 127.0.0.1\n\
 HostKey {}\n\
 PidFile {}\n\
@@ -2701,9 +2705,9 @@ fn commands_through_a_jump_host_run_on_the_final_host() {
 #[cfg(unix)]
 const HOST_CERTIFICATE_CHILD: &str = "TERMSNIP_HOST_CERTIFICATE_CHILD";
 
-/// A server that offers a host certificate is recorded by its key, so the
-/// terminal and OpenSSH agree whichever of them connects first. In a child
-/// process for the same reason as the test above.
+/// A server that offers a host certificate, besides its key or alone, is known
+/// by its key, so the terminal and OpenSSH agree whichever of them connects
+/// first. In a child process for the same reason as the test above.
 #[cfg(unix)]
 #[test]
 #[ignore = "requires an unsandboxed localhost sshd runtime"]
@@ -2732,8 +2736,16 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
     let authority = fixture._root.join("authority");
     generate_keypair(&authority, "ed25519", None);
 
-    for key_type in ["ed25519", "rsa"] {
-        let server = fixture._root.join(format!("certificate-{key_type}"));
+    for (key_type, only) in [
+        ("ed25519", None),
+        ("rsa", None),
+        ("ed25519", Some("ssh-ed25519-cert-v01@openssh.com")),
+        ("rsa", Some("rsa-sha2-512-cert-v01@openssh.com")),
+        ("ecdsa", Some("ecdsa-sha2-nistp256-cert-v01@openssh.com")),
+    ] {
+        let server = fixture
+            ._root
+            .join(format!("certificate-{key_type}-{}", only.is_some()));
         fs::create_dir(&server).expect("server folder");
         let host_key = server.join("host_key");
         generate_keypair(&host_key, key_type, None);
@@ -2744,13 +2756,19 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
             .output()
             .expect("ssh-keygen should run");
         assert!(signed.status.success(), "{signed:?}");
+        let certificate = server.join("host_key-cert.pub");
+        let mut extra_config = format!("HostCertificate {}\n", certificate.to_string_lossy());
+        if let Some(algorithm) = only {
+            extra_config.push_str(&format!("HostKeyAlgorithms {algorithm}\n"));
+        }
         let port = reserve_port();
-        let _sshd = spawn_sshd(
+        let _sshd = spawn_sshd_with(
             &server,
             port,
             &fixture.direct_host.username,
             &fixture._root.join("target-sshd/authorized_keys"),
             &host_key,
+            &extra_config,
         );
 
         let (algorithm, key) = parse_public_key(&server.join("host_key.pub"));
@@ -2797,13 +2815,34 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
 
         // Recorded by certificate in an earlier version.
         let pattern = known_hosts_host_pattern(&unapproved);
-        fs::write(store.path(), format!("{pattern} unknown AAAACERT\n")).expect("old list");
-        for refused in [terminal(&unapproved), openssh(&unapproved)] {
-            let error = refused.expect_err("the certificate should be refused");
+        let (_, blob) = parse_public_key(&certificate);
+        fs::write(store.path(), format!("{pattern} unknown {blob}\n")).expect("old list");
+        terminal(&unapproved).expect("the terminal reads the old record");
+        openssh(&unapproved).expect("and so does OpenSSH");
+
+        // Another key than the one recorded or approved.
+        let (other_algorithm, other_key) = parse_public_key(&PathBuf::from(format!(
+            "{}.pub",
+            authority.to_string_lossy()
+        )));
+        fs::write(
+            store.path(),
+            format!("{pattern} {other_algorithm} {other_key}\n"),
+        )
+        .expect("changed list");
+        let changed = BackendHostConnection {
+            known_host_algorithm: Some(other_algorithm),
+            known_host_public_key: Some(other_key),
+            ..unapproved.clone()
+        };
+        for host in [&unapproved, &changed] {
+            let error = terminal(host).expect_err("a changed key is refused");
             assert!(
-                error.contains("Scan and trust this host in Keys"),
+                error.contains("Host key verification failed")
+                    || error.contains("Trusted host key mismatch"),
                 "{error}"
             );
+            openssh(host).expect_err("a changed key is refused by OpenSSH");
         }
         terminal(&approved).expect("an approved key connects in the terminal");
         openssh(&approved).expect("an approved key connects with OpenSSH");
