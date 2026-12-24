@@ -52,7 +52,7 @@ import { createHash } from "node:crypto";
 // and a later verification reports a mismatch — the fail-closed direction.
 
 import { constants } from "node:fs";
-import { chmod, mkdir, open, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SSH_FAILURE_CODES } from "./backend-failure-codes.mjs";
@@ -84,6 +84,80 @@ class NotARegularFileError extends Error {}
 
 /** The record was only partly written, so the store is left with a torn line. */
 class PartialWriteError extends Error {}
+
+/** The list cannot be used for a reason that the user can act on. */
+class HostKeyListError extends Error {
+  /** `reason` is shown to the user, so it never names a file (#230). */
+  constructor(message, reason) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+/** A list that revokes keys is not used: only approved keys count then. */
+function refuseRevocations(path, contents, listName) {
+  const index = contents.split("\n").findIndex((line) => line.trim().split(/\s+/)[0] === "@revoked");
+  if (index >= 0) {
+    throw new HostKeyListError(
+      `the SSH host-key list at ${path} revokes a key at line ${index + 1}`,
+      `${listName} revokes a key at line ${index + 1}, and this app does not check revoked keys, so ` +
+        "it connects only to hosts with an approved key. Scan and trust this host in Keys, or " +
+        "remove that line.",
+    );
+  }
+}
+
+/** The kinds of host key that this app can ask for. */
+const KNOWN_HOST_KEY_KIND = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/;
+
+/** One spelling for all that a numeric address can have, to compare names by. */
+function addressKey(pattern) {
+  const [, address, port] = /^\[(.*)\](:\d+)$/.exec(pattern) ?? [null, pattern, ""];
+  const [ip, zone = ""] = address.split("%");
+  if (!ip.includes(":") && !/^[\d.]+$/.test(ip)) {
+    return pattern;
+  }
+  try {
+    return `${new URL(`http://${ip.includes(":") ? `[${ip}]` : ip}`).hostname}%${zone}${port}`;
+  } catch {
+    return pattern;
+  }
+}
+
+/** The records under this name, or else under other spellings of its address. */
+function recordsForHost(records, pattern) {
+  if (records.has(pattern)) {
+    return [records.get(pattern)];
+  }
+  const wanted = addressKey(pattern);
+  return [...records].filter(([name]) => addressKey(name) === wanted).map(([, record]) => record);
+}
+
+/** How many parts a whole key has, its algorithm included, as in the native store. */
+const KEY_PART_COUNTS = {
+  "ssh-ed25519": 2,
+  "ssh-rsa": 3,
+  "sk-ssh-ed25519@openssh.com": 3,
+  "sk-ecdsa-sha2-nistp256@openssh.com": 4,
+  "ssh-dss": 5,
+};
+
+/** Whether a recorded key is whole. OpenSSH skips a record whose key is not. */
+function isCompleteKey(algorithm, key) {
+  const blob = Buffer.from(key, "base64");
+  let offset = 0;
+  let count = 0;
+  while (offset + 4 <= blob.length) {
+    offset += 4 + blob.readUInt32BE(offset);
+    count += 1;
+  }
+  return (
+    blob.toString("base64") === key &&
+    offset === blob.length &&
+    hostKeyAlgorithmName(blob) === algorithm &&
+    count === (KEY_PART_COUNTS[algorithm] ?? (algorithm.startsWith("ecdsa-sha2-") ? 3 : count))
+  );
+}
 
 export const HOST_KEY_VERDICT = Object.freeze({
   /** Nothing was pinned for this host; the presented key has been recorded. */
@@ -276,12 +350,18 @@ export function approvedHostKeyMismatchMessage(hostname, port) {
  * The message an unverifiable host key produces: the store could not be read
  * or written, or the key was unusable.
  */
-export function hostKeyVerificationFailureMessage(hostname, port) {
+export function hostKeyVerificationFailureMessage(hostname, port, reason) {
   // Built from trusted data only. The underlying error — an `fs` failure
   // naming the store's absolute path, or a malformed-store message naming the
   // file and the line — stays on the server as the error's `cause` and is
   // never relayed. #230 is exactly about that class of text reaching a
   // client.
+  if (reason) {
+    return (
+      `Could not verify the host key for ${safeHostLabel(hostname, port)}. ${reason} ` +
+      "Credentials were not sent."
+    );
+  }
   return (
     `Could not verify the host key for ${safeHostLabel(hostname, port)}: the SSH host-key store ` +
     "could not be read or written, so the host was not authenticated. Credentials were not sent."
@@ -386,7 +466,11 @@ export function createHostKeyVerifier({ hostname, port, store }) {
         // another process for a moment should be tried again, and a changed
         // key must not be.
         failure.error = new HostKeyRejectedError(
-          hostKeyVerificationFailureMessage(hostname, port),
+          hostKeyVerificationFailureMessage(
+            hostname,
+            port,
+            error instanceof HostKeyListError ? error.reason : undefined,
+          ),
           { cause: error, code: SSH_FAILURE_CODES.internal },
         );
         callback(false);
@@ -505,6 +589,23 @@ export function selectHostKeyVerifier({ host, getStore }) {
   return createHostKeyVerifier({ hostname: host.hostname, port: host.port, store: getStore() });
 }
 
+/**
+ * ssh2's `algorithms` for a host: the kind of key that is approved or recorded
+ * comes first, as in the native app, since a server can have several. This only
+ * chooses the key to ask for; the verifier checks it as before.
+ */
+export async function hostKeyAlgorithms({ host, getStore }) {
+  const known = host.knownHostPublicKey
+    ? host.knownHostAlgorithm
+    : await getStore().recordedAlgorithm(host);
+  if (!KNOWN_HOST_KEY_KIND.test(known ?? "")) {
+    return undefined;
+  }
+  const names = known === "ssh-rsa" ? ["rsa-sha2-512", "rsa-sha2-256", known] : [known];
+  // ssh2 does not move a name that is in its list already.
+  return { serverHostKey: { remove: names, prepend: names } };
+}
+
 function sleep(milliseconds) {
   return new Promise((resolve) => {
     setTimeout(resolve, milliseconds);
@@ -598,6 +699,7 @@ export function createHostKeyStore({
       await handle.close();
     }
 
+    refuseRevocations(path, contents, "The host-key list");
     const records = new Map();
     const spellings = new Map();
     const lines = contents.split("\n");
@@ -607,12 +709,6 @@ export function createHostKeyStore({
         continue;
       }
       const fields = line.split(/\s+/);
-      if (fields[0] === "@revoked") {
-        throw new Error(
-          `the SSH host-key list at ${path} revokes a key at line ${index + 1}, and this app does ` +
-            "not check revoked keys, so it connects only to hosts with an approved key",
-        );
-      }
       if (fields.length < 3) {
         throw new Error(
           `the SSH host-key store at ${path} is malformed at line ${index + 1}; refusing to ` +
@@ -716,6 +812,54 @@ export function createHostKeyStore({
       });
     } finally {
       await handle.close();
+    }
+  }
+
+  /**
+   * Add the host keys that earlier versions recorded elsewhere, once, like
+   * `add_earlier_records` in the native store: OpenSSH took the store's path up
+   * to its first space. Without them a known host would look like a new one.
+   */
+  async function addEarlierRecords(records) {
+    const earlier = path.split(/[ \t]/, 1)[0];
+    const marker = join(dirname(path), "known_hosts.imported");
+    const isMissing = (error) => {
+      if (error?.code === "ENOENT") {
+        return null;
+      }
+      throw error;
+    };
+    if (earlier === path || (await stat(marker).catch(isMissing))) {
+      return;
+    }
+    let contents = "";
+    try {
+      if ((await stat(earlier).catch(isMissing))?.isFile()) {
+        contents = await readFile(earlier, "utf8");
+      }
+    } catch (error) {
+      throw new HostKeyListError(
+        `could not read the earlier SSH host-key list: ${error?.message ?? error}`,
+        "Host keys saved by an earlier version could not be read. Correct that and connect again, " +
+          "or scan and trust this host in Keys.",
+      );
+    }
+    refuseRevocations(earlier, contents, "The host-key list of an earlier version");
+    for (const line of contents.split("\n")) {
+      const [hosts, algorithm, key] = line.trim().split(/\s+/);
+      // A line with a pattern does not name each host it is about.
+      if (!key || /^[#@|]|[*?!]/.test(hosts) || !isCompleteKey(algorithm, key)) {
+        continue;
+      }
+      for (const host of asciiLowerCase(hosts).split(",").filter(Boolean)) {
+        if (!records.has(host)) {
+          await appendPin(host, algorithm, key);
+          records.set(host, { algorithm, key });
+        }
+      }
+    }
+    if (contents) {
+      await writeFile(marker, "");
     }
   }
 
@@ -828,8 +972,32 @@ export function createHostKeyStore({
     }
   }
 
+  /** The records to check a host against, earlier ones included. */
+  async function recordsFor(pattern) {
+    const records = await load();
+    if (!recordsForHost(records, pattern).length) {
+      await addEarlierRecords(records);
+    }
+    return recordsForHost(records, pattern);
+  }
+
   return {
     path,
+
+    /** The kind of key recorded for a host. `verifyOrPin` reports any failure. */
+    async recordedAlgorithm({ hostname, port }) {
+      try {
+        const pattern = knownHostsHostPattern(hostname, port);
+        const release = await acquireLock();
+        try {
+          return (await recordsFor(pattern))[0]?.algorithm;
+        } finally {
+          await release();
+        }
+      } catch {
+        return undefined;
+      }
+    },
 
     /**
      * Check the presented key for `hostname`/`port`, pinning it when nothing
@@ -848,12 +1016,11 @@ export function createHostKeyStore({
 
       const release = await acquireLock();
       try {
-        const records = await load();
-        const existing = records.get(pattern);
-        if (existing) {
-          return existing.key === presented
+        const known = await recordsFor(pattern);
+        if (known.length) {
+          return known.some(({ key }) => key === presented)
             ? { verdict: HOST_KEY_VERDICT.MATCHES }
-            : { verdict: HOST_KEY_VERDICT.MISMATCH, pinned: existing.key };
+            : { verdict: HOST_KEY_VERDICT.MISMATCH, pinned: known[0].key };
         }
         await appendPin(pattern, algorithm, presented);
         return { verdict: HOST_KEY_VERDICT.PINNED };

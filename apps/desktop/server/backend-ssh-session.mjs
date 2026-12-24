@@ -8,7 +8,7 @@ import {
 import { requestAuthContext, sshAuthOptions } from "./backend-ssh-auth.mjs";
 import { waitForSshReady } from "./backend-command-operations.mjs";
 import { SecretBuffer } from "./secrets.mjs";
-import { selectHostKeyVerifier, safeHostLabel } from "./backend-host-keys.mjs";
+import { hostKeyAlgorithms, selectHostKeyVerifier, safeHostLabel } from "./backend-host-keys.mjs";
 import { assertHostRequestIsAllowed } from "./backend-host-validation.mjs";
 import { bufferPendingInput } from "./backend-buffers.mjs";
 import {
@@ -135,6 +135,7 @@ export function createSshSessionManager({
     const verifier = selectHostKeyVerifier({ host, getStore: getHostKeyStore });
     connectConfig.hostVerifier = verifier.verify;
     hostKeyFailure = verifier.failure;
+    connectConfig.algorithms = await hostKeyAlgorithms({ host, getStore: getHostKeyStore });
 
     Object.assign(connectConfig, authOptions);
 

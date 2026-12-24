@@ -1027,21 +1027,45 @@ pub(crate) fn write_native_known_hosts(
     session_dir: &Path,
 ) -> Result<PathBuf, String> {
     let known_hosts_path = session_dir.join("known_hosts");
-    let mut entries = Vec::new();
+    let chain = build_connection_chain(host);
 
-    for connection in build_connection_chain(host) {
-        if let Some((algorithm, public_key)) = approved_host_key(connection)? {
-            entries.push(format!(
-                "{} {} {}",
-                known_hosts_host_pattern(connection),
-                algorithm,
-                public_key
-            ));
-        }
+    for (index, connection) in chain.iter().enumerate() {
+        let entry = approved_host_key(connection)?
+            .map(|(algorithm, public_key)| {
+                let pattern = known_hosts_host_pattern(connection);
+                format!("{pattern} {algorithm} {public_key}\n")
+            })
+            .unwrap_or_default();
+        let path = approved_key_path(&known_hosts_path, index, chain.len() - 1);
+        write_private_file(&path, entry, 0o600)?;
     }
-
-    write_private_file(&known_hosts_path, entries.join("\n"), 0o600)?;
     Ok(known_hosts_path)
+}
+
+/// Each host in the chain has a file of its own for its approved key, as two of
+/// them can have the same name and port. The final host has `known_hosts_path`.
+fn approved_key_path(known_hosts_path: &Path, index: usize, last_index: usize) -> PathBuf {
+    if index == last_index {
+        known_hosts_path.to_path_buf()
+    } else {
+        known_hosts_path.with_file_name(format!("known_hosts-{index}"))
+    }
+}
+
+/// OpenSSH's names for a kind of host key, to ask for that kind before its usual
+/// order: a server can have several kinds, and a certificate for another one.
+/// This only chooses the key to ask for, and it is checked as any other.
+fn openssh_host_key_names(algorithm: &str) -> Option<String> {
+    let names = match algorithm {
+        "ssh-rsa" => vec!["rsa-sha2-512", "rsa-sha2-256"],
+        "ssh-ed25519" | "ecdsa-sha2-nistp256" | "ecdsa-sha2-nistp384" | "ecdsa-sha2-nistp521" => {
+            vec![algorithm]
+        }
+        _ => return None,
+    };
+    let keys = names.join(",");
+    let certificates = names.join("-cert-v01@openssh.com,");
+    Some(format!("^{keys},{certificates}-cert-v01@openssh.com"))
 }
 
 pub(crate) fn prepare_native_identity_file(
@@ -1240,15 +1264,24 @@ pub(crate) fn build_native_ssh_config(
         // REFUSES rather than falling back to the per-session file. The fallback
         // reinstated first-use-forever precisely when something had already gone
         // wrong, which is the worst moment to quietly downgrade trust.
-        let hop_is_pinned = approved_host_key(connection)?.is_some();
-        let hop_known_hosts = if hop_is_pinned {
-            known_hosts_path.to_path_buf()
+        let pattern = known_hosts_host_pattern(connection);
+        let approved = approved_host_key(connection)?;
+        let hop_is_pinned = approved.is_some();
+        let (hop_known_hosts, algorithm) = if let Some((algorithm, _)) = approved {
+            // Otherwise OpenSSH looks an IPv6 address up in its own spelling.
+            lines.push(format!(
+                "  HostKeyAlias {}",
+                openssh_config_value(&pattern)?
+            ));
+            let path = approved_key_path(known_hosts_path, index, last_index);
+            (path, Some(algorithm.to_string()))
         } else {
-            crate::native_host_keys::durable_known_hosts_path(&known_hosts_host_pattern(
-                connection,
-            ))?
-            .to_path_buf()
+            let (path, algorithm) = crate::native_host_keys::durable_known_hosts(&pattern)?;
+            (path.to_path_buf(), algorithm)
         };
+        if let Some(names) = algorithm.as_deref().and_then(openssh_host_key_names) {
+            lines.push(format!("  HostKeyAlgorithms {names}"));
+        }
         lines.push(format!(
             "  UserKnownHostsFile {}",
             openssh_config_path(&hop_known_hosts)?
@@ -2250,9 +2283,7 @@ pub(crate) fn build_forward_spec(payload: &CreateForwardPayload) -> String {
 fn unapproved_hosts_can_be_checked(host: &BackendHostConnection) -> Result<(), String> {
     for connection in build_connection_chain(host) {
         if approved_host_key(connection)?.is_none() {
-            crate::native_host_keys::durable_known_hosts_path(&known_hosts_host_pattern(
-                connection,
-            ))?;
+            crate::native_host_keys::durable_known_hosts(&known_hosts_host_pattern(connection))?;
         }
     }
     Ok(())
@@ -3927,6 +3958,33 @@ LogLevel VERBOSE\n",
                 let _ = fs::remove_dir_all(root);
             }
         }
+    }
+
+    #[test]
+    fn hosts_with_one_name_are_each_checked_against_their_own_key() {
+        let root = test_root("own-key");
+        let mut target = test_host(Path::new("/keys/target"), "");
+        target.known_host_public_key = Some("AAAATARGET".to_string());
+        let mut jump = target.clone();
+        jump.hostname = target.hostname.to_uppercase();
+        jump.known_host_public_key = Some("AAAAJUMP".to_string());
+        target.jump_host = Some(Box::new(jump));
+
+        let known_hosts = write_native_known_hosts(&target, &root).expect("keys");
+        let (path, _) =
+            build_native_ssh_config(&target, &root, &known_hosts, None).expect("config");
+        let config = fs::read_to_string(path).expect("config should be readable");
+        let files: Vec<_> = config
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("UserKnownHostsFile "))
+            .map(|file| fs::read_to_string(file.trim_matches('"')).expect("key file"))
+            .collect();
+        let pattern = known_hosts_host_pattern(&target);
+        assert_eq!(
+            files,
+            ["AAAAJUMP", "AAAATARGET"].map(|key| format!("{pattern} ssh-ed25519 {key}\n"))
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

@@ -2776,6 +2776,7 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
             other_keys.push(parse_public_key(&path.with_extension("pub")));
         }
         let port = reserve_port();
+        extra_config.push_str(&format!("ListenAddress [::1]:{port}\n"));
         let _sshd = spawn_sshd_with(
             &server,
             port,
@@ -2838,6 +2839,46 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
             };
             for host in [&unapproved, &approved] {
                 terminal(host).expect(algorithm);
+                openssh(host).expect(algorithm);
+            }
+        }
+
+        // An IPv6 address in a spelling that OpenSSH would shorten.
+        let compressed = |host: &BackendHostConnection| BackendHostConnection {
+            hostname: "::1".to_string(),
+            ..host.clone()
+        };
+        let ipv6 = |host: &BackendHostConnection| BackendHostConnection {
+            hostname: "0:0:0:0:0:0:0:1".to_string(),
+            ..host.clone()
+        };
+        openssh(&ipv6(&approved)).expect("an approved IPv6 address");
+        // The app's spelling and OpenSSH's: one key, whoever records it first.
+        let record = |name: &str| format!("[{name}]:{port} {algorithm} {key}\n");
+        let (app, own) = (record("0:0:0:0:0:0:0:1"), record("::1"));
+        fs::write(store.path(), "").expect("list");
+        openssh(&ipv6(&unapproved)).expect("OpenSSH by IPv6");
+        terminal(&ipv6(&unapproved)).expect("then the terminal");
+        assert_eq!(fs::read_to_string(store.path()).expect("list"), own);
+        fs::write(store.path(), "").expect("list");
+        terminal(&ipv6(&unapproved)).expect("the terminal by IPv6");
+        openssh(&ipv6(&unapproved)).expect("then OpenSSH");
+        assert_eq!(
+            fs::read_to_string(store.path()).expect("list"),
+            app.clone() + &own
+        );
+        // From one spelling to the other, with the key as recorded or another one.
+        let (_, wrong_key) = parse_public_key(&authority.with_extension("pub"));
+        let wrong = |list: &str| {
+            list.replace(&algorithm, "ssh-ed25519")
+                .replace(&key, &wrong_key)
+        };
+        for (list, host) in [(&app, compressed(&unapproved)), (&own, ipv6(&unapproved))] {
+            for connect in [&terminal as &dyn Fn(&BackendHostConnection) -> _, &openssh] {
+                fs::write(store.path(), list).expect("list");
+                connect(&host).expect("the recorded key in another spelling");
+                fs::write(store.path(), wrong(list)).expect("list");
+                connect(&host).expect_err("a changed key in another spelling");
             }
         }
 
