@@ -1867,20 +1867,54 @@ fn host_key_algorithm_name(key_type: ssh2::HostKeyType) -> &'static str {
     }
 }
 
+/// The order to ask for host keys in: first the kind that is approved or recorded
+/// for the host, as a server can have several, and then the usual order. OpenSSH
+/// has the same one, so both see the same key of a new host.
+///
+/// This only chooses the key to ask for. Whatever the server presents is still
+/// checked in `verify_native_host_key`.
+fn order_host_key_names<'a>(mut names: Vec<&'a str>, known: Option<&str>) -> Vec<&'a str> {
+    fn kind(name: &str) -> &str {
+        match name {
+            "rsa-sha2-256" | "rsa-sha2-512" => "ssh-rsa",
+            _ => name,
+        }
+    }
+    let known = known
+        .map(kind)
+        .filter(|known| !native_host_keys::is_refused_host_key_algorithm(known));
+    // The sort is stable. The key itself comes before a certificate for it.
+    names.sort_by_key(|name| {
+        let certified = name.strip_suffix("-cert-v01@openssh.com");
+        match (known == Some(kind(certified.unwrap_or(name))), certified) {
+            (true, None) => 0,
+            (true, Some(_)) => 1,
+            (false, _) => 2,
+        }
+    });
+    names
+}
+
 /// A session on this stream that is ready for the handshake.
-fn new_native_session(tcp_stream: TcpStream) -> Result<Session, ssh2::Error> {
+fn new_native_session(
+    tcp_stream: TcpStream,
+    host: &BackendHostConnection,
+    store: &NativeHostKeyStore,
+) -> Result<Session, ssh2::Error> {
     let mut session = Session::new()?;
     session.set_tcp_stream(tcp_stream);
     // Bound handshake, auth and any other blocking IO, so that a stalled SSH
     // banner or an unresponsive host cannot hang a connection or a command.
     session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
-    // Ask for the host's key first: approvals and the host-key list hold keys.
-    // Some servers offer only a certificate, and then the key inside it counts.
-    let (keys, certificates) = session
-        .supported_algs(ssh2::MethodType::HostKey)?
-        .into_iter()
-        .partition::<Vec<_>, _>(|name| !name.contains("-cert-v01@"));
-    let host_keys = [keys, certificates].concat();
+    let known = match host.known_host_public_key {
+        Some(_) => host.known_host_algorithm.clone(),
+        None if host_requires_trusted_key(host) => None,
+        None => store.recorded_algorithm(&known_hosts_host_pattern(host)),
+    };
+    let host_keys = order_host_key_names(
+        session.supported_algs(ssh2::MethodType::HostKey)?,
+        known.as_deref(),
+    );
     session.method_pref(ssh2::MethodType::HostKey, &host_keys.join(","))?;
     Ok(session)
 }
@@ -1898,7 +1932,7 @@ fn connect_native_session(
     )?;
     let _ = tcp_stream.set_nodelay(true);
 
-    let mut session = new_native_session(tcp_stream).map_err(IpcError::from)?;
+    let mut session = new_native_session(tcp_stream, host, store).map_err(IpcError::from)?;
     session.handshake().map_err(IpcError::from)?;
 
     verify_native_host_key(&session, host, store)?;
@@ -3134,7 +3168,7 @@ fn copy_key_to_host_blocking(
     };
     let _ = tcp_stream.set_nodelay(true);
 
-    let mut session = match new_native_session(tcp_stream) {
+    let mut session = match new_native_session(tcp_stream, &request.host, store) {
         Ok(s) => s,
         Err(_) => {
             return CopyKeyToHostResponse::remote_command_failed(
@@ -7147,6 +7181,38 @@ mod tests {
         decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAEDKEY")
             .expect("an ed25519 key is still pinned on first use");
         assert!(pinned_contents(&store).contains("AAAAEDKEY"));
+    }
+
+    #[test]
+    fn the_known_kind_of_host_key_is_asked_for_first() {
+        let usual = vec![
+            "ssh-ed25519-cert-v01@openssh.com",
+            "rsa-sha2-512-cert-v01@openssh.com",
+            "ssh-ed25519",
+            "ecdsa-sha2-nistp256",
+            "rsa-sha2-512",
+            "ssh-rsa",
+            "ssh-dss",
+        ];
+        for known in ["ssh-rsa", "rsa-sha2-256"] {
+            assert_eq!(
+                order_host_key_names(usual.clone(), Some(known)),
+                [
+                    "rsa-sha2-512",
+                    "ssh-rsa",
+                    "rsa-sha2-512-cert-v01@openssh.com",
+                    "ssh-ed25519-cert-v01@openssh.com",
+                    "ssh-ed25519",
+                    "ecdsa-sha2-nistp256",
+                    "ssh-dss",
+                ],
+                "{known}"
+            );
+        }
+        // Nothing is asked for first when it is not known or is refused anyway.
+        for known in [None, Some("unknown"), Some("ssh-dss")] {
+            assert_eq!(order_host_key_names(usual.clone(), known), usual);
+        }
     }
 
     #[test]

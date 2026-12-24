@@ -2736,16 +2736,23 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
     let authority = fixture._root.join("authority");
     generate_keypair(&authority, "ed25519", None);
 
-    for (key_type, only) in [
-        ("ed25519", None),
-        ("rsa", None),
-        ("ed25519", Some("ssh-ed25519-cert-v01@openssh.com")),
-        ("rsa", Some("rsa-sha2-512-cert-v01@openssh.com")),
-        ("ecdsa", Some("ecdsa-sha2-nistp256-cert-v01@openssh.com")),
-    ] {
-        let server = fixture
-            ._root
-            .join(format!("certificate-{key_type}-{}", only.is_some()));
+    // The kind of key with a certificate, the only name offered if any, and the
+    // server's other keys, which have none.
+    let servers: [(&str, Option<&str>, &[&str]); 7] = [
+        ("ed25519", None, &[]),
+        ("rsa", None, &[]),
+        ("ed25519", Some("ssh-ed25519-cert-v01@openssh.com"), &[]),
+        ("rsa", Some("rsa-sha2-512-cert-v01@openssh.com"), &[]),
+        (
+            "ecdsa",
+            Some("ecdsa-sha2-nistp256-cert-v01@openssh.com"),
+            &[],
+        ),
+        ("rsa", None, &["ed25519", "ecdsa"]),
+        ("ecdsa", None, &["ed25519", "rsa"]),
+    ];
+    for (index, (key_type, only, other_types)) in servers.into_iter().enumerate() {
+        let server = fixture._root.join(format!("certificate-{index}"));
         fs::create_dir(&server).expect("server folder");
         let host_key = server.join("host_key");
         generate_keypair(&host_key, key_type, None);
@@ -2760,6 +2767,13 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
         let mut extra_config = format!("HostCertificate {}\n", certificate.to_string_lossy());
         if let Some(algorithm) = only {
             extra_config.push_str(&format!("HostKeyAlgorithms {algorithm}\n"));
+        }
+        let mut other_keys = Vec::new();
+        for other_type in other_types {
+            let path = server.join(format!("other_{other_type}"));
+            generate_keypair(&path, other_type, None);
+            extra_config.push_str(&format!("HostKey {}\n", path.to_string_lossy()));
+            other_keys.push(parse_public_key(&path.with_extension("pub")));
         }
         let port = reserve_port();
         let _sshd = spawn_sshd_with(
@@ -2813,6 +2827,20 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
             );
         }
 
+        // The server's other keys, recorded or approved.
+        for (algorithm, key) in &other_keys {
+            let pattern = known_hosts_host_pattern(&unapproved);
+            fs::write(store.path(), format!("{pattern} {algorithm} {key}\n")).expect("list");
+            let approved = BackendHostConnection {
+                known_host_algorithm: Some(algorithm.clone()),
+                known_host_public_key: Some(key.clone()),
+                ..unapproved.clone()
+            };
+            for host in [&unapproved, &approved] {
+                terminal(host).expect(algorithm);
+            }
+        }
+
         // Recorded by certificate in an earlier version.
         let pattern = known_hosts_host_pattern(&unapproved);
         let (_, blob) = parse_public_key(&certificate);
@@ -2820,7 +2848,8 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
         terminal(&unapproved).expect("the terminal reads the old record");
         openssh(&unapproved).expect("and so does OpenSSH");
 
-        // Another key than the one recorded or approved.
+        // Another key than the one recorded or approved. Most of these servers
+        // have no key of that kind at all.
         let (other_algorithm, other_key) = parse_public_key(&PathBuf::from(format!(
             "{}.pub",
             authority.to_string_lossy()
@@ -2846,5 +2875,31 @@ fn a_server_with_a_host_certificate_connects_both_ways() {
         }
         terminal(&approved).expect("an approved key connects in the terminal");
         openssh(&approved).expect("an approved key connects with OpenSSH");
+
+        // Installing a key makes the same decision. This one cannot sign in, so
+        // it gets no further than that. Last, as sshd soon turns away an address
+        // that fails to sign in.
+        let install = |host: &BackendHostConnection| {
+            let private_key_path = authority.to_string_lossy().into_owned();
+            let request = CopyKeyToHostRequest {
+                private_key_path: private_key_path.clone(),
+                host: BackendHostConnection {
+                    private_key_path,
+                    ..host.clone()
+                },
+            };
+            match copy_key_to_host_blocking(&request, &store).failure {
+                Some(CopyKeyToHostFailure::RemoteCommandFailed {
+                    command: RemoteCommandFailure::SshFailed { stage },
+                    ..
+                }) => stage,
+                _ => panic!("the key should not be installed"),
+            }
+        };
+        assert_eq!(install(&unapproved), SshFailureStage::HostKeyVerification);
+        for (algorithm, key) in &other_keys {
+            fs::write(store.path(), format!("{pattern} {algorithm} {key}\n")).expect("list");
+            assert_eq!(install(&unapproved), SshFailureStage::Authentication);
+        }
     }
 }

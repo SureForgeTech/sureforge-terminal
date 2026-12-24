@@ -454,6 +454,19 @@ impl NativeHostKeyStore {
         Ok(added)
     }
 
+    /// The kind of key recorded for a host, to ask the server for it. `None` when
+    /// there is none or the list is not usable, which `verify_or_pin` reports.
+    pub(crate) fn recorded_algorithm(&self, host_pattern: &str) -> Option<String> {
+        let _guard = self.lock_in_process();
+        let _file_lock = self.lock_across_processes().ok()?;
+        let name = host_pattern.to_ascii_lowercase();
+        let mut records = self.records_for(&name).ok()?;
+        records
+            .by_host
+            .remove(&name)
+            .map(|(algorithm, _)| algorithm)
+    }
+
     /// The store's path for OpenSSH, which reads and extends the file itself.
     /// An error when the file could not give one clear answer for the host.
     fn path_for_openssh(&self, host_pattern: &str) -> Result<&Path, String> {
