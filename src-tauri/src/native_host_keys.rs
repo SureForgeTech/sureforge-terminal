@@ -36,6 +36,7 @@
 //! failure rather than a silent re-pin, which is the right way round — but it is
 //! why the malformed-store error names the file and the recovery.
 
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
@@ -194,8 +195,9 @@ impl NativeHostKeyStore {
         // see the module header for what that leaves open.
         let _file_lock = self.lock_across_processes()?;
 
+        let host_pattern = host_pattern.to_ascii_lowercase();
         let records = self.load()?;
-        match records.get(host_pattern) {
+        match records.get(&host_pattern) {
             Some((_, pinned)) if pinned == presented => Ok(HostKeyVerdict::Matches),
             Some((_, pinned)) => Ok(HostKeyVerdict::Mismatch {
                 pinned: pinned.clone(),
@@ -203,7 +205,7 @@ impl NativeHostKeyStore {
             None => {
                 // Written BEFORE the caller authenticates, so a crash between
                 // pinning and auth leaves the key pinned rather than unpinned.
-                self.append_pin(host_pattern, algorithm, presented)?;
+                self.append_pin(&host_pattern, algorithm, presented)?;
                 Ok(HostKeyVerdict::Pinned)
             }
         }
@@ -235,6 +237,74 @@ impl NativeHostKeyStore {
         Ok(file)
     }
 
+    /// Where earlier versions recorded host keys for connections made through
+    /// OpenSSH: the store's path up to its first space. `None` when the path has
+    /// no space, because then it was this same file.
+    fn earlier_records_path(&self) -> Option<PathBuf> {
+        let path = self.path.to_str()?;
+        let (earlier, _) = path.split_once([' ', '\t'])?;
+        Some(PathBuf::from(earlier))
+    }
+
+    /// Add the host keys that earlier versions recorded elsewhere, so hosts first
+    /// seen by those versions are still checked. Returns how many were added.
+    ///
+    /// The earlier file is only read. A host already in this store keeps its
+    /// record, and lines that are not plain records are skipped. This happens
+    /// once: afterwards, removing a record from the store has to stay effective.
+    pub(crate) fn import_earlier_records(&self) -> Result<usize, String> {
+        let Some(earlier_path) = self.earlier_records_path() else {
+            return Ok(0);
+        };
+        let done_path = self.path.with_file_name("known_hosts.imported");
+        if done_path.exists() {
+            return Ok(0);
+        }
+        match fs::metadata(&earlier_path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Ok(0),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(format!("could not read the earlier records: {error}")),
+        }
+        let contents = fs::read(&earlier_path)
+            .map_err(|error| format!("could not read the earlier records: {error}"))?;
+
+        let _guard = self
+            .guard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _file_lock = self.lock_across_processes()?;
+        let mut records = self.load()?;
+        let mut added = 0;
+        for line in String::from_utf8_lossy(&contents).lines() {
+            let mut fields = line.split_whitespace();
+            let (Some(hosts), Some(algorithm), Some(key)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            if hosts.starts_with(['#', '@', '|']) || BASE64_STANDARD.decode(key).is_err() {
+                continue;
+            }
+            for host in hosts.split(',').filter(|host| !host.is_empty()) {
+                let host = host.to_ascii_lowercase();
+                if records.contains_key(&host) {
+                    continue;
+                }
+                self.append_pin(&host, algorithm, key)?;
+                records.insert(host, (algorithm.to_string(), key.to_string()));
+                added += 1;
+            }
+        }
+        fs::write(&done_path, "")
+            .map_err(|error| format!("could not record that the import is done: {error}"))?;
+        Ok(added)
+    }
+
+    /// Every record by host, in lower case like the patterns looked up in it.
+    /// The last record for a host counts, unless it only spells the host
+    /// differently: earlier versions could record one server under two
+    /// spellings, and then the key seen first stays the trusted one.
     fn load(&self) -> Result<HashMap<String, (String, String)>, String> {
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
@@ -253,6 +323,7 @@ impl NativeHostKeyStore {
         let contents = fs::read_to_string(&self.path)
             .map_err(|error| format!("could not read the SSH host-key store: {error}"))?;
         let mut records = HashMap::new();
+        let mut spellings: HashMap<String, String> = HashMap::new();
         for (index, line) in contents.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -261,7 +332,13 @@ impl NativeHostKeyStore {
             let mut fields = line.split_whitespace();
             match (fields.next(), fields.next(), fields.next()) {
                 (Some(host), Some(algorithm), Some(key)) => {
-                    records.insert(host.to_string(), (algorithm.to_string(), key.to_string()));
+                    let name = host.to_ascii_lowercase();
+                    let spelling = spellings
+                        .entry(name.clone())
+                        .or_insert_with(|| host.to_string());
+                    if spelling == host {
+                        records.insert(name, (algorithm.to_string(), key.to_string()));
+                    }
                 }
                 _ => {
                     return Err(format!(
@@ -666,6 +743,87 @@ mod tests {
             reopened.verify_or_pin("example:2222", "ssh-ed25519", "AAAAKEY1"),
             Ok(HostKeyVerdict::Matches)
         );
+    }
+
+    #[test]
+    fn a_host_has_one_record_however_it_is_spelled() {
+        let (_root, store) = temp_store("spelling");
+        fs::write(store.path(), "Web.Example ssh-ed25519 AAAAFIRST\n").expect("seed");
+        for name in ["web.example", "WEB.example", "Web.Example"] {
+            assert_eq!(
+                store.verify_or_pin(name, "ssh-ed25519", "AAAAFIRST"),
+                Ok(HostKeyVerdict::Matches)
+            );
+        }
+        assert_eq!(pin_lines(&store).len(), 1);
+
+        // Two spellings with different keys: the key seen first is the one kept.
+        fs::write(
+            store.path(),
+            "web.example ssh-ed25519 AAAAFIRST\nWeb.Example ssh-ed25519 AAAALATER\n",
+        )
+        .expect("seed");
+        assert_eq!(
+            store.verify_or_pin("Web.Example", "ssh-ed25519", "AAAALATER"),
+            Ok(HostKeyVerdict::Mismatch {
+                pinned: "AAAAFIRST".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn host_keys_recorded_by_earlier_versions_are_added_once() {
+        let root = TempRoot::new("earlier");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        let earlier = root.path().join("App");
+        let contents = "# note\n\nknown.example ssh-ed25519 AAAAOLDX\n\
+             Only.Example,192.0.2.7 ssh-ed25519 AAAAKEPT\n[far.example]:2222 ssh-rsa AAAAFARX\n\
+             torn.example ssh-ed\nbad.example ssh-ed25519 not*base64\n|1|a|b ssh-rsa AAAAHASH\n";
+        fs::write(&earlier, contents).expect("earlier file");
+        store
+            .verify_or_pin("known.example", "ssh-ed25519", "AAAANEWX")
+            .expect("pin");
+
+        assert_eq!(store.import_earlier_records(), Ok(3));
+
+        for (host, key) in [
+            ("known.example", "AAAANEWX"),
+            ("only.example", "AAAAKEPT"),
+            ("192.0.2.7", "AAAAKEPT"),
+            ("[far.example]:2222", "AAAAFARX"),
+        ] {
+            assert_eq!(
+                store.verify_or_pin(host, "ssh-ed25519", key),
+                Ok(HostKeyVerdict::Matches),
+                "{host}"
+            );
+            assert!(matches!(
+                store.verify_or_pin(host, "ssh-ed25519", "AAAACHANGED"),
+                Ok(HostKeyVerdict::Mismatch { .. })
+            ));
+        }
+        assert_eq!(
+            fs::read_to_string(&earlier).expect("earlier file"),
+            contents
+        );
+
+        // A record the user removes later is not brought back.
+        fs::remove_file(store.path()).expect("remove");
+        assert_eq!(store.import_earlier_records(), Ok(0));
+        assert!(!store.path().exists());
+    }
+
+    #[test]
+    fn nothing_is_added_without_an_earlier_file() {
+        let root = TempRoot::new("no-earlier");
+        let plain = NativeHostKeyStore::new(&root.path().join("AppData")).expect("store");
+        assert_eq!(plain.import_earlier_records(), Ok(0));
+
+        let spaced = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        assert_eq!(spaced.import_earlier_records(), Ok(0));
+        fs::create_dir(root.path().join("App")).expect("a folder of that name");
+        assert_eq!(spaced.import_earlier_records(), Ok(0));
+        assert!(!spaced.path().exists());
     }
 
     #[test]

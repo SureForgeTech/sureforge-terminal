@@ -530,6 +530,7 @@ async function scanKnownHost({ hostname, port }) {
     String(port),
     "-T",
     "5",
+    "--",
     hostname,
   ]);
 

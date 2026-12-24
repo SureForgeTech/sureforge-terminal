@@ -596,6 +596,7 @@ pub(crate) fn scan_known_host(
     if request.hostname.trim().is_empty() {
         return Err("Hostname is required for host key scans".to_string());
     }
+    validate_remote_hostname(&request.hostname)?;
 
     if request.port == 0 {
         return Err("Port must be greater than zero".to_string());
@@ -607,6 +608,7 @@ pub(crate) fn scan_known_host(
             &request.port.to_string(),
             "-T",
             "5",
+            "--",
             &request.hostname,
         ])
         .output()
@@ -660,11 +662,84 @@ pub(crate) fn scan_known_host(
     Ok(KnownHostScanResponse { entries })
 }
 
+/// Host names are case-insensitive and OpenSSH records them in lower case, so
+/// the app does too. Otherwise one server would have two records.
 pub(crate) fn known_hosts_host_pattern(host: &BackendHostConnection) -> String {
+    let hostname = host.hostname.to_ascii_lowercase();
     if host.port == 22 {
-        host.hostname.clone()
+        hostname
     } else {
-        format!("[{}]:{}", host.hostname, host.port)
+        format!("[{hostname}]:{}", host.port)
+    }
+}
+
+/// The one check for the address of a remote host, for targets, jump hosts and
+/// key scans alike: a DNS name, or an IPv4 or IPv6 address with an optional
+/// zone id.
+///
+/// Internationalised names are accepted as typed (the system resolver converts
+/// them), and so are their `xn--` forms. `_` is accepted because names on
+/// private networks use it.
+pub(crate) fn validate_remote_hostname(hostname: &str) -> Result<(), String> {
+    if is_ip_literal(hostname) || is_dns_name(hostname) {
+        return Ok(());
+    }
+    Err(format!(
+        "{hostname:?} is not a valid host name or IP address. Edit the host's address: use only \
+         letters, digits, dots, hyphens and underscores, or an IP address without brackets."
+    ))
+}
+
+fn is_ip_literal(value: &str) -> bool {
+    if value.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
+    value.split_once('%').is_some_and(|(address, zone)| {
+        address.parse::<std::net::Ipv6Addr>().is_ok()
+            && !zone.is_empty()
+            && zone
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+    })
+}
+
+fn is_dns_name(value: &str) -> bool {
+    let name = value.strip_suffix('.').unwrap_or(value);
+    value.len() <= 1024
+        && !name.starts_with('-')
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && label.chars().all(|ch| {
+                    if ch.is_ascii() {
+                        ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')
+                    } else {
+                        // Letters, digits and marks of any script. The block
+                        // left out holds typographic punctuation and invisible
+                        // formatting; the two joiners in it are part of names.
+                        !ch.is_control()
+                            && !ch.is_whitespace()
+                            && (!('\u{2000}'..='\u{206f}').contains(&ch)
+                                || matches!(ch, '\u{200c}' | '\u{200d}'))
+                    }
+                })
+        })
+}
+
+/// The approved host key of a connection as `(algorithm, key)`, or `None` when
+/// none was approved. A record with a missing or malformed part is an error.
+pub(crate) fn approved_host_key(
+    host: &BackendHostConnection,
+) -> Result<Option<(&str, &str)>, String> {
+    let Some(key) = host.known_host_public_key.as_deref() else {
+        return Ok(None);
+    };
+    let is_field = |value: &str| !value.is_empty() && value.chars().all(|ch| ch.is_ascii_graphic());
+    match host.known_host_algorithm.as_deref() {
+        Some(algorithm) if is_field(algorithm) && is_field(key) => Ok(Some((algorithm, key))),
+        _ => Err(format!(
+            "The trusted key saved for {}:{} is incomplete. Scan and trust the host again.",
+            host.hostname, host.port
+        )),
     }
 }
 
@@ -769,13 +844,22 @@ pub(crate) fn native_ssh_session_root() -> Result<PathBuf, String> {
     native_ssh_session_root_from(env::temp_dir(), home)
 }
 
+/// Whether a path has only letters, digits and characters common in file names.
+fn is_plain_path(path: &Path) -> bool {
+    path.to_str().is_some_and(|path| {
+        path.chars().all(|ch| {
+            ch.is_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '+' | '@' | ',' | ':')
+        })
+    })
+}
+
 #[cfg(unix)]
 fn native_ssh_session_root_from(temp_root: PathBuf, home: PathBuf) -> Result<PathBuf, String> {
     let home_metadata = fs::metadata(&home).map_err(|error| error.to_string())?;
     let user_uid = home_metadata.uid();
 
     if let Ok(metadata) = fs::metadata(&temp_root) {
-        if metadata.uid() == user_uid && metadata.mode() & 0o002 == 0 {
+        if metadata.uid() == user_uid && metadata.mode() & 0o002 == 0 && is_plain_path(&temp_root) {
             return Ok(temp_root);
         }
     }
@@ -946,10 +1030,7 @@ pub(crate) fn write_native_known_hosts(
     let mut entries = Vec::new();
 
     for connection in build_connection_chain(host) {
-        if let (Some(algorithm), Some(public_key)) = (
-            connection.known_host_algorithm.as_ref(),
-            connection.known_host_public_key.as_ref(),
-        ) {
+        if let Some((algorithm, public_key)) = approved_host_key(connection)? {
             entries.push(format!(
                 "{} {} {}",
                 known_hosts_host_pattern(connection),
@@ -1113,9 +1194,19 @@ pub(crate) fn build_native_ssh_config(
         .map(|(index, _)| build_ssh_host_alias(index, last_index))
         .collect::<Vec<_>>();
     let target_alias = build_ssh_host_alias(last_index, last_index);
+    // OpenSSH passes this path on when it connects to a jump host, and needs it
+    // to be a plain one.
+    if !jump_aliases.is_empty() && !is_plain_path(&config_path) {
+        return Err(
+            "Jump hosts need a temporary folder and a home folder without spaces or symbols in \
+             their paths."
+                .to_string(),
+        );
+    }
     let mut lines = Vec::new();
 
     for (index, connection) in chain.iter().enumerate() {
+        validate_remote_hostname(connection.hostname.trim())?;
         let alias = build_ssh_host_alias(index, last_index);
         lines.push(format!("Host {alias}"));
         lines.push(format!(
@@ -1149,8 +1240,7 @@ pub(crate) fn build_native_ssh_config(
         // REFUSES rather than falling back to the per-session file. The fallback
         // reinstated first-use-forever precisely when something had already gone
         // wrong, which is the worst moment to quietly downgrade trust.
-        let hop_is_pinned =
-            connection.known_host_public_key.is_some() && connection.known_host_algorithm.is_some();
+        let hop_is_pinned = approved_host_key(connection)?.is_some();
         let hop_known_hosts = if hop_is_pinned {
             known_hosts_path.to_path_buf()
         } else {
@@ -1169,7 +1259,8 @@ pub(crate) fn build_native_ssh_config(
         // seeing each other's pins and each keep appending its own. Pin the form
         // rather than inherit it.
         lines.push("  HashKnownHosts no".to_string());
-        if let Some(control_path) = control_path {
+        // Connection sharing is for the final host, where commands run.
+        if let Some(control_path) = control_path.filter(|_| index == last_index) {
             lines.push("  ControlMaster auto".to_string());
             lines.push(format!(
                 "  ControlPath {}",
@@ -3708,6 +3799,140 @@ LogLevel VERBOSE\n",
         for dir in dirs {
             let _ = fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn remote_hostnames_are_dns_names_or_ip_addresses() {
+        for name in [
+            "example.com",
+            "Example.COM.",
+            "web-1",
+            "prod_db",
+            "_ssh.internal",
+            "192.0.2.10",
+            "::1",
+            "2001:db8::1",
+            "fe80::1%en0",
+            "bücher.example",
+            "例え.テスト",
+            "xn--bcher-kva.example",
+        ] {
+            assert_eq!(validate_remote_hostname(name), Ok(()), "{name}");
+        }
+        for name in [
+            "",
+            "-q",
+            ".",
+            "a..b",
+            " example.com",
+            "two words",
+            "user@example.com",
+            "example.com:22",
+            "[::1]",
+            "fe80::1%",
+            "fe80::1%en 0",
+            "example.com%en0",
+            "it's",
+            "a\"b",
+            "a\\b",
+            "a$b",
+            "a`b",
+            "a;b",
+            "a/b",
+            "a\u{2028}b",
+            "a\u{202e}b",
+        ] {
+            assert!(validate_remote_hostname(name).is_err(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn every_host_in_a_chain_needs_a_valid_hostname() {
+        let mut jump = test_host(Path::new("/keys/jump"), "");
+        jump.hostname = "two words".to_string();
+        let mut target = test_host(Path::new("/keys/target"), "");
+        target.jump_host = Some(Box::new(jump.clone()));
+
+        for host in [&jump, &target] {
+            let error = validate_ssh_host(host).expect_err("the name should be refused");
+            assert!(error.contains("two words"), "{error}");
+            assert!(error.contains("Edit the host's address"), "{error}");
+            let root = test_root("hostname");
+            build_native_ssh_config(host, &root, &root.join("known_hosts"), None)
+                .expect_err("no config should be written either");
+            let _ = fs::remove_dir_all(root);
+        }
+        assert!(scan_known_host(&KnownHostScanRequest {
+            hostname: "-q".to_string(),
+            port: 22,
+        })
+        .is_err_and(|error| error.contains("not a valid host name")));
+    }
+
+    #[test]
+    fn an_approved_key_is_complete_or_refused() {
+        let complete = test_host(Path::new("/keys/id"), "");
+        assert!(approved_host_key(&complete).is_ok_and(|key| key.is_some()));
+
+        let mut none = complete.clone();
+        none.known_host_public_key = None;
+        assert_eq!(approved_host_key(&none), Ok(None));
+
+        for (algorithm, key) in [
+            (None, "AAAATEST"),
+            (Some(""), "AAAATEST"),
+            (Some("ssh-ed25519"), ""),
+            (Some("ssh-ed25519"), "AAAA\nother.example ssh-ed25519 AAAA"),
+            (Some("ssh-ed25519 x"), "AAAATEST"),
+        ] {
+            for policy in [None, Some("allowUnknown".to_string())] {
+                let mut host = complete.clone();
+                host.host_key_policy = policy;
+                host.known_host_algorithm = algorithm.map(str::to_string);
+                host.known_host_public_key = Some(key.to_string());
+                let error = validate_ssh_host(&host).expect_err("should be refused");
+                assert!(error.contains("Scan and trust"), "{error}");
+                let root = test_root("approved-key");
+                assert!(write_native_known_hosts(&host, &root).is_err());
+                let _ = fs::remove_dir_all(root);
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_final_host_shares_its_connection() {
+        let root = test_root("shared-connection");
+        let mut host = test_host(Path::new("/keys/target"), "");
+        host.jump_host = Some(Box::new(test_host(Path::new("/keys/jump"), "")));
+        let (path, _) = build_native_ssh_config(
+            &host,
+            &root,
+            &root.join("known_hosts"),
+            Some(&root.join("control.sock")),
+        )
+        .expect("config should be written");
+        let config = fs::read_to_string(path).expect("config should be readable");
+        let (jump, target) = config
+            .split_once("Host terminal-workspace-target")
+            .expect("config should have a target section");
+        assert!(!jump.contains("Control"), "{config}");
+        assert!(target.contains("ControlPath"), "{config}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_temporary_folder_with_a_space_is_not_used_for_sessions() {
+        let home = test_root("plain-home");
+        let spaced = home.join("tmp dir");
+        fs::create_dir_all(&spaced).expect("folder should be created");
+        fs::set_permissions(&spaced, fs::Permissions::from_mode(0o700))
+            .expect("folder permissions should be set");
+        assert_eq!(
+            native_ssh_session_root_from(spaced, home.clone()),
+            Ok(home.join(".terminal-workspace").join("tmp"))
+        );
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

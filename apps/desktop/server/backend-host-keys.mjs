@@ -105,6 +105,11 @@ export const HOST_KEY_VERDICT = Object.freeze({
  */
 const UNSAFE_HOSTNAME_CHARACTERS = /[\s#]/;
 
+/** Lower-cases ASCII letters only, like OpenSSH and the native store. */
+function asciiLowerCase(value) {
+  return value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
+
 /**
  * The OpenSSH `known_hosts` host pattern for a connection.
  *
@@ -115,10 +120,11 @@ const UNSAFE_HOSTNAME_CHARACTERS = /[\s#]/;
  *
  * A hostname that could break the record format is refused rather than
  * written. The store is shared with the native app, so a record written here
- * is trust that the native app reads too.
+ * is trust that the native app reads too. Names are lower case, as OpenSSH and
+ * the native app record them.
  */
 export function knownHostsHostPattern(hostname, port) {
-  const name = String(hostname ?? "").trim();
+  const name = asciiLowerCase(String(hostname ?? "").trim());
   if (!name) {
     throw new Error("cannot record a host key for a host with no hostname");
   }
@@ -577,6 +583,7 @@ export function createHostKeyStore({
     }
 
     const records = new Map();
+    const spellings = new Map();
     const lines = contents.split("\n");
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index].trim();
@@ -592,8 +599,15 @@ export function createHostKeyStore({
         );
       }
       // Last record wins, so a host re-pinned later in the file is the one
-      // that counts. This matches the native store's HashMap insert.
-      records.set(fields[0], { algorithm: fields[1], key: fields[2] });
+      // that counts — unless it only spells the host differently: then the
+      // key seen first stays the trusted one. This matches the native store.
+      const name = asciiLowerCase(fields[0]);
+      if (!spellings.has(name)) {
+        spellings.set(name, fields[0]);
+      }
+      if (spellings.get(name) === fields[0]) {
+        records.set(name, { algorithm: fields[1], key: fields[2] });
+      }
     }
     return records;
   }

@@ -13,7 +13,7 @@
 // a pin written by one store instance is read by the next.
 
 import { existsSync as existsSyncSync } from "node:fs";
-import { mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,6 +99,25 @@ describe("backend SSH host-key trust", () => {
       const { knownHostsHostPattern } = await load();
       expect(knownHostsHostPattern("example.internal", 22)).toBe("example.internal");
       expect(knownHostsHostPattern("example.internal", 2222)).toBe("[example.internal]:2222");
+    });
+
+    it("finds a record whose host is spelled with capitals", async () => {
+      const { createHostKeyStore, HOST_KEY_VERDICT } = await load();
+      await mkdir(join(root, "ssh"));
+      await writeFile(storePath, `Example.Internal ssh-ed25519 ${keyBlob().toString("base64")}\n`);
+      const store = createHostKeyStore({ path: storePath });
+      const result = await store.verifyOrPin({
+        hostname: "example.internal",
+        port: 22,
+        keyBlob: keyBlob("ssh-ed25519", "DIFFERENT"),
+      });
+      expect(result.verdict).toBe(HOST_KEY_VERDICT.MISMATCH);
+    });
+
+    it("writes names in lower case", async () => {
+      const { knownHostsHostPattern } = await load();
+      expect(knownHostsHostPattern("Example.Internal", 22)).toBe("example.internal");
+      expect(knownHostsHostPattern("Example.Internal", 2222)).toBe("[example.internal]:2222");
     });
 
     it("refuses a host with no name or an impossible port", async () => {

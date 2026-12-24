@@ -1303,7 +1303,7 @@ fn run_openssh_accept_new(
         .arg("-o")
         .arg(format!(
             "UserKnownHostsFile={}",
-            known_hosts_path.to_string_lossy()
+            openssh_config_path(known_hosts_path)?
         ))
         .arg("-o")
         .arg("UpdateHostKeys=no")
@@ -1321,8 +1321,11 @@ fn run_openssh_accept_new(
         .arg("RequestTTY=no")
         .arg("-o")
         .arg("LogLevel=ERROR")
-        .arg("-i")
-        .arg(&host.private_key_path)
+        .arg("-o")
+        .arg(format!(
+            "IdentityFile={}",
+            openssh_config_path(Path::new(&host.private_key_path))?
+        ))
         .arg("-p")
         .arg(host.port.to_string())
         .arg(destination)
@@ -2625,8 +2628,63 @@ fn openssh_sessions_use_files_in_folders_with_spaces() {
             "{server} should already be recorded in the app's known_hosts file"
         );
     }
-    assert!(
-        !fixture._root.join("Application").exists(),
-        "no file should be created at the part of the path before the space"
-    );
+    assert!(!fixture._root.join("Application").exists());
+
+    // A server whose key has changed since is refused, at either position.
+    for (changed, server) in [(&direct, "jump-sshd"), (&jump, "target-sshd")] {
+        let (algorithm, key) =
+            parse_public_key(&fixture._root.join(server).join("ssh_host_ed25519_key.pub"));
+        fs::write(
+            store.path(),
+            format!("{} {algorithm} {key}\n", known_hosts_host_pattern(changed)),
+        )
+        .expect("the recorded key should be replaced");
+        assert!(
+            answering_port(&through_jump).is_err(),
+            "a different key recorded for {} should stop the connection",
+            known_hosts_host_pattern(changed)
+        );
+    }
+}
+
+/// Runs a command through the shared connection and returns the port of the
+/// server that ran it.
+#[cfg(unix)]
+fn answering_port(host: &BackendHostConnection) -> Result<String, String> {
+    let output = with_native_ssh_control_session(host, &next_native_session_id(), |context| {
+        run_native_ssh_command(context, "printf 'port=%s;' \"${SSH_CONNECTION##* }\"")
+    })?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    stdout
+        .split_once("port=")
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map(|(port, _)| port.to_string())
+        .ok_or_else(|| format!("no server answered: {stdout}"))
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires an unsandboxed localhost sshd runtime"]
+fn commands_through_a_jump_host_run_on_the_final_host() {
+    let fixture = NativeTransportFixture::new();
+    let host = &fixture.jump_target_host;
+    let jump = host
+        .jump_host
+        .as_deref()
+        .expect("fixture should have a jump host");
+
+    for _ in 0..3 {
+        assert_eq!(answering_port(host), Ok(host.port.to_string()));
+    }
+
+    let mut other_target_key = host.clone();
+    other_target_key.known_host_public_key = jump.known_host_public_key.clone();
+    assert!(answering_port(&other_target_key).is_err());
+
+    let mut other_jump_key = host.clone();
+    other_jump_key.jump_host = Some(Box::new(BackendHostConnection {
+        known_host_public_key: host.known_host_public_key.clone(),
+        ..jump.clone()
+    }));
+    assert!(answering_port(&other_jump_key).is_err());
 }
