@@ -15,7 +15,7 @@ if [[ ! -f "$PROMOTED_MANIFEST_PATH" ]]; then
   exit 1
 fi
 
-mapfile -t PUBLISH_INFO < <(MANIFEST_PATH="$PROMOTED_MANIFEST_PATH" node <<'NODE'
+PUBLISH_INFO_TEXT="$(MANIFEST_PATH="$PROMOTED_MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -47,7 +47,12 @@ console.log(releaseNotesPath);
 console.log(JSON.stringify(assetPaths));
 console.log(manifest.commit || "");
 NODE
-)
+)" || {
+  echo "Could not read the release manifest at $PROMOTED_MANIFEST_PATH." >&2
+  exit 1
+}
+PUBLISH_INFO=()
+while IFS= read -r line; do PUBLISH_INFO+=("$line"); done <<<"$PUBLISH_INFO_TEXT"
 
 VERSION="${PUBLISH_INFO[0]}"
 RELEASE_TAG="${PUBLISH_INFO[1]}"
@@ -57,16 +62,22 @@ RELEASE_NOTES_PATH="${PUBLISH_INFO[4]}"
 ASSET_PATHS_JSON="${PUBLISH_INFO[5]}"
 # The commit the promoted bundle was built from. The release tag must name
 # this commit: the tag trigger the workflow used to have made that true by
-# construction, and the dispatch path does not.
-BUILT_COMMIT="${PUBLISH_INFO[6]}"
+# construction, and the dispatch path does not. It is empty when the manifest
+# names none, and `$(...)` drops an empty line at the end.
+BUILT_COMMIT="${PUBLISH_INFO[6]:-}"
 
-mapfile -t ASSET_PATHS < <(ASSET_PATHS_JSON="$ASSET_PATHS_JSON" node <<'NODE'
+ASSET_PATHS_TEXT="$(ASSET_PATHS_JSON="$ASSET_PATHS_JSON" node <<'NODE'
 const assets = JSON.parse(process.env.ASSET_PATHS_JSON);
 for (const asset of assets) {
   console.log(asset);
 }
 NODE
-)
+)" || {
+  echo "Could not list the release assets." >&2
+  exit 1
+}
+ASSET_PATHS=()
+while IFS= read -r line; do ASSET_PATHS+=("$line"); done <<<"$ASSET_PATHS_TEXT"
 
 # #379: a release tag that disagrees with the promoted manifest publishes a
 # mislabelled release (and latest.json would advertise a different version than

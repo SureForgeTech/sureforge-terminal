@@ -158,7 +158,8 @@ echo "codesign display skipped" >"$CODESIGN_DISPLAY_LOG"
 echo "spctl skipped" >"$SPCTL_LOG"
 
 if [[ "$SIGNING_PERFORMED" == "true" ]]; then
-  mapfile -t CODESIGN_TIMESTAMP_ARGS < <(codesign_timestamp_args)
+  CODESIGN_TIMESTAMP_ARGS=()
+  while IFS= read -r line; do CODESIGN_TIMESTAMP_ARGS+=("$line"); done < <(codesign_timestamp_args)
 
   echo "Signing app executable with: $SIGNED_IDENTITY"
   codesign \

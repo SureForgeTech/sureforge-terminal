@@ -269,10 +269,13 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     # first field let a leading tab hide a repeated id — two rows that both
     # start with a tab share an empty first field, which `$( … )` strips — so
     # the duplicates are computed from the ids the loop actually uses.
+    #
+    # `|| [[ -n … ]]` so a last line with no trailing newline is read too:
+    # bash's `read` returns non-zero at end of file even though it has set the
+    # variables, and without the guard that row is never checked at all.
+    # (This stays outside the substitution: the bash 3.2 that macOS ships reads
+    # quotes in a comment there as real ones and cannot parse the script.)
     semgrep_duplicate_ids="$(
-      # `|| [[ -n … ]]` so a last line with no trailing newline is read too:
-      # bash's `read` returns non-zero at end of file even though it has set the
-      # variables, and without the guard that row is never checked at all.
       while IFS=$'\t' read -r semgrep_rule_id _ || [[ -n "$semgrep_rule_id" ]]; do
         [[ -z "$semgrep_rule_id" || "$semgrep_rule_id" == \#* ]] && continue
         printf '%s\n' "$semgrep_rule_id"
@@ -312,7 +315,8 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       # path rule is compared case-insensitively while the selected-file lookup below
       # is exact.
       semgrep_expected_file="${semgrep_rule_id%.*}"
-      semgrep_expected_file="${semgrep_expected_file//./\/}"
+      # Unescaped: bash 3.2 would keep a backslash before the slash.
+      semgrep_expected_file="${semgrep_expected_file//.//}"
       semgrep_actual_stem="$(printf '%s' "${semgrep_rule_file%.*}" | tr '[:upper:]' '[:lower:]')"
       if [[ "$semgrep_actual_stem" != "$semgrep_expected_file" ]]; then
         printf 'FAIL: .semgrep/rules.tsv maps %s to %s, not to the file that id denotes\n' "$semgrep_rule_id" "$semgrep_rule_file" >"$SEMGREP_STATUS_FILE"

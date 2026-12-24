@@ -33,8 +33,9 @@ destination.write_bytes(base64.b64decode(os.environ["ENCODED_VALUE"]))
 PY
 }
 
+# Sets NOTARY_AUTH_ARGS in the calling script. (A name reference would need a
+# newer bash than the 3.2 that macOS ships.)
 build_notary_auth_args() {
-  local -n auth_args_ref=$1
   local keychain_args=()
   if [[ -n "${MACOS_NOTARY_KEYCHAIN_PATH:-}" ]]; then
     keychain_args=(--keychain "$MACOS_NOTARY_KEYCHAIN_PATH")
@@ -57,7 +58,7 @@ build_notary_auth_args() {
     if [[ -z "$NOTARY_KEY_SOURCE" ]]; then
       NOTARY_KEY_SOURCE="path"
     fi
-    auth_args_ref=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+    NOTARY_AUTH_ARGS=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
     return
   fi
 
@@ -71,18 +72,18 @@ build_notary_auth_args() {
     # the end of the job. Local builds use the operator's login keychain.
     NOTARY_PROFILE="${NOTARY_PROFILE:-terminal-workspace-notary}"
     if ! printf '%s\n' "$NOTARY_APP_PASSWORD" | xcrun notarytool store-credentials "$NOTARY_PROFILE" \
-        --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" "${keychain_args[@]}" >/dev/null; then
+        --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" ${keychain_args[@]+"${keychain_args[@]}"} >/dev/null; then
       echo "Could not store Apple ID notarization credentials in keychain profile '$NOTARY_PROFILE'." >&2
       return 1
     fi
     echo "Apple ID notarization credentials stored in keychain profile '$NOTARY_PROFILE' (reuse it with MACOS_NOTARY_PROFILE=$NOTARY_PROFILE, e.g. for native:dmg)."
-    auth_args_ref=(--keychain-profile "$NOTARY_PROFILE" "${keychain_args[@]}")
+    NOTARY_AUTH_ARGS=(--keychain-profile "$NOTARY_PROFILE" ${keychain_args[@]+"${keychain_args[@]}"})
     return
   fi
 
   if [[ -n "$NOTARY_PROFILE" ]]; then
     NOTARY_AUTH_MODE="keychain-profile"
-    auth_args_ref=(--keychain-profile "$NOTARY_PROFILE" "${keychain_args[@]}")
+    NOTARY_AUTH_ARGS=(--keychain-profile "$NOTARY_PROFILE" ${keychain_args[@]+"${keychain_args[@]}"})
     return
   fi
 
