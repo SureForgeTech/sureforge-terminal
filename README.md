@@ -36,7 +36,8 @@ to. You can also check in **Settings**.
 3. Under **Auth method**, choose **Password** and enter it, or choose **Private
    key path** and give the key file, for example `~/.ssh/id_ed25519`. The key
    file must be inside your home folder.
-4. Leave **Host key trust** on **Require trusted key** and choose **Create host**.
+4. Choose **Create host**. By default the app asks you to confirm the server's key
+   first. That setting is **Host key trust**, under **Show advanced settings**.
 5. Choose **Open** next to the host. The first time, the app shows the server's
    fingerprint. Compare it with one from whoever runs the server, then choose
    **Trust this key**.
@@ -59,6 +60,9 @@ If a connection fails, read the full error in the app before you retry. The
 If SureForge Sandbox is installed for your macOS account, open **Local terminal**
 and start Sandbox using your installed `oss-lane` launcher. If a workspace is
 stopped, start it through Sandbox before reconnecting.
+
+**Agent sessions**, described next, is not in version 0.5.4. It comes with the
+next release.
 
 With Sandbox installed, **Agent sessions** in the sidebar lists the OpenCode
 conversations inside it, with the repository, branch and folder each one
@@ -84,7 +88,7 @@ preview with sample hosts, so it needs no server or SSH key:
 
 1. `npm run setup`
 2. `npm run dev`
-3. Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/)
+3. Open [http://127.0.0.1:5173/?demo=1](http://127.0.0.1:5173/?demo=1)
 
 Building the Mac app, validation commands and release steps are in
 [docs/development.md](docs/development.md), [docs/testing.md](docs/testing.md) and
