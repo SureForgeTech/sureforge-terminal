@@ -12,10 +12,12 @@
 // temporary directory, so they cover the durable behaviour rather than a mock:
 // a pin written by one store instance is read by the next.
 
+import type { EventEmitter } from "node:events";
 import { existsSync as existsSyncSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -90,7 +92,6 @@ describe("backend SSH host-key trust", () => {
   });
 
   afterEach(async () => {
-    const { rm } = await import("node:fs/promises");
     await rm(root, { recursive: true, force: true });
   });
 
@@ -114,6 +115,91 @@ describe("backend SSH host-key trust", () => {
       const approved = { ...host, knownHostPublicKey: keyBlob().toString("base64") };
       const verifier = selectHostKeyVerifier({ host: approved, getStore: () => store });
       expect(verifier.verify(keyBlob(), () => {})).toBe(true);
+    });
+
+    it("adds the keys an earlier version recorded before it trusts a new host", async () => {
+      const { createHostKeyStore } = await load();
+      const path = join(root, "App Data", "ssh", "known_hosts");
+      const part = (value: Buffer) => {
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(value.length, 0);
+        return Buffer.concat([length, value]);
+      };
+      const key = (fill: number) => Buffer.concat([part(Buffer.from("ssh-ed25519")), part(Buffer.alloc(32, fill))]);
+      const line = (hosts: string, blob: Buffer) => `${hosts} ssh-ed25519 ${blob.toString("base64")}\n`;
+      const store = createHostKeyStore({ path });
+      const check = async (hostname: string, blob: Buffer) =>
+        (await store.verifyOrPin({ hostname, port: 22, keyBlob: blob })).verdict;
+
+      await mkdir(join(root, "App Data", "ssh"), { recursive: true });
+      await writeFile(path, line("known.example", key(1)));
+      // The list of the earlier version is not usable: only a known host goes on.
+      await symlink(join(root, "App"), join(root, "App"));
+      await expect(check("new.example", key(9))).rejects.toThrow("earlier SSH host-key list");
+      expect(await check("known.example", key(1))).toBe("matches");
+      await rm(join(root, "App"));
+
+      const cut = `cut.example ssh-ed25519 ${key(3).toString("base64").slice(0, 32)}\n`;
+      await writeFile(
+        join(root, "App"),
+        line("known.example", key(2)) + line("Old.example,192.0.2.7", key(3)) + cut + line("*.example", key(4)),
+      );
+      expect(await check("old.example", key(9))).toBe("mismatch");
+      expect(await check("192.0.2.7", key(3))).toBe("matches");
+      expect(await check("known.example", key(1))).toBe("matches");
+      expect(await check("cut.example", key(9))).toBe("pinned");
+
+      // A record that the user removes later is not brought back.
+      await writeFile(path, "");
+      expect(await check("old.example", key(9))).toBe("pinned");
+    });
+
+    it("asks a server with several keys for the kind that is recorded or approved", async () => {
+      const { createHostKeyStore } = await load();
+      const { createSshSessionManager } = await import("../../apps/desktop/server/backend-ssh-session.mjs");
+      const { Client, Server, utils } = createRequire(resolvePath("apps/desktop/package.json"))("ssh2");
+      const [ed, rsa] = [utils.generateKeyPairSync("ed25519"), utils.generateKeyPairSync("rsa", { bits: 2048 })];
+      const server = new Server({ hostKeys: [ed.private, rsa.private] }, (peer: EventEmitter) => peer.on("error", () => {}));
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      const host = { hostname: "127.0.0.1", port: server.address().port, username: "x", authMethod: "password", password: "x" };
+      const store = createHostKeyStore({ path: storePath });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const manager = createSshSessionManager({ sessions: new Map(), getHostKeyStore: () => store } as any);
+      const accepted = async (target: object) => {
+        const { config } = await manager.createConnectConfig(target);
+        const client = new Client();
+        try {
+          return await new Promise((done) => {
+            client.on("handshake", () => done(true)).on("error", () => done(false)).connect(config);
+          });
+        } finally {
+          client.destroy();
+        }
+      };
+      const [algorithm, key] = rsa.public.split(" ");
+      const approved = { ...host, knownHostAlgorithm: algorithm, knownHostPublicKey: key };
+      try {
+        expect(await accepted(approved)).toBe(true);
+        expect(await accepted({ ...approved, knownHostPublicKey: `${key}AAAA` })).toBe(false);
+        await mkdir(join(root, "ssh"));
+        await writeFile(storePath, `[127.0.0.1]:${host.port} ${algorithm} ${key}\n`);
+        expect(await accepted(host)).toBe(true);
+      } finally {
+        server.close();
+      }
+    });
+
+    it("says that a list revokes a key, and what to do, without naming a file", async () => {
+      const { createHostKeyStore, createHostKeyVerifier } = await load();
+      await mkdir(join(root, "ssh"), { recursive: true });
+      await writeFile(storePath, "# note\n@revoked * ssh-rsa AAAA\n");
+      const store = createHostKeyStore({ path: storePath });
+      const verifier = createHostKeyVerifier({ hostname: "example.internal", port: 22, store });
+      expect(await new Promise((resolve) => verifier.verify(keyBlob(), resolve))).toBe(false);
+      const message = verifier.failure.error?.message ?? "";
+      expect(message).toContain("revokes a key at line 2");
+      expect(message).toContain("Scan and trust this host in Keys");
+      expect(message).not.toContain(root);
     });
 
     it("scans with the host name after the end of the options", async () => {

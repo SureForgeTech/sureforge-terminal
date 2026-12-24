@@ -64,9 +64,9 @@ There are two records of which host keys to trust, and they are allowed to disag
 
 So the stores can hold different keys for a host without harm. An approved key always wins over a
 stale pin, so re-approving a rebuilt host recovers it, as long as the approved key is the one the
-server actually presents. A scan can list several key types, and the direct native and browser
-handshakes do not limit negotiation to the approved type: approving the RSA key of a server that
-negotiates Ed25519 still fails with a mismatch, and only approving the negotiated key fixes it. If an
+server actually presents. A server can have several key types, so every connection except Mosh asks
+first for the type that is approved or, without an approval, pinned. That only chooses the key to ask
+for; the rule above still decides about the key the server presents. If an
 approval is later removed while an old pin remains, an `allowUnknown` host gets the mismatch error
 and a `requireTrusted` host is refused as untrusted; either way, re-scanning and approving resolves
 it. Nothing merges the two stores, and nothing needs to.
@@ -74,8 +74,8 @@ it. Nothing merges the two stores, and nothing needs to.
 **Where it applies.** The direct native SSH path (`decide_native_host_key` in `main.rs`) and the
 browser backend (`selectHostKeyVerifier` in `backend-host-keys.mjs`, called by
 `createConnectConfig`) follow it exactly. Connections made by the external `ssh` client follow the same shape through
-OpenSSH: a hop with an approved key gets a per-session known-hosts file holding the approved keys of the
-connection's hops and `StrictHostKeyChecking yes`; a hop without one uses the durable pin file with
+OpenSSH: a hop with an approved key gets a per-session known-hosts file of its own, holding only that
+key, and `StrictHostKeyChecking yes`; a hop without one uses the durable pin file with
 `StrictHostKeyChecking accept-new`. Mosh without an approved key leaves `UserKnownHostsFile`
 unspecified, so OpenSSH's own defaults apply there.
 
