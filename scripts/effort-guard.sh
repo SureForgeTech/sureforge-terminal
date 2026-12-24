@@ -18,16 +18,16 @@ note() {
 # aborting `npm run validate` before any real check ran. This guard keeps only
 # the artifact-hygiene checks below.
 
-mapfile -t pull_request_workflows < <(
-  grep -RslE '^[[:space:]]*pull_request:' .github/workflows 2>/dev/null || true
-)
-
+# Runs under the bash 3.2 that macOS ships: no `mapfile`, and no expansion of an
+# array that may be empty.
 validation_workflows=()
-for workflow in "${pull_request_workflows[@]}"; do
+while IFS= read -r workflow; do
   if grep -Eq 'npm run (validate|test)|npm --prefix ./apps/desktop run build|playwright test' "$workflow"; then
     validation_workflows+=("$workflow")
   fi
-done
+done < <(
+  grep -RslE '^[[:space:]]*pull_request:' .github/workflows 2>/dev/null || true
+)
 
 if [[ ${#validation_workflows[@]} -gt 1 ]]; then
   printf '[effort-guard] overlapping pull_request validation workflows:\n' >&2

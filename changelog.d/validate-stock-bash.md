@@ -1,0 +1,1 @@
+- [INTERNAL] Let `npm run validate` and the release scripts run with the bash that macOS ships (#774)

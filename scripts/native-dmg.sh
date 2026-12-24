@@ -24,7 +24,7 @@ trap cleanup EXIT
 
 declare -a NOTARY_AUTH_ARGS=()
 auth_status=0
-build_notary_auth_args NOTARY_AUTH_ARGS || auth_status=$?
+build_notary_auth_args || auth_status=$?
 if [[ "$auth_status" == "3" && "${REQUIRE_RELEASE_DMG:-0}" != "1" ]]; then
   echo "Skipping DMG build because notarization credentials are absent."
   exit 0
@@ -54,7 +54,8 @@ fi
 
 # The notarized + stapled .app location and its notarization verdict come from
 # the packaging manifest that native-notarize.sh annotated.
-mapfile -t APP_INFO < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+APP_INFO=()
+while IFS= read -r line; do APP_INFO+=("$line"); done < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 console.log(manifest.bundle?.path || "");

@@ -15,7 +15,8 @@ if [[ ! -f "$PROMOTED_MANIFEST_PATH" ]]; then
   exit 1
 fi
 
-mapfile -t PUBLISH_INFO < <(MANIFEST_PATH="$PROMOTED_MANIFEST_PATH" node <<'NODE'
+PUBLISH_INFO=()
+while IFS= read -r line; do PUBLISH_INFO+=("$line"); done < <(MANIFEST_PATH="$PROMOTED_MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -60,7 +61,8 @@ ASSET_PATHS_JSON="${PUBLISH_INFO[5]}"
 # construction, and the dispatch path does not.
 BUILT_COMMIT="${PUBLISH_INFO[6]}"
 
-mapfile -t ASSET_PATHS < <(ASSET_PATHS_JSON="$ASSET_PATHS_JSON" node <<'NODE'
+ASSET_PATHS=()
+while IFS= read -r line; do ASSET_PATHS+=("$line"); done < <(ASSET_PATHS_JSON="$ASSET_PATHS_JSON" node <<'NODE'
 const assets = JSON.parse(process.env.ASSET_PATHS_JSON);
 for (const asset of assets) {
   console.log(asset);

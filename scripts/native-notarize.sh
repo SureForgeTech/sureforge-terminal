@@ -10,7 +10,7 @@ NOTARY_DRY_RUN="${MACOS_NOTARY_DRY_RUN:-0}"
 trap cleanup_notary_key EXIT
 
 declare -a NOTARY_AUTH_ARGS=()
-if ! build_notary_auth_args NOTARY_AUTH_ARGS; then
+if ! build_notary_auth_args; then
   echo "Could not configure notarization. Provide a keychain profile, App Store Connect key, or Apple ID credentials." >&2
   exit 1
 fi
@@ -35,7 +35,8 @@ if [[ ! -f "$MANIFEST_PATH" ]]; then
   exit 1
 fi
 
-mapfile -t RELEASE_INFO < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+RELEASE_INFO=()
+while IFS= read -r line; do RELEASE_INFO+=("$line"); done < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 console.log(manifest.archive.path);

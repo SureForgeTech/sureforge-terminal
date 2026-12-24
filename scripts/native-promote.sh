@@ -48,7 +48,8 @@ if ! spctl -a -t exec -vv "$APP_PATH_FROM_MANIFEST"; then
 fi
 echo "Live re-verification passed."
 
-mapfile -t PROMOTION_INFO < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+PROMOTION_INFO=()
+while IFS= read -r line; do PROMOTION_INFO+=("$line"); done < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 
