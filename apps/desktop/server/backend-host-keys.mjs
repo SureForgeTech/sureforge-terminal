@@ -92,8 +92,6 @@ export const HOST_KEY_VERDICT = Object.freeze({
   MATCHES: "matches",
   /** A different key is pinned. The caller MUST NOT authenticate. */
   MISMATCH: "mismatch",
-  /** The presented key is marked as revoked. The caller MUST NOT authenticate. */
-  REVOKED: "revoked",
 });
 
 /**
@@ -246,14 +244,6 @@ export function hostKeyMismatchMessage(hostname, port) {
   );
 }
 
-/** The message a key marked as revoked produces, worded like the native one. */
-export function hostKeyRevokedMessage(hostname, port) {
-  return (
-    `Host key verification failed for ${safeHostLabel(hostname, port)}: the presented host key ` +
-    "is marked as revoked in the app's host-key list. Credentials were not sent."
-  );
-}
-
 /**
  * The message a changed host key produces when the host carries a key the
  * user approved explicitly.
@@ -377,11 +367,6 @@ export function createHostKeyVerifier({ hostname, port, store }) {
       .then((result) => {
         if (result.verdict === HOST_KEY_VERDICT.MISMATCH) {
           failure.error = new HostKeyRejectedError(hostKeyMismatchMessage(hostname, port));
-          callback(false);
-          return;
-        }
-        if (result.verdict === HOST_KEY_VERDICT.REVOKED) {
-          failure.error = new HostKeyRejectedError(hostKeyRevokedMessage(hostname, port));
           callback(false);
           return;
         }
@@ -576,7 +561,7 @@ export function createHostKeyStore({
       if (error?.code === "ENOENT") {
         // A store that does not exist yet is the normal case: nothing has
         // been pinned. The first sighting creates it.
-        return { records: new Map(), revoked: new Set() };
+        return new Map();
       }
       if (error?.code === "ELOOP") {
         throw new NotARegularFileError(
@@ -614,7 +599,6 @@ export function createHostKeyStore({
     }
 
     const records = new Map();
-    const revoked = new Set();
     const spellings = new Map();
     const lines = contents.split("\n");
     for (let index = 0; index < lines.length; index += 1) {
@@ -623,17 +607,18 @@ export function createHostKeyStore({
         continue;
       }
       const fields = line.split(/\s+/);
+      if (fields[0] === "@revoked") {
+        throw new Error(
+          `the SSH host-key list at ${path} revokes a key at line ${index + 1}, and this app does ` +
+            "not check revoked keys, so it connects only to hosts with an approved key",
+        );
+      }
       if (fields.length < 3) {
         throw new Error(
           `the SSH host-key store at ${path} is malformed at line ${index + 1}; refusing to ` +
             "authenticate. Remove that line, or delete the file to re-pin from scratch, then " +
             "reconnect.",
         );
-      }
-      // The hosts on the line are not compared, like in the native store.
-      if (fields[0] === "@revoked") {
-        revoked.add(fields[3]);
-        continue;
       }
       // Last record wins, so a host re-pinned later in the file is the one
       // that counts — unless it only spells the host differently: then the
@@ -646,7 +631,7 @@ export function createHostKeyStore({
         records.set(name, { algorithm: fields[1], key: fields[2] });
       }
     }
-    return { records, revoked };
+    return records;
   }
 
   /**
@@ -863,10 +848,7 @@ export function createHostKeyStore({
 
       const release = await acquireLock();
       try {
-        const { records, revoked } = await load();
-        if (revoked.has(presented)) {
-          return { verdict: HOST_KEY_VERDICT.REVOKED };
-        }
+        const records = await load();
         const existing = records.get(pattern);
         if (existing) {
           return existing.key === presented

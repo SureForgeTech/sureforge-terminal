@@ -162,7 +162,9 @@ function sshStageMessage(stage: SshFailureStage, host: string, copyKey: boolean)
     case "handshake":
       return `Could not complete the SSH handshake with ${host}.`;
     case "host-key-verification":
-      return `Could not verify the host key for ${host}. Check and trust its key in Keys, then try again.`;
+      return copyKey
+        ? `Could not verify the host key for ${host}.`
+        : `Could not verify the host key for ${host} or for a jump host before it. Check and trust their keys in Keys, then try again.`;
     case "authentication":
       return `Could not authenticate with ${host}.`;
     case "channel-open":

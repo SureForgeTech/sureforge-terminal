@@ -1826,14 +1826,6 @@ fn decide_native_host_key(
     let pattern = known_hosts_host_pattern(host);
     match store.verify_or_pin(&pattern, algorithm, presented)? {
         HostKeyVerdict::Pinned | HostKeyVerdict::Matches => Ok(()),
-        HostKeyVerdict::Revoked => Err(IpcError::new(
-            IpcErrorCode::HostKeyMismatch,
-            format!(
-                "Host key verification failed for {}:{}: the presented host key is marked as \
-                 revoked in the app's host-key list. Credentials were not sent.",
-                host.hostname, host.port
-            ),
-        )),
         HostKeyVerdict::Mismatch { .. } => Err(IpcError::new(
             IpcErrorCode::HostKeyMismatch,
             format!(
@@ -1862,6 +1854,24 @@ fn host_key_algorithm_name(key_type: ssh2::HostKeyType) -> &'static str {
     }
 }
 
+/// A session on this stream that is ready for the handshake.
+fn new_native_session(tcp_stream: TcpStream) -> Result<Session, ssh2::Error> {
+    let mut session = Session::new()?;
+    session.set_tcp_stream(tcp_stream);
+    // Bound handshake, auth and any other blocking IO, so that a stalled SSH
+    // banner or an unresponsive host cannot hang a connection or a command.
+    session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
+    // Ask for the host's key and not for a certificate: approvals and the
+    // host-key list hold keys, and OpenSSH records the key as well.
+    let host_keys = session
+        .supported_algs(ssh2::MethodType::HostKey)?
+        .into_iter()
+        .filter(|name| !name.contains("-cert-v01@"))
+        .collect::<Vec<_>>();
+    session.method_pref(ssh2::MethodType::HostKey, &host_keys.join(","))?;
+    Ok(session)
+}
+
 fn connect_native_session(
     host: &BackendHostConnection,
     store: &NativeHostKeyStore,
@@ -1875,11 +1885,7 @@ fn connect_native_session(
     )?;
     let _ = tcp_stream.set_nodelay(true);
 
-    let mut session = Session::new().map_err(IpcError::from)?;
-    session.set_tcp_stream(tcp_stream);
-    // Bound handshake/auth (and any blocking channel IO before the loop switches
-    // the session to non-blocking) so a stalled SSH banner cannot hang forever.
-    session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
+    let mut session = new_native_session(tcp_stream).map_err(IpcError::from)?;
     session.handshake().map_err(IpcError::from)?;
 
     verify_native_host_key(&session, host, store)?;
@@ -3115,7 +3121,7 @@ fn copy_key_to_host_blocking(
     };
     let _ = tcp_stream.set_nodelay(true);
 
-    let mut session = match Session::new() {
+    let mut session = match new_native_session(tcp_stream) {
         Ok(s) => s,
         Err(_) => {
             return CopyKeyToHostResponse::remote_command_failed(
@@ -3126,10 +3132,6 @@ fn copy_key_to_host_blocking(
             );
         }
     };
-    session.set_tcp_stream(tcp_stream);
-    // Bound handshake, auth, and the blocking read_to_string below so a stalled
-    // banner or an unresponsive-but-connected host cannot hang this command.
-    session.set_timeout(NATIVE_SSH_IO_TIMEOUT_MS);
     if session.handshake().is_err() {
         return CopyKeyToHostResponse::remote_command_failed(
             &request.host.hostname,
@@ -7190,17 +7192,16 @@ mod tests {
     }
 
     #[test]
-    fn a_revoked_key_is_refused_unless_it_is_approved() {
+    fn a_list_that_revokes_a_key_leaves_approved_hosts_alone() {
         let (_root, store) = host_key_test_store();
         let mut host = pinned_host(&store, "AAAAPINNED");
         let mut list = pinned_contents(&store);
-        list.push_str("@revoked * ssh-ed25519 AAAAPINNED\n");
-        fs::write(store.path(), list).expect("revoke the key");
+        list.push_str("@revoked * ssh-ed25519 AAAAOTHER\n");
+        fs::write(store.path(), list).expect("revoke a key");
 
         let error = decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAPINNED")
-            .expect_err("a revoked key is refused");
-        assert_eq!(error.code, IpcErrorCode::HostKeyMismatch);
-        assert!(error.message.contains("revoked"), "{}", error.message);
+            .expect_err("a list that revokes keys is not used");
+        assert!(error.message.contains("revokes a key"), "{}", error.message);
 
         host.known_host_algorithm = Some("ssh-ed25519".to_string());
         host.known_host_public_key = Some("AAAAPINNED".to_string());

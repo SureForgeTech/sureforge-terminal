@@ -1,3 +1,4 @@
 - [FIX] Handle spaces and special characters in SSH key and known-hosts file paths, and keep the host keys that earlier versions recorded (#773)
 - [FIX] Improve snippets, file transfers and tunnels through a jump host (#773)
 - [FIX] Treat host names as case-insensitive, and say what to change when an address, a saved host key or the host-key list is not usable (#773)
+- [FIX] Record a server that uses a host certificate by its key, so the terminal and file transfers, snippets and tunnels agree. If it was already recorded by its certificate, scan and trust it once in Keys (#773)

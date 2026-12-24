@@ -101,17 +101,19 @@ describe("backend SSH host-key trust", () => {
       expect(knownHostsHostPattern("example.internal", 2222)).toBe("[example.internal]:2222");
     });
 
-    it("refuses a key the shared list marks as revoked", async () => {
-      const { createHostKeyStore, createHostKeyVerifier } = await load();
+    it("does not use a list that revokes a key, except for approved hosts", async () => {
+      const { createHostKeyStore, selectHostKeyVerifier } = await load();
       const store = createHostKeyStore({ path: storePath });
       const host = { hostname: "example.internal", port: 22 };
       await store.verifyOrPin({ ...host, keyBlob: keyBlob() });
-      const revocation = `@revoked *.internal ssh-ed25519 ${keyBlob().toString("base64")} a note\n`;
-      await writeFile(storePath, `${await readFile(storePath, "utf8")}${revocation}`);
+      await writeFile(storePath, `${await readFile(storePath, "utf8")}@revoked * ssh-rsa AAAA\n`);
 
-      const verifier = createHostKeyVerifier({ ...host, store });
-      expect(await new Promise((resolve) => verifier.verify(keyBlob(), resolve))).toBe(false);
-      expect(verifier.failure.error?.message).toMatch(/revoked/);
+      await expect(store.verifyOrPin({ ...host, keyBlob: keyBlob() })).rejects.toThrow(
+        `${storePath} revokes a key at line 2`,
+      );
+      const approved = { ...host, knownHostPublicKey: keyBlob().toString("base64") };
+      const verifier = selectHostKeyVerifier({ host: approved, getStore: () => store });
+      expect(verifier.verify(keyBlob(), () => {})).toBe(true);
     });
 
     it("scans with the host name after the end of the options", async () => {
