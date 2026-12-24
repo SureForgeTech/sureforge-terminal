@@ -397,6 +397,22 @@ export function createHostKeyVerifier({ hostname, port, store }) {
 }
 
 /**
+ * Scan a host with `ssh-keyscan` and return the keys offered for approval.
+ * `--` ends the options, so the host name is always read as a host name.
+ */
+export async function scanHostKeys({ hostname, port }, execFile) {
+  const { stdout } = await execFile("/usr/bin/ssh-keyscan", [
+    "-p",
+    String(port),
+    "-T",
+    "5",
+    "--",
+    hostname,
+  ]);
+  return parseKeyscanOutput(stdout, { hostname, port });
+}
+
+/**
  * Turn `ssh-keyscan` output into the host keys offered for approval. A refused
  * algorithm (#475) is never offered. When that leaves nothing, the refusal is
  * a `HostKeyRejectedError`, the one error type the HTTP layer relays verbatim,

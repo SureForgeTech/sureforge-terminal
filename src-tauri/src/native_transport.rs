@@ -1244,7 +1244,10 @@ pub(crate) fn build_native_ssh_config(
         let hop_known_hosts = if hop_is_pinned {
             known_hosts_path.to_path_buf()
         } else {
-            crate::native_host_keys::durable_known_hosts_path()?.clone()
+            crate::native_host_keys::durable_known_hosts_path(&known_hosts_host_pattern(
+                connection,
+            ))?
+            .to_path_buf()
         };
         lines.push(format!(
             "  UserKnownHostsFile {}",
@@ -2242,6 +2245,19 @@ pub(crate) fn build_forward_spec(payload: &CreateForwardPayload) -> String {
     }
 }
 
+/// Whether the app's list is usable for every host in the chain that has no
+/// approved key of its own.
+fn unapproved_hosts_can_be_checked(host: &BackendHostConnection) -> Result<(), String> {
+    for connection in build_connection_chain(host) {
+        if approved_host_key(connection)?.is_none() {
+            crate::native_host_keys::durable_known_hosts_path(&known_hosts_host_pattern(
+                connection,
+            ))?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn execute_native_snippet_target(
     target: SnippetExecutionTarget,
     command: String,
@@ -2256,6 +2272,20 @@ pub(crate) fn execute_native_snippet_target(
             exit_code: None,
             failure: Some(RemoteCommandFailure::SshFailed {
                 stage: SshFailureStage::Configuration,
+            }),
+        };
+    }
+
+    if unapproved_hosts_can_be_checked(&target.host).is_err() {
+        return SnippetExecutionResult {
+            target_id: target.id,
+            label: target.label,
+            ok: false,
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: None,
+            failure: Some(RemoteCommandFailure::SshFailed {
+                stage: SshFailureStage::HostKeyVerification,
             }),
         };
     }
@@ -4016,6 +4046,101 @@ LogLevel VERBOSE\n",
             "the refusal should say what is missing: {error}"
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The app publishes its host-key list once per process, and the test above
+    /// needs it unpublished, so the body runs in a child test process.
+    #[test]
+    #[cfg(unix)]
+    fn openssh_connections_need_a_usable_host_key_list() {
+        const CHILD: &str = "TERMSNIP_HOST_KEY_LIST_CHILD";
+        if env::var_os(CHILD).is_none() {
+            let output = Command::new(env::current_exe().expect("test executable"))
+                .arg("openssh_connections_need_a_usable_host_key_list")
+                .env(CHILD, "1")
+                .output()
+                .expect("child test process should run");
+            assert!(
+                output.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let root = test_root("host-key-list");
+        let store = crate::SharedNativeHostKeyStore::new(
+            crate::NativeHostKeyStore::new(&root.join("App Data")).expect("store"),
+        );
+        crate::native_host_keys::publish_durable_host_keys(store.clone());
+        let earlier = root.join("App");
+
+        let mut approved = test_host(Path::new("/keys/id"), "");
+        approved.auth_method = "password".to_string();
+        approved.password = "unused".to_string();
+        approved.host_key_policy = Some("allowUnknown".to_string());
+        let mut unapproved = approved.clone();
+        unapproved.known_host_algorithm = None;
+        unapproved.known_host_public_key = None;
+        let mut behind_unapproved = approved.clone();
+        behind_unapproved.jump_host = Some(Box::new(unapproved.clone()));
+
+        let attempt = std::cell::Cell::new(0);
+        let build = |host: &BackendHostConnection| {
+            attempt.set(attempt.get() + 1);
+            let session = root.join(format!("session-{}", attempt.get()));
+            fs::create_dir(&session).expect("session folder");
+            build_native_ssh_config(host, &session, &session.join("known_hosts"), None)
+        };
+        let pattern = known_hosts_host_pattern(&unapproved);
+        let unusable = [
+            // An earlier list that cannot be read.
+            (0o000, String::new(), "earlier version"),
+            // A line of the app's own list that cannot be read.
+            (0o600, "torn.example ssh-ed\n".to_string(), "malformed"),
+            // Two different keys for this host.
+            (
+                0o600,
+                format!("{pattern} ssh-ed25519 AAAAFIRST\n{pattern} ssh-ed25519 AAAALATER\n"),
+                "different keys",
+            ),
+        ];
+        for (mode, list, reason) in unusable {
+            fs::write(&earlier, "earlier.example ssh-ed25519 AAAAKEPT\n").expect("earlier list");
+            fs::set_permissions(&earlier, fs::Permissions::from_mode(mode)).expect("mode");
+            fs::write(store.path(), list).expect("app list");
+
+            assert!(build(&approved).is_ok(), "{reason}");
+            for host in [&unapproved, &behind_unapproved] {
+                let error = build(host).expect_err("should be refused");
+                assert!(error.contains(reason), "{error}");
+                let result = execute_native_snippet_target(
+                    SnippetExecutionTarget {
+                        host: host.clone(),
+                        id: "one".to_string(),
+                        label: "one".to_string(),
+                    },
+                    "true".to_string(),
+                );
+                assert!(
+                    matches!(
+                        result.failure,
+                        Some(RemoteCommandFailure::SshFailed {
+                            stage: SshFailureStage::HostKeyVerification
+                        })
+                    ),
+                    "{reason}"
+                );
+            }
+            fs::set_permissions(&earlier, fs::Permissions::from_mode(0o600)).expect("mode");
+        }
+
+        fs::write(store.path(), "").expect("app list");
+        for host in [&unapproved, &behind_unapproved] {
+            build(host).expect("a usable list should be accepted");
+        }
+        let _ = fs::remove_dir_all(root);
     }
 
     /// A PINNED hop is unaffected by the above: it carries its own key, writes

@@ -37,7 +37,7 @@
 //! why the malformed-store error names the file and the recovery.
 
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -94,15 +94,16 @@ pub(crate) type SharedNativeHostKeyStore = Arc<NativeHostKeyStore>;
 /// file rather than checking keys itself. Threading the store through the five
 /// jump/mosh helper signatures and their 19 call sites purely to carry that
 /// constant would be churn, so the resolved path is published once at setup.
-static DURABLE_KNOWN_HOSTS: OnceLock<PathBuf> = OnceLock::new();
+static DURABLE_HOST_KEYS: OnceLock<SharedNativeHostKeyStore> = OnceLock::new();
 
-/// Publish the durable store path. Called once from Tauri setup; later calls are
+/// Publish the durable store. Called once from Tauri setup; later calls are
 /// ignored, so a test or a second init cannot repoint trust state at runtime.
-pub(crate) fn publish_durable_known_hosts_path(path: PathBuf) {
-    let _ = DURABLE_KNOWN_HOSTS.set(path);
+pub(crate) fn publish_durable_host_keys(store: SharedNativeHostKeyStore) {
+    let _ = DURABLE_HOST_KEYS.set(store);
 }
 
-/// The durable `known_hosts` path.
+/// The durable `known_hosts` path, once it is ready for OpenSSH to check
+/// `host_pattern` against it (see `NativeHostKeyStore::path_for_openssh`).
 ///
 /// #151 slice 3: this is an error rather than an `Option` with a fallback. It
 /// used to fall back to the per-session file, which is the very thing that made
@@ -110,10 +111,20 @@ pub(crate) fn publish_durable_known_hosts_path(path: PathBuf) {
 /// defect slice 2 fixed, in exactly the case where something had already gone
 /// wrong. Refusing is the fail-closed direction, and it guards the consequence
 /// no matter where publication moves to.
-pub(crate) fn durable_known_hosts_path() -> Result<&'static PathBuf, String> {
-    DURABLE_KNOWN_HOSTS.get().ok_or_else(|| {
-        "durable SSH host-key state was never initialised; refusing to connect".to_string()
-    })
+pub(crate) fn durable_known_hosts_path(host_pattern: &str) -> Result<&'static Path, String> {
+    DURABLE_HOST_KEYS
+        .get()
+        .ok_or_else(|| {
+            "durable SSH host-key state was never initialised; refusing to connect".to_string()
+        })?
+        .path_for_openssh(host_pattern)
+}
+
+/// The records of the store by host, in lower case like the patterns looked up.
+struct HostKeyRecords {
+    by_host: HashMap<String, (String, String)>,
+    /// Hosts recorded with more than one key.
+    ambiguous: HashSet<String>,
 }
 
 impl NativeHostKeyStore {
@@ -171,24 +182,7 @@ impl NativeHostKeyStore {
         if algorithm.trim().is_empty() || presented.trim().is_empty() {
             return Err("SSH server presented an unusable host key".to_string());
         }
-        // #151 slice 3: a poisoned mutex used to fail every later connection
-        // until restart. This guard protects `()`, not an in-memory copy of the
-        // trust state — a panic cannot leave it half-mutated, and every verdict
-        // below is still re-derived from the file under the cross-process lock.
-        // So poisoning carries no security signal here, and refusing forever was
-        // a self-inflicted outage rather than a safety measure.
-        let _guard = match self.guard.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => {
-                eprintln!(
-                    "[terminal-workspace] SSH host-key store mutex was poisoned by an earlier panic; \
-                     re-reading trust state from disk"
-                );
-                let guard = poisoned.into_inner();
-                self.guard.clear_poison();
-                guard
-            }
-        };
+        let _guard = self.lock_in_process();
 
         // Held across load-decide-append so a second app instance cannot
         // interleave. `ssh` does not take this lock and cannot be made to —
@@ -196,8 +190,11 @@ impl NativeHostKeyStore {
         let _file_lock = self.lock_across_processes()?;
 
         let host_pattern = host_pattern.to_ascii_lowercase();
-        let records = self.load()?;
-        match records.get(&host_pattern) {
+        let mut records = self.load()?;
+        if !records.by_host.contains_key(&host_pattern) {
+            self.add_earlier_records(&mut records)?;
+        }
+        match records.by_host.get(&host_pattern) {
             Some((_, pinned)) if pinned == presented => Ok(HostKeyVerdict::Matches),
             Some((_, pinned)) => Ok(HostKeyVerdict::Mismatch {
                 pinned: pinned.clone(),
@@ -207,6 +204,27 @@ impl NativeHostKeyStore {
                 // pinning and auth leaves the key pinned rather than unpinned.
                 self.append_pin(&host_pattern, algorithm, presented)?;
                 Ok(HostKeyVerdict::Pinned)
+            }
+        }
+    }
+
+    fn lock_in_process(&self) -> std::sync::MutexGuard<'_, ()> {
+        // #151 slice 3: a poisoned mutex used to fail every later connection
+        // until restart. This guard protects `()`, not an in-memory copy of the
+        // trust state — a panic cannot leave it half-mutated, and every verdict
+        // below is still re-derived from the file under the cross-process lock.
+        // So poisoning carries no security signal here, and refusing forever was
+        // a self-inflicted outage rather than a safety measure.
+        match self.guard.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                eprintln!(
+                    "[terminal-workspace] SSH host-key store mutex was poisoned by an earlier panic; \
+                     re-reading trust state from disk"
+                );
+                let guard = poisoned.into_inner();
+                self.guard.clear_poison();
+                guard
             }
         }
     }
@@ -252,7 +270,17 @@ impl NativeHostKeyStore {
     /// The earlier file is only read. A host already in this store keeps its
     /// record, and lines that are not plain records are skipped. This happens
     /// once: afterwards, removing a record from the store has to stay effective.
-    pub(crate) fn import_earlier_records(&self) -> Result<usize, String> {
+    /// Until it has succeeded, no host is accepted on first use.
+    fn add_earlier_records(&self, records: &mut HostKeyRecords) -> Result<usize, String> {
+        self.try_add_earlier_records(records).map_err(|error| {
+            format!(
+                "Host keys saved by an earlier version could not be added to the app's list: \
+                 {error}. Correct that and connect again, or scan and trust this host in Keys."
+            )
+        })
+    }
+
+    fn try_add_earlier_records(&self, records: &mut HostKeyRecords) -> Result<usize, String> {
         let Some(earlier_path) = self.earlier_records_path() else {
             return Ok(0);
         };
@@ -264,51 +292,85 @@ impl NativeHostKeyStore {
             Ok(metadata) if metadata.is_file() => {}
             Ok(_) => return Ok(0),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-            Err(error) => return Err(format!("could not read the earlier records: {error}")),
+            Err(error) => return Err(format!("{}: {error}", earlier_path.display())),
         }
         let contents = fs::read(&earlier_path)
-            .map_err(|error| format!("could not read the earlier records: {error}"))?;
+            .map_err(|error| format!("{}: {error}", earlier_path.display()))?;
+        let contents = String::from_utf8_lossy(&contents);
+        let revoked: HashSet<&str> = contents
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("@revoked"))
+            .filter_map(|record| record.split_whitespace().nth(2))
+            .collect();
 
-        let _guard = self
-            .guard
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _file_lock = self.lock_across_processes()?;
-        let mut records = self.load()?;
         let mut added = 0;
-        for line in String::from_utf8_lossy(&contents).lines() {
+        for line in contents.lines() {
             let mut fields = line.split_whitespace();
             let (Some(hosts), Some(algorithm), Some(key)) =
                 (fields.next(), fields.next(), fields.next())
             else {
                 continue;
             };
-            if hosts.starts_with(['#', '@', '|']) || BASE64_STANDARD.decode(key).is_err() {
+            if hosts.starts_with(['#', '@', '|'])
+                || revoked.contains(key)
+                || BASE64_STANDARD.decode(key).is_err()
+            {
                 continue;
             }
-            for host in hosts.split(',').filter(|host| !host.is_empty()) {
+            // Patterns are not names of a host, so they are left out as well.
+            for host in hosts
+                .split(',')
+                .filter(|host| !host.is_empty() && !host.contains(['*', '?', '!']))
+            {
                 let host = host.to_ascii_lowercase();
-                if records.contains_key(&host) {
+                if records.by_host.contains_key(&host) {
                     continue;
                 }
                 self.append_pin(&host, algorithm, key)?;
-                records.insert(host, (algorithm.to_string(), key.to_string()));
+                records
+                    .by_host
+                    .insert(host, (algorithm.to_string(), key.to_string()));
                 added += 1;
             }
         }
-        fs::write(&done_path, "")
-            .map_err(|error| format!("could not record that the import is done: {error}"))?;
+        fs::write(&done_path, "").map_err(|error| format!("{}: {error}", done_path.display()))?;
         Ok(added)
     }
 
-    /// Every record by host, in lower case like the patterns looked up in it.
+    /// The store's path for OpenSSH, which reads and extends the file itself.
+    /// An error when the file could not give one clear answer for the host.
+    fn path_for_openssh(&self, host_pattern: &str) -> Result<&Path, String> {
+        let _guard = self.lock_in_process();
+        let _file_lock = self.lock_across_processes()?;
+        let mut records = self.load()?;
+        self.add_earlier_records(&mut records)?;
+        if records
+            .ambiguous
+            .contains(&host_pattern.to_ascii_lowercase())
+        {
+            return Err(format!(
+                "The app's host-key list at {} has different keys for {host_pattern}. Remove the \
+                 outdated line and connect again, or scan and trust this host in Keys.",
+                self.path.display()
+            ));
+        }
+        Ok(self.path())
+    }
+
     /// The last record for a host counts, unless it only spells the host
     /// differently: earlier versions could record one server under two
     /// spellings, and then the key seen first stays the trusted one.
-    fn load(&self) -> Result<HashMap<String, (String, String)>, String> {
+    fn load(&self) -> Result<HostKeyRecords, String> {
+        let mut records = HashMap::new();
+        let mut ambiguous = HashSet::new();
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(HostKeyRecords {
+                    by_host: records,
+                    ambiguous,
+                })
+            }
             Err(error) => return Err(format!("could not read the SSH host-key store: {error}")),
         };
         if !metadata.is_file() {
@@ -322,7 +384,6 @@ impl NativeHostKeyStore {
 
         let contents = fs::read_to_string(&self.path)
             .map_err(|error| format!("could not read the SSH host-key store: {error}"))?;
-        let mut records = HashMap::new();
         let mut spellings: HashMap<String, String> = HashMap::new();
         for (index, line) in contents.lines().enumerate() {
             let line = line.trim();
@@ -333,6 +394,12 @@ impl NativeHostKeyStore {
             match (fields.next(), fields.next(), fields.next()) {
                 (Some(host), Some(algorithm), Some(key)) => {
                     let name = host.to_ascii_lowercase();
+                    if records
+                        .get(&name)
+                        .is_some_and(|(_, known): &(String, String)| known != key)
+                    {
+                        ambiguous.insert(name.clone());
+                    }
                     let spelling = spellings
                         .entry(name.clone())
                         .or_insert_with(|| host.to_string());
@@ -351,7 +418,10 @@ impl NativeHostKeyStore {
                 }
             }
         }
-        Ok(records)
+        Ok(HostKeyRecords {
+            by_host: records,
+            ambiguous,
+        })
     }
 
     /// Append one record. Never rewrites a line it did not author, so a pin that
@@ -474,6 +544,10 @@ mod tests {
         let dir = TempRoot::new(label);
         let store = NativeHostKeyStore::new(dir.path()).expect("store");
         (dir, store)
+    }
+
+    fn add_earlier(store: &NativeHostKeyStore) -> Result<usize, String> {
+        store.add_earlier_records(&mut store.load()?)
     }
 
     /// Non-blank, non-comment records, in file order.
@@ -778,13 +852,14 @@ mod tests {
         let earlier = root.path().join("App");
         let contents = "# note\n\nknown.example ssh-ed25519 AAAAOLDX\n\
              Only.Example,192.0.2.7 ssh-ed25519 AAAAKEPT\n[far.example]:2222 ssh-rsa AAAAFARX\n\
-             torn.example ssh-ed\nbad.example ssh-ed25519 not*base64\n|1|a|b ssh-rsa AAAAHASH\n";
+             torn.example ssh-ed\nbad.example ssh-ed25519 not*base64\n|1|a|b ssh-rsa AAAAHASH\n\
+             *.example,!x.example,web?.example ssh-ed25519 AAAAWILD\n\
+             withdrawn.example ssh-ed25519 AAAAGONE\n@revoked * ssh-ed25519 AAAAGONE\n";
         fs::write(&earlier, contents).expect("earlier file");
-        store
-            .verify_or_pin("known.example", "ssh-ed25519", "AAAANEWX")
-            .expect("pin");
+        fs::write(store.path(), "known.example ssh-ed25519 AAAANEWX\n").expect("seed");
 
-        assert_eq!(store.import_earlier_records(), Ok(3));
+        assert_eq!(add_earlier(&store), Ok(3));
+        assert_eq!(pin_lines(&store).len(), 4);
 
         for (host, key) in [
             ("known.example", "AAAANEWX"),
@@ -809,20 +884,98 @@ mod tests {
 
         // A record the user removes later is not brought back.
         fs::remove_file(store.path()).expect("remove");
-        assert_eq!(store.import_earlier_records(), Ok(0));
+        assert_eq!(add_earlier(&store), Ok(0));
         assert!(!store.path().exists());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_unreadable_earlier_file_stops_first_use_only() {
+        let root = TempRoot::new("earlier-unreadable");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        let earlier = root.path().join("App");
+        fs::write(&earlier, "earlier.example ssh-ed25519 AAAAKEPT\n").expect("earlier file");
+        fs::write(store.path(), "known.example ssh-ed25519 AAAAKNOW\n").expect("seed");
+        fs::set_permissions(&earlier, fs::Permissions::from_mode(0o000)).expect("permissions");
+
+        for refused in [
+            store
+                .verify_or_pin("earlier.example", "ssh-ed25519", "AAAACHANGED")
+                .map(|_| ()),
+            store.path_for_openssh("earlier.example").map(|_| ()),
+        ] {
+            let error = refused.expect_err("first use should be refused");
+            assert!(error.contains(&earlier.display().to_string()), "{error}");
+            assert!(
+                error.contains("scan and trust this host in Keys"),
+                "{error}"
+            );
+        }
+        assert_eq!(
+            store.verify_or_pin("known.example", "ssh-ed25519", "AAAAKNOW"),
+            Ok(HostKeyVerdict::Matches)
+        );
+        assert_eq!(pin_lines(&store).len(), 1);
+
+        // It recovers by itself once the file can be read.
+        fs::set_permissions(&earlier, fs::Permissions::from_mode(0o600)).expect("permissions");
+        assert!(matches!(
+            store.verify_or_pin("earlier.example", "ssh-ed25519", "AAAACHANGED"),
+            Ok(HostKeyVerdict::Mismatch { .. })
+        ));
+        assert_eq!(store.path_for_openssh("earlier.example"), Ok(store.path()));
+    }
+
+    #[test]
+    fn openssh_gets_the_store_only_when_every_line_is_readable() {
+        let root = TempRoot::new("torn");
+        let store = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
+        fs::write(
+            root.path().join("App"),
+            "earlier.example ssh-ed25519 AAAAKEPT\n",
+        )
+        .expect("earlier file");
+        fs::write(store.path(), "torn.example ssh-ed\n").expect("seed");
+
+        let error = store
+            .path_for_openssh("earlier.example")
+            .expect_err("a torn line should be refused");
+        assert!(error.contains("malformed at line 1"), "{error}");
+        assert!(error.contains("Remove that line"), "{error}");
+
+        fs::write(store.path(), "").expect("repair");
+        assert_eq!(store.path_for_openssh("earlier.example"), Ok(store.path()));
+        assert_eq!(pin_lines(&store), ["earlier.example ssh-ed25519 AAAAKEPT"]);
+    }
+
+    #[test]
+    fn openssh_does_not_choose_between_two_keys_for_a_host() {
+        let (_root, store) = temp_store("two-keys");
+        fs::write(
+            store.path(),
+            "web.example ssh-ed25519 AAAAFIRST\nWeb.Example ssh-ed25519 AAAALATER\n\
+             same.example ssh-ed25519 AAAASAME\nSame.Example ssh-ed25519 AAAASAME\n",
+        )
+        .expect("seed");
+        let error = store
+            .path_for_openssh("WEB.example")
+            .expect_err("two keys should be refused");
+        assert!(error.contains("Remove the outdated line"), "{error}");
+        for host in ["same.example", "other.example"] {
+            assert_eq!(store.path_for_openssh(host), Ok(store.path()), "{host}");
+        }
     }
 
     #[test]
     fn nothing_is_added_without_an_earlier_file() {
         let root = TempRoot::new("no-earlier");
         let plain = NativeHostKeyStore::new(&root.path().join("AppData")).expect("store");
-        assert_eq!(plain.import_earlier_records(), Ok(0));
+        assert_eq!(add_earlier(&plain), Ok(0));
 
         let spaced = NativeHostKeyStore::new(&root.path().join("App Data")).expect("store");
-        assert_eq!(spaced.import_earlier_records(), Ok(0));
+        assert_eq!(add_earlier(&spaced), Ok(0));
         fs::create_dir(root.path().join("App")).expect("a folder of that name");
-        assert_eq!(spaced.import_earlier_records(), Ok(0));
+        assert_eq!(add_earlier(&spaced), Ok(0));
         assert!(!spaced.path().exists());
     }
 

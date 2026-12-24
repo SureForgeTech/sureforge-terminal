@@ -2573,9 +2573,11 @@ fn openssh_sessions_use_files_in_folders_with_spaces() {
     }
 
     let fixture = NativeTransportFixture::new();
-    let store = NativeHostKeyStore::new(&fixture._root.join("Application Support"))
-        .expect("store should be created");
-    crate::native_host_keys::publish_durable_known_hosts_path(store.path().to_path_buf());
+    let store = SharedNativeHostKeyStore::new(
+        NativeHostKeyStore::new(&fixture._root.join("Application Support"))
+            .expect("store should be created"),
+    );
+    crate::native_host_keys::publish_durable_host_keys(store.clone());
 
     let key_dir = fixture._root.join("Key Files");
     fs::create_dir_all(&key_dir).expect("key folder should be created");

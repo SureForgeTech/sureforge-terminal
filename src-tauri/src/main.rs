@@ -5404,15 +5404,11 @@ fn main() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| format!("could not resolve the app data directory: {error}"))?;
-            let host_key_store = NativeHostKeyStore::new(&data_dir)?;
-            // Not fatal: the app's own list is still checked without it.
-            if let Err(error) = host_key_store.import_earlier_records() {
-                log::warn!("warning: earlier SSH host keys were not added: {error}");
-            }
-            // #151 slice 2: publish the same path for the OpenSSH-driven jump
-            // path, which needs the location but not the store itself.
-            native_host_keys::publish_durable_known_hosts_path(host_key_store.path().to_path_buf());
-            app.manage(SharedNativeHostKeyStore::new(host_key_store));
+            let host_key_store = SharedNativeHostKeyStore::new(NativeHostKeyStore::new(&data_dir)?);
+            // #151 slice 2: publish the same store for the OpenSSH-driven jump
+            // path, which hands its file to `ssh`.
+            native_host_keys::publish_durable_host_keys(host_key_store.clone());
+            app.manage(host_key_store);
 
             // #472: the renderer's typed persistence commands. The SQL plugin's
             // setup has already created and migrated this file (plugins set up

@@ -101,6 +101,19 @@ describe("backend SSH host-key trust", () => {
       expect(knownHostsHostPattern("example.internal", 2222)).toBe("[example.internal]:2222");
     });
 
+    it("scans with the host name after the end of the options", async () => {
+      const { scanHostKeys } = await load();
+      const calls: unknown[][] = [];
+      const run = async (...call: unknown[]) => {
+        calls.push(call);
+        return { stdout: `-v ssh-ed25519 ${keyBlob().toString("base64")}\n` };
+      };
+      const entries = await scanHostKeys({ hostname: "-v", port: 2222 }, run);
+      expect(calls).toEqual([["/usr/bin/ssh-keyscan", ["-p", "2222", "-T", "5", "--", "-v"]]]);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ hostname: "-v", port: 2222, algorithm: "ssh-ed25519" });
+    });
+
     it("finds a record whose host is spelled with capitals", async () => {
       const { createHostKeyStore, HOST_KEY_VERDICT } = await load();
       await mkdir(join(root, "ssh"));

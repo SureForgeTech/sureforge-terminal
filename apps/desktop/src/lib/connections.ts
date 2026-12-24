@@ -44,7 +44,13 @@ export function findKnownHostMatch(
   knownHosts: KnownHostRecord[],
   host: Pick<HostRecord, "hostname" | "port">
 ) {
-  return knownHosts.find((knownHost) => knownHost.hostname === host.hostname && knownHost.port === host.port);
+  // Host names are case-insensitive. The same spelling comes first, so a host
+  // approved under two spellings keeps the key approved for its own.
+  const hostname = host.hostname.toLowerCase();
+  const matches = knownHosts.filter(
+    (knownHost) => knownHost.port === host.port && knownHost.hostname.toLowerCase() === hostname
+  );
+  return matches.find((knownHost) => knownHost.hostname === host.hostname) ?? matches[0];
 }
 
 function resolveConnectionProfile(host: BackendConnectionHost) {

@@ -21,6 +21,17 @@ describe("backend failure messages", () => {
       })
     ).toBe("Could not authenticate with Build host.");
     expect(
+      formatSnippetExecutionFailure({
+        targetId: "host-1",
+        label: "Build host",
+        ok: false,
+        stdout: "",
+        stderr: "",
+        exitCode: null,
+        failure: { reason: "ssh-failed", stage: "host-key-verification" },
+      })
+    ).toBe("Could not verify the host key for Build host. Open a session to it to see why.");
+    expect(
       formatCopyKeyToHostFailure({
         ok: false,
         failure: { reason: "public-key-unreadable", publicKeyPath: "~/.ssh/deploy.pub" },

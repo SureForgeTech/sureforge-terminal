@@ -1,3 +1,3 @@
 - [FIX] Handle spaces and special characters in SSH key and known-hosts file paths, and keep the host keys that earlier versions recorded (#773)
-- [FIX] Run snippets, file transfers and tunnels on the final host when a connection uses a jump host (#773)
-- [FIX] Check host names in one place, treat them as case-insensitive, and say what to change when an address or a saved host key is not usable (#773)
+- [FIX] Improve snippets, file transfers and tunnels through a jump host (#773)
+- [FIX] Treat host names as case-insensitive, and say what to change when an address, a saved host key or the host-key list is not usable (#773)
