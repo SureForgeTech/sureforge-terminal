@@ -1,28 +1,67 @@
-# Terminal Workspace
+# SureForge Terminal
 
-A local-first macOS SSH client — hosts, SSH sessions, SFTP, keys, snippets, and
-port forwarding in a native macOS shell.
+A local-first SSH client for the Mac: saved hosts, terminal tabs, file transfers
+(SFTP), keys, snippets and port forwarding. The installed app is called
+**Terminal Workspace**.
+
+## What you need
+
+- A Mac with Apple silicon (M1 or later). There is no Intel, Windows or Linux build.
+- macOS 13 Ventura or later.
 
 ## Install
 
-Download the latest signed, notarized build from the
-[Releases](https://github.com/SureForgeTech/sureforge-terminal/releases) page,
-then move **Terminal Workspace.app** into `/Applications`.
+With [Homebrew](https://brew.sh):
 
-The app checks for updates automatically and installs them in place — watch for
-the in-app update banner, or use **Settings → Check for updates**.
+```sh
+brew tap sureforgetech/tap
+brew trust --tap sureforgetech/tap
+brew install --cask sureforgetech/tap/sureforge-terminal
+```
 
-## Current State
+Or download the `.dmg` from the
+[latest release](https://github.com/SureForgeTech/sureforge-terminal/releases/latest),
+open it, and drag **Terminal Workspace** into **Applications**. Releases are
+signed and notarized by Apple.
 
-The native macOS shell owns sessions, SFTP, snippets, forwards, trust, and key tooling. The repo
-also includes portable notarization contracts, GitHub release publishing workflow support, fixture
-preflight, and sync-ready vault snapshot metadata.
+The app looks for updates when it starts and installs one only when you choose
+to. You can also check in **Settings**.
+
+## Your first connection
+
+1. Open **Terminal Workspace** and choose **Add a host manually**. To bring in
+   hosts you already use, choose **Import ~/.ssh/config** instead.
+2. Fill in a label, the hostname and your username. Leave the port at 22 unless
+   your server uses another one.
+3. Under **Auth method**, choose **Password** and enter it, or choose **Private
+   key path** and give the key file, for example `~/.ssh/id_ed25519`. The key
+   file must be inside your home folder.
+4. Choose **Create host**. By default the app asks you to confirm the server's key
+   first. That setting is **Host key trust**, under **Show advanced settings**.
+5. Choose **Open** next to the host. The first time, the app shows the server's
+   fingerprint. Compare it with one from whoever runs the server, then choose
+   **Trust this key**.
+6. The terminal opens in a tab. **Transfers**, **Snippets** and **Tunnels** in the
+   sidebar use the same saved host.
+
+If a connection fails, read the full error in the app before you retry. The
+[user guide](docs/user.md) covers panes, broadcast, keys and exports.
+
+## Limits
+
+- Everything stays on this Mac. There is no cloud sync, team sharing or phone app.
+- Mosh and Telnet connections need their command-line tools installed separately.
+- Passwords and key passphrases are kept in the macOS Keychain. They and your
+  private key files are not included when you export your hosts.
 
 ## Use SureForge Sandbox in Terminal
 
 If SureForge Sandbox is installed for your macOS account, open **Local terminal**
 and start Sandbox using your installed `oss-lane` launcher. If a workspace is
 stopped, start it through Sandbox before reconnecting.
+
+**Agent sessions**, described next, is not in version 0.5.4. It comes with the
+next release.
 
 With Sandbox installed, **Agent sessions** in the sidebar lists the OpenCode
 conversations inside it, with the repository, branch and folder each one
@@ -41,116 +80,19 @@ Existing dedicated Sandbox tabs are still listed under **Sessions**. Terminal
 restores their layout without restarting Sandbox actions. Those panes are
 excluded from saved command history and keystroke broadcast.
 
-## Quick Start
+## Run it from source
+
+You need Node.js 22 (22.12 or later), 24, or 26 or later. This starts a browser
+preview with sample hosts, so it needs no server or SSH key:
 
 1. `npm run setup`
 2. `npm run dev`
-3. Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/)
+3. Open [http://127.0.0.1:5173/?demo=1](http://127.0.0.1:5173/?demo=1)
 
-`setup` installs workspace dependencies through the pinned `pnpm` toolchain,
-even if `pnpm` is not already on your shell `PATH`.
-
-Shared non-secret defaults now live in `.env.shared`, `.env.example` documents the local and CI
-release contract, and `.env` remains the local override file.
-
-## Validation
-
-- `npm run test` runs unit and integration coverage through the root Vitest config.
-- `npm run e2e` runs Playwright against the Vite app and writes screenshots to `artifacts/e2e/`.
-- `npm run native:key` runs the fast local native key inspection and generation fixture.
-- `npm run native:trust` runs the macOS localhost trust/key fixture for native key inspection,
-  generation, and known-host scans.
-- `npm run native:release:check` builds the native app bundle, writes a release manifest into
-  `artifacts/release/`, and verifies the signed macOS package contract.
-- `npm run native:notary:auth:test` proves that App Store Connect key auth, Apple ID auth, and
-  local keychain-profile auth all resolve correctly without submitting to Apple.
-- `npm run native:notarize` rebuilds the signed bundle, submits the zip for notarization, staples
-  the accepted ticket, recreates the zip, and updates the release manifest.
-- `npm run native:promote` promotes an accepted notarized release into
-  `artifacts/release/promoted/stable/`.
-- `npm run native:publish:dry-run` validates the promoted GitHub release asset set without
-  creating or uploading a release.
-- `npm run validate` runs the fast local gate: effort guard, lint, unit/integration tests, desktop
-  build, and changed-file Semgrep (required — without Docker the gate fails rather than skips).
-- `npm run validate:ci` runs the CI-equivalent gate with browser e2e enabled.
-- `npm run validate:full` runs the strongest local gate with browser e2e, macOS native trust
-  tooling and the real backend transport fixture when available.
-
-## Demo Mode
-
-Demo mode is enabled by default in the browser review surface and disabled by default in the native
-Tauri shell. It can be toggled in Settings. When enabled:
-
-- sessions stay on the in-app mock terminal transport
-- SFTP uses a deterministic in-memory filesystem
-- key inspection, generation, host trust scans, snippet broadcast, and forwarding use mock responses
-
-This keeps the seeded workspace usable for screenshots, product review, and browser tests without
-depending on local SSH keys or reachable infrastructure.
-
-## Native Bridge
-
-The native-shell bridge now covers the app-facing transport seam:
-
-- the browser build still talks to the backend directly
-- the Tauri shell proxies backend JSON and binary APIs for the native webview
-- direct SSH and jump-host session lifecycle plus terminal stream transport are owned by Rust commands
-- native SFTP list, mkdir, rename, delete, upload, and download now run through OpenSSH from Rust
-- native local and remote forwards now run through OpenSSH control sessions from Rust
-- native remote snippet execution now runs through the same Rust-owned SSH control path
-- native key inspection and key generation now run through Rust-owned `ssh-keygen` calls
-- native known-host scanning now runs through Rust-owned `ssh-keyscan` plus local fingerprint
-  verification
-- runtime passwords and passphrases persist through macOS Keychain in native mode
-
-The browser build still uses the backend path by design, while the native shell now adds a release
-manifest, signed bundle verification, notarization, stapling, and stable promotion artifacts.
-
-## Scope
-
-### Initial Scope
-
-- Hosts
-- SSH sessions
-- Tabs and splits
-- Keys
-- SFTP
-- Snippets
-- Forwarding
-- Session restore
-
-### Deferred
-
-- Cloud sync
-- Team collaboration
-- Multiplayer sessions
-
-The local vault snapshot now carries `vaultId`, `sourceDeviceId`, and `snapshotId` metadata so the
-future sync architecture has stable identifiers without exporting runtime secrets.
-
-## Native Validation
-
-- `npm run native:icons` generates the Tauri icon set from `apps/desktop/public/favicon.svg`
-- `npm run native:check` regenerates icons and runs `cargo check --manifest-path src-tauri/Cargo.toml`
-- `npm run native:key` runs the fast local key inspection and generation fixture
-- `npm run native:trust` runs the macOS localhost trust/key fixture for key inspection, generation,
-  and known-host scans
-- `npm run native:fixtures` runs the macOS localhost transport fixture for direct SSH, jump-host
-  SSH, SFTP, forwards, and snippets after a local fixture preflight confirms the host shell can
-  launch and scan a temporary `sshd`
-- `npm run native:release:check` writes `artifacts/release/latest-macos-release.json` plus the
-  versioned zip, manifest, and signing logs for the current native bundle
-- `npm run native:notary:auth:test` validates release auth-mode selection for profile, App Store
-  Connect key, and Apple ID flows
-- `npm run native:notarize` records the Apple submission ID, notary log, stapler logs, and
-  post-notary Gatekeeper assessment in the same manifest
-- `npm run native:promote` copies the notarized release, manifest, logs, and checksum file into the
-  stable promotion channel directory
-- `.github/workflows/release-macos.yml` signs, notarizes, promotes, and publishes a GitHub release
-  from CI when the required certificate and notarization secrets are present
-- `npm run native:build` regenerates icons and runs `cargo build --manifest-path src-tauri/Cargo.toml`
-
-More setup and milestone detail lives in [docs/development.md](docs/development.md) and [docs/roadmap/roadmap.md](docs/roadmap/roadmap.md).
+Building the Mac app, validation commands and release steps are in
+[docs/development.md](docs/development.md), [docs/testing.md](docs/testing.md) and
+[docs/release.md](docs/release.md). How the parts fit together is in
+[docs/architecture.md](docs/architecture.md).
 
 ## Contributing
 

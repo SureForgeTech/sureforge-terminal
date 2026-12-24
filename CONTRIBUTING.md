@@ -22,9 +22,9 @@ Issues and pull requests are both welcome.
 1. `npm run setup` — installs workspace dependencies through the pinned `pnpm`
    toolchain (no global `pnpm` required).
 2. `npm run dev` — starts the browser review surface at
-   [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Demo mode is on by default
-   in the browser, so you can explore the seeded workspace without real SSH
-   keys or reachable hosts.
+   [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Open
+   [http://127.0.0.1:5173/?demo=1](http://127.0.0.1:5173/?demo=1) for the demo
+   with sample hosts, which needs no SSH keys or reachable hosts.
 
 For native (Tauri) development and the macOS release pipeline, see
 [docs/development.md](docs/development.md) and [docs/release.md](docs/release.md).
