@@ -49,6 +49,12 @@ console.log(JSON.stringify(assetPaths));
 console.log(manifest.commit || "");
 NODE
 )
+# A failure inside `< <(...)` does not stop the script, so check that every value
+# arrived.
+if [[ ${#PUBLISH_INFO[@]} -ne 7 ]]; then
+  echo "Could not read the release manifest at $PROMOTED_MANIFEST_PATH." >&2
+  exit 1
+fi
 
 VERSION="${PUBLISH_INFO[0]}"
 RELEASE_TAG="${PUBLISH_INFO[1]}"

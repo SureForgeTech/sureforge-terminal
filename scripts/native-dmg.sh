@@ -64,6 +64,12 @@ console.log(manifest.notarization?.stapleValidateStatus || "");
 console.log(manifest.signing?.performed ? manifest.signing.identity || "" : "");
 NODE
 )
+# A failure inside `< <(...)` does not stop the script, so check that every value
+# arrived.
+if [[ ${#APP_INFO[@]} -ne 4 ]]; then
+  echo "Could not read the release manifest at $MANIFEST_PATH." >&2
+  exit 1
+fi
 
 APP_PATH="${APP_INFO[0]}"
 NOTARY_STATUS="${APP_INFO[1]}"

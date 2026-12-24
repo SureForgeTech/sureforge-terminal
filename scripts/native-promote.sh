@@ -80,6 +80,12 @@ console.log(JSON.stringify({
 }));
 NODE
 )
+# A failure inside `< <(...)` does not stop the script, so check that every value
+# arrived.
+if [[ ${#PROMOTION_INFO[@]} -ne 5 ]]; then
+  echo "Could not read the release manifest at $MANIFEST_PATH." >&2
+  exit 1
+fi
 
 VERSION="${PROMOTION_INFO[0]}"
 ZIP_PATH="${PROMOTION_INFO[1]}"

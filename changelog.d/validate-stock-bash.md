@@ -1,1 +1,2 @@
 - [INTERNAL] Let `npm run validate` and the release scripts run with the bash that macOS ships (#774)
+- [FIX] Stop a release script when it cannot read the release manifest (#774)

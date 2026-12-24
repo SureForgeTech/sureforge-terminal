@@ -46,6 +46,12 @@ console.log(manifest.manifest?.latestPath || process.env.MANIFEST_PATH);
 console.log(manifest.version);
 NODE
 )
+# A failure inside `< <(...)` does not stop the script, so check that every value
+# arrived.
+if [[ ${#RELEASE_INFO[@]} -ne 5 ]]; then
+  echo "Could not read the release manifest at $MANIFEST_PATH." >&2
+  exit 1
+fi
 
 ZIP_PATH="${RELEASE_INFO[0]}"
 APP_PATH="${RELEASE_INFO[1]}"
