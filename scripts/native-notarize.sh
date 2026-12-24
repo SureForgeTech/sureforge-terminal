@@ -35,8 +35,7 @@ if [[ ! -f "$MANIFEST_PATH" ]]; then
   exit 1
 fi
 
-RELEASE_INFO=()
-while IFS= read -r line; do RELEASE_INFO+=("$line"); done < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+RELEASE_INFO_TEXT="$(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 console.log(manifest.archive.path);
@@ -45,13 +44,12 @@ console.log(manifest.manifest?.path || process.env.MANIFEST_PATH);
 console.log(manifest.manifest?.latestPath || process.env.MANIFEST_PATH);
 console.log(manifest.version);
 NODE
-)
-# A failure inside `< <(...)` does not stop the script, so check that every value
-# arrived.
-if [[ ${#RELEASE_INFO[@]} -ne 5 ]]; then
+)" || {
   echo "Could not read the release manifest at $MANIFEST_PATH." >&2
   exit 1
-fi
+}
+RELEASE_INFO=()
+while IFS= read -r line; do RELEASE_INFO+=("$line"); done <<<"$RELEASE_INFO_TEXT"
 
 ZIP_PATH="${RELEASE_INFO[0]}"
 APP_PATH="${RELEASE_INFO[1]}"

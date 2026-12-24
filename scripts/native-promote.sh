@@ -48,8 +48,7 @@ if ! spctl -a -t exec -vv "$APP_PATH_FROM_MANIFEST"; then
 fi
 echo "Live re-verification passed."
 
-PROMOTION_INFO=()
-while IFS= read -r line; do PROMOTION_INFO+=("$line"); done < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+PROMOTION_INFO_TEXT="$(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 
@@ -79,13 +78,12 @@ console.log(JSON.stringify({
   stapleValidateLog: manifest.notarization?.stapleValidateLog || null
 }));
 NODE
-)
-# A failure inside `< <(...)` does not stop the script, so check that every value
-# arrived.
-if [[ ${#PROMOTION_INFO[@]} -ne 5 ]]; then
+)" || {
   echo "Could not read the release manifest at $MANIFEST_PATH." >&2
   exit 1
-fi
+}
+PROMOTION_INFO=()
+while IFS= read -r line; do PROMOTION_INFO+=("$line"); done <<<"$PROMOTION_INFO_TEXT"
 
 VERSION="${PROMOTION_INFO[0]}"
 ZIP_PATH="${PROMOTION_INFO[1]}"

@@ -54,8 +54,7 @@ fi
 
 # The notarized + stapled .app location and its notarization verdict come from
 # the packaging manifest that native-notarize.sh annotated.
-APP_INFO=()
-while IFS= read -r line; do APP_INFO+=("$line"); done < <(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+APP_INFO_TEXT="$(MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
 const fs = require("node:fs");
 const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
 console.log(manifest.bundle?.path || "");
@@ -63,18 +62,18 @@ console.log(manifest.notarization?.status || "");
 console.log(manifest.notarization?.stapleValidateStatus || "");
 console.log(manifest.signing?.performed ? manifest.signing.identity || "" : "");
 NODE
-)
-# A failure inside `< <(...)` does not stop the script, so check that every value
-# arrived.
-if [[ ${#APP_INFO[@]} -ne 4 ]]; then
+)" || {
   echo "Could not read the release manifest at $MANIFEST_PATH." >&2
   exit 1
-fi
+}
+APP_INFO=()
+while IFS= read -r line; do APP_INFO+=("$line"); done <<<"$APP_INFO_TEXT"
 
-APP_PATH="${APP_INFO[0]}"
-NOTARY_STATUS="${APP_INFO[1]}"
-STAPLE_VALIDATE_STATUS="${APP_INFO[2]}"
-SIGNING_IDENTITY="${APP_INFO[3]}"
+# Any of these can be empty, and `$(...)` drops empty lines at the end.
+APP_PATH="${APP_INFO[0]:-}"
+NOTARY_STATUS="${APP_INFO[1]:-}"
+STAPLE_VALIDATE_STATUS="${APP_INFO[2]:-}"
+SIGNING_IDENTITY="${APP_INFO[3]:-}"
 
 if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
   echo "Cannot locate the notarized .app bundle from the manifest: '$APP_PATH'." >&2
