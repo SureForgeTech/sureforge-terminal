@@ -2632,6 +2632,18 @@ fn openssh_sessions_use_files_in_folders_with_spaces() {
     }
     assert!(!fixture._root.join("Application").exists());
 
+    // OpenSSH honours a revocation in the same file.
+    let recorded = fs::read_to_string(store.path()).expect("the list should be readable");
+    let (algorithm, key) =
+        parse_public_key(&fixture._root.join("target-sshd/ssh_host_ed25519_key.pub"));
+    let revoked = format!("{recorded}@revoked * {algorithm} {key}\n");
+    fs::write(store.path(), revoked).expect("the key should be revoked");
+    assert!(answering_port(&through_jump).is_err());
+    assert_eq!(
+        store.verify_or_pin(&known_hosts_host_pattern(&direct), &algorithm, &key),
+        Ok(HostKeyVerdict::Revoked)
+    );
+
     // A server whose key has changed since is refused, at either position.
     for (changed, server) in [(&direct, "jump-sshd"), (&jump, "target-sshd")] {
         let (algorithm, key) =

@@ -101,6 +101,19 @@ describe("backend SSH host-key trust", () => {
       expect(knownHostsHostPattern("example.internal", 2222)).toBe("[example.internal]:2222");
     });
 
+    it("refuses a key the shared list marks as revoked", async () => {
+      const { createHostKeyStore, createHostKeyVerifier } = await load();
+      const store = createHostKeyStore({ path: storePath });
+      const host = { hostname: "example.internal", port: 22 };
+      await store.verifyOrPin({ ...host, keyBlob: keyBlob() });
+      const revocation = `@revoked *.internal ssh-ed25519 ${keyBlob().toString("base64")} a note\n`;
+      await writeFile(storePath, `${await readFile(storePath, "utf8")}${revocation}`);
+
+      const verifier = createHostKeyVerifier({ ...host, store });
+      expect(await new Promise((resolve) => verifier.verify(keyBlob(), resolve))).toBe(false);
+      expect(verifier.failure.error?.message).toMatch(/revoked/);
+    });
+
     it("scans with the host name after the end of the options", async () => {
       const { scanHostKeys } = await load();
       const calls: unknown[][] = [];

@@ -30,7 +30,7 @@ describe("backend failure messages", () => {
         exitCode: null,
         failure: { reason: "ssh-failed", stage: "host-key-verification" },
       })
-    ).toBe("Could not verify the host key for Build host. Open a session to it to see why.");
+    ).toBe("Could not verify the host key for Build host. Check and trust its key in Keys, then try again.");
     expect(
       formatCopyKeyToHostFailure({
         ok: false,

@@ -4102,7 +4102,11 @@ LogLevel VERBOSE\n",
             // Two different keys for this host.
             (
                 0o600,
-                format!("{pattern} ssh-ed25519 AAAAFIRST\n{pattern} ssh-ed25519 AAAALATER\n"),
+                format!(
+                    "{pattern} ssh-ed25519 {}\n{pattern} ssh-ed25519 {}\n",
+                    crate::native_host_keys::sample_key("ssh-ed25519", 1),
+                    crate::native_host_keys::sample_key("ssh-ed25519", 2)
+                ),
                 "different keys",
             ),
         ];

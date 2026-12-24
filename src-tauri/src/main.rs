@@ -1826,6 +1826,14 @@ fn decide_native_host_key(
     let pattern = known_hosts_host_pattern(host);
     match store.verify_or_pin(&pattern, algorithm, presented)? {
         HostKeyVerdict::Pinned | HostKeyVerdict::Matches => Ok(()),
+        HostKeyVerdict::Revoked => Err(IpcError::new(
+            IpcErrorCode::HostKeyMismatch,
+            format!(
+                "Host key verification failed for {}:{}: the presented host key is marked as \
+                 revoked in the app's host-key list. Credentials were not sent.",
+                host.hostname, host.port
+            ),
+        )),
         HostKeyVerdict::Mismatch { .. } => Err(IpcError::new(
             IpcErrorCode::HostKeyMismatch,
             format!(
@@ -7179,6 +7187,25 @@ mod tests {
         let error = decide_native_host_key(&host, &store, "ssh-ed25519", "AAAACHANGED")
             .expect_err("a changed key fails against the pin");
         assert_eq!(error.code, IpcErrorCode::HostKeyMismatch);
+    }
+
+    #[test]
+    fn a_revoked_key_is_refused_unless_it_is_approved() {
+        let (_root, store) = host_key_test_store();
+        let mut host = pinned_host(&store, "AAAAPINNED");
+        let mut list = pinned_contents(&store);
+        list.push_str("@revoked * ssh-ed25519 AAAAPINNED\n");
+        fs::write(store.path(), list).expect("revoke the key");
+
+        let error = decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAPINNED")
+            .expect_err("a revoked key is refused");
+        assert_eq!(error.code, IpcErrorCode::HostKeyMismatch);
+        assert!(error.message.contains("revoked"), "{}", error.message);
+
+        host.known_host_algorithm = Some("ssh-ed25519".to_string());
+        host.known_host_public_key = Some("AAAAPINNED".to_string());
+        decide_native_host_key(&host, &store, "ssh-ed25519", "AAAAPINNED")
+            .expect("an approved key decides");
     }
 
     #[test]
