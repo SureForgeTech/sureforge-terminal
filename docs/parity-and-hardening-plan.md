@@ -98,7 +98,7 @@ Depends on Phase 2 completing.
 
 ## What this plan does NOT promise
 
-- Mobile / iPad parity. Out of scope per `README.md` "Initial Scope."
+- Mobile / iPad parity. Out of scope per `README.md` "Limits."
 - competitor branding parity (intentional — see review §1).
 - Windows or Linux ports.
 - Real-time collaboration / terminal sharing — deferred per existing `FEATURE_PARITY.md` row.
