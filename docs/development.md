@@ -13,7 +13,9 @@
 - `npm run test`: root Vitest unit + integration suite
 - `npm run e2e`: Playwright browser suite
 - `npm run build`: desktop production build
+- `npm run native:icons`: generate the Tauri icon set from `apps/desktop/public/favicon.svg`
 - `npm run native:check`: Tauri compile check plus icon generation
+- `npm run native:build`: icon generation plus `cargo build` for `src-tauri`
 - `npm run native:key`: fast local native key inspection/generation fixture
 - `npm run native:trust`: macOS localhost trust/key fixture
 - `npm run native:fixtures`: macOS localhost transport fixture test
