@@ -1,0 +1,168 @@
+name: Check and draft macOS release
+
+# Takes the files of a finished "Release macOS" run, checks them, upgrades the
+# previous release to them on a disposable Mac, and can then attach them to a
+# draft. A person publishes the draft.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of the successful Release macOS run
+        required: true
+        type: string
+      release_tag:
+        description: Version that run packaged, for example v0.6.0
+        required: true
+        type: string
+      previous_tag:
+        description: Published version to upgrade from; empty for the latest release
+        required: false
+        default: ""
+        type: string
+      expect_shell:
+        description: The new version starts at a shell (0.6.0 and later)
+        required: false
+        default: true
+        type: boolean
+      create_draft:
+        description: Attach the checked files to a draft pre-release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: draft-macos-release
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUN_ID: ${{ inputs.run_id }}
+  RELEASE_TAG: ${{ inputs.release_tag }}
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.files.outputs.commit }}
+      checksums: ${{ steps.files.outputs.checksums }}
+
+    steps:
+      - name: Check the run
+        id: run
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This Mac's bash 3.2 does not stop at a bare [[ ]] that is false, so
+          # every condition in this job says what to do about it.
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || fail "The run ID is not a number."
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The release tag is not like v0.6.0."
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.path == ".github/workflows/release-macos.yml" and .head_branch == "main"
+            and .event == "workflow_dispatch" and .conclusion == "success"' run.json > /dev/null \
+            || fail "That is not a successful Release macOS run from main."
+          echo "commit=$(jq -r .head_sha run.json)" >> "$GITHUB_OUTPUT"
+          rm run.json
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the files
+        id: files
+        shell: bash
+        env:
+          RUN_COMMIT: ${{ steps.run.outputs.commit }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "macos-release-$RELEASE_TAG" --dir "$RUNNER_TEMP/release"
+          node scripts/verify-release-provenance.mjs --commit "$RUN_COMMIT" --repo "$GITHUB_REPOSITORY"
+          # GitHub keeps an existing tag on its own commit whatever a release says.
+          status=0
+          tagged="$(node scripts/verify-release-tag-commit.mjs --tag "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY")" || status=$?
+          [[ "$status" == 3 || ( "$status" == 0 && "$tagged" == "$RUN_COMMIT" ) ]] \
+            || fail "The tag $RELEASE_TAG could not be checked, or names another commit."
+          tauri_conf="$RUNNER_TEMP/tauri.conf.json"
+          gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$RUN_COMMIT" \
+            -H "Accept: application/vnd.github.raw+json" > "$tauri_conf"
+          app="terminal-workspace-macos-$RELEASE_TAG.app"
+          cd "$RUNNER_TEMP/release"
+          ls -l
+          [[ "$(cat build-commit.txt)" == "$RUN_COMMIT" ]] || fail "The files name another commit than the run."
+          shasum -a 256 -c SHA256SUMS
+          [[ "$(wc -l < SHA256SUMS | tr -d ' ')" == 5 ]] || fail "SHA256SUMS does not list five files."
+          node "$GITHUB_WORKSPACE/scripts/verify-updater-signature.mjs" --tarball "$app.tar.gz" --sig "$app.tar.gz.sig" \
+            --tauri-conf "$tauri_conf" --latest-json latest.json --version "${RELEASE_TAG#v}"
+          jq . latest.json
+          # Installed copies check an update against the key they were built with.
+          previous="${PREVIOUS_TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]] \
+            || fail "Choose an earlier version to upgrade from; '$previous' does not fit."
+          gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$previous" \
+            -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/previous.conf.json"
+          [[ "$(jq -r .plugins.updater.pubkey "$RUNNER_TEMP/previous.conf.json")" == "$(jq -r .plugins.updater.pubkey "$tauri_conf")" ]] \
+            || fail "The updater key changed since $previous, so its installed copies would refuse this update."
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "commit=$RUN_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "checksums=$(shasum -a 256 SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upgrade the previous release on this Mac
+        shell: bash
+        env:
+          previous: ${{ steps.files.outputs.previous }}
+          EXPECT_SHELL: ${{ inputs.expect_shell && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern "*.app.dmg" --dir "$RUNNER_TEMP/previous"
+          scripts/native-upgrade-check.sh "$RUNNER_TEMP/previous/terminal-workspace-macos-$previous.app.dmg" \
+            "$RUNNER_TEMP/release/terminal-workspace-macos-$RELEASE_TAG.app.dmg" "${RELEASE_TAG#v}" "$RUNNER_TEMP/evidence"
+
+      - name: Upload the screen picture
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-check-${{ inputs.release_tag }}
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/evidence/
+
+  draft:
+    if: inputs.create_draft
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Attach the checked files to a draft
+        shell: bash
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          CHECKSUMS: ${{ needs.check.outputs.checksums }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "macos-release-$RELEASE_TAG" --dir release
+          cd release
+          [[ "$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" == "$CHECKSUMS" ]] || { echo "These are not the files that were checked." >&2; exit 1; }
+          sha256sum -c SHA256SUMS
+          [[ "$(cat build-commit.txt)" == "$COMMIT" ]] || { echo "The files name another commit." >&2; exit 1; }
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "$RELEASE_TAG" <<< "$existing"; then
+            echo "A release or draft for $RELEASE_TAG already exists." >&2
+            exit 1
+          fi
+          app="terminal-workspace-macos-$RELEASE_TAG"
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --draft --prerelease \
+            --title "$RELEASE_TAG" --notes "Built from $COMMIT. Notes to be written before publishing." \
+            "$app.app.dmg" "$app.zip" "$app.app.tar.gz" "$app.app.tar.gz.sig" latest.json SHA256SUMS build-commit.txt
