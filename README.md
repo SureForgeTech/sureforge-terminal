@@ -29,7 +29,7 @@ to. You can also check in **Settings**.
 
 ## Your first connection
 
-1. Open **Terminal Workspace** and choose **Add a host manually**. To bring in
+1. Open **Terminal Workspace**, go to **Hosts** and choose **Add a host manually**. To bring in
    hosts you already use, choose **Import ~/.ssh/config** instead.
 2. Fill in a label, the hostname and your username. Leave the port at 22 unless
    your server uses another one.

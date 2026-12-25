@@ -105,6 +105,22 @@ describe("#765: app-control setting", () => {
   });
 });
 
+describe("starting at a prompt and drawing with the graphics chip", () => {
+  it("are on for new and upgraded installs, and a choice to turn them off is kept", () => {
+    const upgraded = buildBaselineDefaults({});
+    expect(upgraded.openTerminalOnLaunch).toBe(true);
+    expect(upgraded.terminalGpuRendering).toBe(true);
+    const partialize = useAppStore.persist.getOptions().partialize;
+    const persisted = partialize?.({
+      ...useAppStore.getState(),
+      openTerminalOnLaunch: false,
+      terminalGpuRendering: false,
+    }) as { openTerminalOnLaunch?: boolean; terminalGpuRendering?: boolean };
+    expect(persisted.openTerminalOnLaunch).toBe(false);
+    expect(persisted.terminalGpuRendering).toBe(false);
+  });
+});
+
 describe("buildBaselineDefaults", () => {
   it("falls back to runtime-appropriate defaults for an empty payload", () => {
     const baseline = buildBaselineDefaults({});

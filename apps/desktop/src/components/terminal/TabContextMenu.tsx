@@ -10,7 +10,7 @@
 // Closes on Esc and on outside-click. The parent owns the open state
 // + the {tabId, x, y} payload; this component is just the menu UI.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 export interface TabContextMenuPayload {
   tabId: string;
@@ -36,6 +36,21 @@ export function TabContextMenu({
   onDuplicate,
 }: TabContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  // The menu takes the keyboard while it is open, so its keys do not go to the
+  // terminal, and gives it back unless something else took it.
+  useEffect(() => {
+    if (!payload) {
+      return;
+    }
+    const previous = document.activeElement;
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    return () => {
+      if (document.activeElement === document.body && previous instanceof HTMLElement) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [payload]);
 
   // Close on Esc.
   useEffect(() => {
@@ -79,6 +94,34 @@ export function TabContextMenu({
     return null;
   }
 
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown":
+        next = (current + 1) % buttons.length;
+        break;
+      case "ArrowUp":
+        next = current <= 0 ? buttons.length - 1 : current - 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = buttons.length - 1;
+        break;
+      case "Tab":
+        event.preventDefault();
+        onClose();
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    buttons[next]?.focus();
+  };
+
   const items: Array<{ label: string; onClick: () => void }> = [
     {
       label: "Close",
@@ -115,6 +158,7 @@ export function TabContextMenu({
       ref={menuRef}
       role="menu"
       aria-label="Tab actions"
+      onKeyDown={onMenuKeyDown}
       style={{ left: payload.x, top: payload.y }}
       className="tw-overlay-theme tw-overlay-panel fixed z-50 min-w-[180px] rounded-surface py-1 shadow-xl shadow-black/35"
     >
@@ -124,7 +168,7 @@ export function TabContextMenu({
           type="button"
           role="menuitem"
           onClick={item.onClick}
-          className="block w-full px-3 py-1.5 text-left text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white"
+          className="block w-full px-3 py-1.5 text-left text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:bg-slate-800 focus-visible:text-white focus-visible:outline-none"
         >
           {item.label}
         </button>

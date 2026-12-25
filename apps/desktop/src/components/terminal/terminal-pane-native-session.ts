@@ -1,5 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { type Terminal } from "xterm";
+import { type Terminal } from "@xterm/xterm";
 import {
   closeBackendSession,
   createBackendSession,

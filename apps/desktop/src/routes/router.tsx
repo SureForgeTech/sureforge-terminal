@@ -1,8 +1,9 @@
 import { Suspense, lazy } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ConnectionSecretPrompt } from "../components/common/ConnectionSecretPrompt";
 import { FingerprintTrustPrompt } from "../components/common/FingerprintTrustPrompt";
 import { AppShell } from "../components/layout/AppShell";
+import { StartPage } from "./StartPage";
 
 const HostsPage = lazy(() => import("./HostsPage").then((module) => ({ default: module.HostsPage })));
 const KeysPage = lazy(() => import("./KeysPage").then((module) => ({ default: module.KeysPage })));
@@ -57,7 +58,7 @@ export function AppRouter() {
               />
             }
           >
-            <Route index element={<Navigate to="/hosts" replace />} />
+            <Route index element={<StartPage />} />
             <Route
               path="/hosts"
               element={

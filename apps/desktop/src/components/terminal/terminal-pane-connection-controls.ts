@@ -1,5 +1,5 @@
 import { type MutableRefObject } from "react";
-import { type Terminal } from "xterm";
+import { type Terminal } from "@xterm/xterm";
 import { type SessionSocketLike } from "../../lib/api";
 import { canRestoreSessionWithoutPrompt } from "../../lib/runtime-secrets";
 import { useHostsStore } from "../../store/hosts-store";

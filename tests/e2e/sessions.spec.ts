@@ -1,4 +1,4 @@
-import { expect, primaryShortcut, test } from "./helpers";
+import { expect, openSessionDetails, primaryShortcut, test } from "./helpers";
 import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 // Coverage for /sessions: mock session lifecycle, command-history toolbar,
@@ -319,6 +319,7 @@ test.describe("sessions page", () => {
 
     await page.getByRole("button", { name: "Open local terminal" }).click();
     await expect(page).toHaveURL(/\/sessions/);
+    await openSessionDetails(page);
     await page.getByRole("button", { name: "Connect to Needs Sign-in" }).click();
     const alert = page.getByRole("alert", { name: "Connection failed" });
     await expect(alert).toContainText(
@@ -339,8 +340,73 @@ test.describe("sessions page", () => {
     await expect.poll(async () => {
       return page.locator(".tw-terminal-main").evaluate((element) => element.clientHeight);
     }).toBeGreaterThan(180);
-    await page.getByRole("button", { name: "Show session details" }).click();
+    await openSessionDetails(page);
     await expect(details).toBeVisible();
+  });
+
+  test("a terminal that opens or comes to the front takes the keyboard", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    const input = page.locator(".xterm-helper-textarea:visible");
+    const tabs = page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab");
+    await expect(input).toBeFocused();
+
+    await page.getByRole("button", { name: "Duplicate tab", exact: true }).click();
+    await expect(tabs).toHaveCount(2);
+    await expect(input).toBeFocused();
+
+    await tabs.first().click();
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+    await expect(input).toBeFocused();
+
+    // The arrow keys move along the tabs, so there the focus stays on them.
+    await tabs.first().press("ArrowRight");
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.nth(1)).toBeFocused();
+  });
+
+  test("the buttons of a split pane can be reached and used from the keyboard", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("button", { name: "Add pane" }).click();
+    const panes = page.locator(".tw-terminal-pane:visible");
+    await expect(panes).toHaveCount(2);
+    await expect(panes.nth(1).locator(".xterm-helper-textarea")).toBeFocused();
+
+    const disconnect = panes.first().getByRole("button", { name: "Disconnect" });
+    await disconnect.focus();
+    await expect(panes.first()).toHaveAttribute("data-active-terminal", "true");
+    await expect(disconnect).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(panes.first().getByText("mock · disconnected")).toBeVisible();
+  });
+
+  test("a new terminal takes the keyboard from the search field of the one it hides", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    const input = page.locator(".xterm-helper-textarea:visible");
+    await input.press(primaryShortcut("f"));
+    await expect(page.getByRole("textbox", { name: "Find in terminal scrollback" })).toBeFocused();
+    // From the menu or a shortcut, focus is still in the field at this point.
+    await page.getByRole("button", { name: "Duplicate tab", exact: true }).dispatchEvent("click");
+    await expect(page.getByRole("tab")).toHaveCount(2);
+    await expect(input).toBeFocused();
+  });
+
+  test("the terminal gets nearly all of the height", async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("button", { name: "Dismiss first-run tour" }).click({ timeout: 1_000 }).catch(() => {
+      // The tour already left with the first navigation.
+    });
+    const top = await page.locator(".xterm-screen").evaluate((element) => element.getBoundingClientRect().top);
+    const mainTop = await page.getByRole("main").evaluate((element) => element.getBoundingClientRect().top);
+    expect(top - mainTop).toBeLessThan(130);
   });
 
   test("the terminal fills the available pane", async ({ page }) => {
@@ -348,7 +414,6 @@ test.describe("sessions page", () => {
     await page.getByRole("button", { name: "Open" }).first().click();
     await expect(page).toHaveURL(/\/sessions/);
     await expect(page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")).toHaveCount(1);
-    await expect(page.getByText(/1 pane · .* split/)).toBeVisible();
     await expect(page.getByLabel("Search automation history")).toBeHidden();
     const pane = page.locator(".tw-terminal-pane");
     await expect.poll(async () => {

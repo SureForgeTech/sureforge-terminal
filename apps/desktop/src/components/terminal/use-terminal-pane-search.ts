@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { type Terminal } from "xterm";
+import { type Terminal } from "@xterm/xterm";
 import { findMatchesInBuffer, type SearchMatch } from "../../lib/terminal-search";
 
 export function nextSearchIndex(current: number, direction: 1 | -1, matchCount: number) {

@@ -1,5 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { type IDisposable, type Terminal } from "xterm";
+import { type IDisposable, type Terminal } from "@xterm/xterm";
 import { type SessionSocketLike } from "../../lib/api";
 import { decidePaste, type PendingPaste } from "../../lib/paste-guard";
 import { isPrimaryShortcut } from "../../lib/shortcuts";

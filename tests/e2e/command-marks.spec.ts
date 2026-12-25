@@ -1,4 +1,4 @@
-import { expect, test } from "./helpers";
+import { drawTerminalsAsText, expect, test } from "./helpers";
 import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 // #756: command marks from the shell (OSC 133) drive jump navigation and a
@@ -6,6 +6,7 @@ import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-even
 // adapter, so the marks travel the same path as live output.
 
 async function openStubbedTerminal(page: import("@playwright/test").Page) {
+  await drawTerminalsAsText(page);
   await page.addInitScript((streamEventName) => {
     Object.defineProperty(navigator, "platform", { value: "MacIntel" });
     const callbacks = new Map<number, (event: unknown) => void>();

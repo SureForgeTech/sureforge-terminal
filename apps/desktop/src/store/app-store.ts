@@ -46,6 +46,10 @@ interface AppState {
   terminalFontSize: number;
   /** #510: xterm's screenReaderMode for every terminal. Off by default. */
   terminalScreenReaderMode: boolean;
+  /** Draw terminals with the graphics chip in the Mac app. On by default. */
+  terminalGpuRendering: boolean;
+  /** Start the Mac app at a shell prompt instead of the host list. On by default. */
+  openTerminalOnLaunch: boolean;
   /**
    * #755: ask before a paste that could run by itself (control characters, a
    * line break without bracketed paste, or a line break while broadcasting).
@@ -111,6 +115,8 @@ interface AppState {
   setTerminalFont: (font: TerminalFontName) => void;
   setTerminalFontSize: (size: number) => void;
   setTerminalScreenReaderMode: (enabled: boolean) => void;
+  setTerminalGpuRendering: (enabled: boolean) => void;
+  setOpenTerminalOnLaunch: (enabled: boolean) => void;
   setAskBeforeRiskyPaste: (enabled: boolean) => void;
   setAppControlEnabled: (enabled: boolean) => void;
   setRedactCommandOutput: (enabled: boolean) => void;
@@ -154,6 +160,8 @@ interface PersistedAppState {
   terminalFontSize: number;
   /** #510: xterm's screenReaderMode for every terminal. Off by default. */
   terminalScreenReaderMode: boolean;
+  terminalGpuRendering: boolean;
+  openTerminalOnLaunch: boolean;
   askBeforeRiskyPaste: boolean;
   appControlEnabled: boolean;
   /**
@@ -209,6 +217,8 @@ export function buildBaselineDefaults(state: Partial<PersistedAppState>): Persis
     terminalFont: isKnownTerminalFont(state.terminalFont) ? state.terminalFont : DEFAULT_TERMINAL_FONT,
     terminalFontSize: resolveTerminalFontSize(state.terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE),
     terminalScreenReaderMode: state.terminalScreenReaderMode ?? false,
+    terminalGpuRendering: state.terminalGpuRendering ?? true,
+    openTerminalOnLaunch: state.openTerminalOnLaunch ?? true,
     askBeforeRiskyPaste: state.askBeforeRiskyPaste ?? true,
     // #765: off by default on every install, new or upgraded.
     appControlEnabled: typeof state.appControlEnabled === "boolean" ? state.appControlEnabled : false,
@@ -293,6 +303,8 @@ export const useAppStore = create<AppState>()(
       terminalFont: DEFAULT_TERMINAL_FONT,
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       terminalScreenReaderMode: false,
+      terminalGpuRendering: true,
+      openTerminalOnLaunch: true,
       askBeforeRiskyPaste: true,
       appControlEnabled: false,
       redactCommandOutput: true,
@@ -334,6 +346,8 @@ export const useAppStore = create<AppState>()(
         set({ terminalFont: isKnownTerminalFont(terminalFont) ? terminalFont : DEFAULT_TERMINAL_FONT }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize: resolveTerminalFontSize(terminalFontSize) }),
       setTerminalScreenReaderMode: (terminalScreenReaderMode) => set({ terminalScreenReaderMode }),
+      setTerminalGpuRendering: (terminalGpuRendering) => set({ terminalGpuRendering }),
+      setOpenTerminalOnLaunch: (openTerminalOnLaunch) => set({ openTerminalOnLaunch }),
       setAskBeforeRiskyPaste: (askBeforeRiskyPaste) => set({ askBeforeRiskyPaste }),
       setAppControlEnabled: (appControlEnabled) => set({ appControlEnabled }),
       setRedactCommandOutput: (redactCommandOutput) => set({ redactCommandOutput }),
@@ -375,6 +389,8 @@ export const useAppStore = create<AppState>()(
         terminalFont: state.terminalFont,
         terminalFontSize: state.terminalFontSize,
         terminalScreenReaderMode: state.terminalScreenReaderMode,
+        terminalGpuRendering: state.terminalGpuRendering,
+        openTerminalOnLaunch: state.openTerminalOnLaunch,
         askBeforeRiskyPaste: state.askBeforeRiskyPaste,
         appControlEnabled: state.appControlEnabled,
         redactCommandOutput: state.redactCommandOutput,

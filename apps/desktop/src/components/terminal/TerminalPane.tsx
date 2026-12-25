@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import "xterm/css/xterm.css";
+import "@xterm/xterm/css/xterm.css";
 import { detectSystemColorScheme, resolveTerminalTheme, type TerminalThemeMode } from "../../lib/terminal-themes";
 import { resolveTerminalFontStack, resolveTerminalFontSize } from "../../lib/terminal-fonts";
 import { cn, formatHostAddress } from "../../lib/utils";
@@ -99,7 +99,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
     [terminalThemeName, systemColorScheme]
   );
   const commandJumpsRef = useRef<CommandMarkJumps | null>(null);
-  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, onPasteRequest, onLinkRequest, commandJumpsRef });
+  const { advanceSearchMatch, clipboardNoticeRef, screenReaderModeRef, closeSearch, containerRef, contextMenuRequestRef, runtimeStatusMessage, searchActiveIndex, searchCaseSensitive, searchInputRef, searchMatches, searchOpen, searchQuery, setSearchCaseSensitive, setSearchQuery, terminalRef, toggleConnectionRef } = useTerminalPaneSession({ host, pane, resolvedTerminalPalette, terminalFontStack, terminalFontSize, visible: visible && workspaceVisible, onPasteRequest, onLinkRequest, commandJumpsRef });
 
   const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
   const workspaceFocus = useRef<{ wasVisible: boolean; pending: "return" | "dialog" | null }>({
@@ -200,9 +200,10 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
         <>
         <section
           className={cn(
-            "tw-terminal-pane flex h-full min-h-40 min-w-0 flex-col rounded-control border bg-slate-950/70 transition",
+            "tw-terminal-pane flex h-full min-h-40 min-w-0 flex-col rounded-control border bg-slate-950/70",
             active ? "border-blue-300/50" : "border-slate-800/80"
           )}
+          data-active-terminal={active || undefined}
           onClick={onActivate}
           // #510: keyboard and screen reader focus moving into a pane makes it
           // the active pane too, so screen reader mode and announcements
@@ -213,10 +214,10 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             }
           }}
         >
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-2.5 py-2">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-slate-100">{host.label}</p>
-              <p className="truncate text-xs text-slate-500">
+          <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-slate-800/80 px-2 py-1">
+            <div className="flex min-w-0 flex-1 basis-24 items-baseline gap-2">
+              <h3 className="min-w-0 truncate text-xs font-medium text-slate-100">{host.label}</h3>
+              <p className="min-w-0 shrink-[8] truncate text-xs text-slate-400">
                 {!sandbox
                   ? formatHostAddress(host)
                   : sandbox === "sandbox-check" || sandbox === "sandbox-cursor-login"
@@ -224,10 +225,10 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                     : <SandboxWorkspaceLine conversation={host.sandboxConversation} />}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1">
               <span
                 className={cn(
-                  "rounded-control border px-2 py-1 text-footnote",
+                  "rounded-control border px-1.5 text-footnote",
                   terminalPaneStateStyles[pane.connectionState]
                 )}
               >
@@ -237,7 +238,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
               </span>
               {!sandbox ? <label
                 className={cn(
-                  "flex items-center gap-2 rounded-control border px-2 py-1 text-xs transition",
+                  "flex items-center gap-1.5 rounded-control border px-1.5 text-footnote transition",
                   pane.persistOutputPreview
                     ? "border-blue-300/40 bg-blue-300/10 text-blue-100"
                     : "border-slate-700 text-slate-300"
@@ -253,7 +254,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                     event.stopPropagation();
                     setPanePersistOutputPreview(pane.id, event.target.checked);
                   }}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-blue-300"
+                  className="h-3 w-3 rounded border-slate-600 bg-slate-950 accent-blue-300"
                 />
                 Save previews
               </label> : null}
@@ -267,7 +268,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   event.stopPropagation();
                   toggleConnectionRef.current();
                 }}
-                className="rounded-control border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+                className="tw-pane-action"
               >
                 {pane.connectionState === "connected"
                   ? "Disconnect"
@@ -285,7 +286,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   event.stopPropagation();
                   onSplit();
                 }}
-                className="rounded-control border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 hover:text-white"
+                className="tw-pane-action"
               >
                 Split
               </button>
@@ -295,7 +296,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
                   event.stopPropagation();
                   onClose();
                 }}
-                className="rounded-control border border-rose-500/40 px-3 py-1.5 text-xs text-rose-200 transition hover:border-rose-400 hover:text-white"
+                className="tw-pane-action"
               >
                 Close
               </button>
@@ -364,7 +365,7 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
             </div>
           ) : null}
           <div className="relative min-h-0 flex-1">
-            <div ref={containerRef} className="absolute inset-3" />
+            <div ref={containerRef} className="absolute inset-x-2 inset-y-1" />
             <TerminalContextMenu
               position={contextMenu?.position ?? null}
               hasSelection={contextMenu?.hasSelection ?? false}

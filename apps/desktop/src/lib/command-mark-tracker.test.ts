@@ -4,7 +4,7 @@
 // so these tests feed recorded byte streams and assert what the terminal
 // actually recorded, including split chunks and trimmed scrollback.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Terminal } from "xterm";
+import { Terminal } from "@xterm/xterm";
 import { applyFailureMark, installCommandMarks } from "./command-mark-tracker";
 
 const ESC = "\u001b";

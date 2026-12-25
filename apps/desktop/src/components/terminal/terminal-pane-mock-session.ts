@@ -1,5 +1,5 @@
 import { type MutableRefObject } from "react";
-import { type Terminal } from "xterm";
+import { type Terminal } from "@xterm/xterm";
 import { buildMockCommandResponse, formatPrompt } from "../../lib/terminal";
 import { type HostRecord } from "../../types/host";
 

@@ -19,12 +19,13 @@
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-log": "^2.9.1",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-webgl": "^0.18.0",
+    "@xterm/xterm": "^5.5.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.3",
     "ssh2": "^1.17.0",
     "ws": "^8.21.3",
-    "xterm": "^5.3.0",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

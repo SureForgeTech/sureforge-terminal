@@ -22,7 +22,9 @@ export function FirstRunTour() {
   );
 
   useEffect(() => {
-    if (typeof document === "undefined") {
+    // Once the tour is gone nothing needs this, and it would otherwise run for
+    // every line a terminal draws on the page.
+    if (sawTour || typeof document === "undefined") {
       return;
     }
     const update = () => {
@@ -40,7 +42,7 @@ export function FirstRunTour() {
       subtree: true,
     });
     return () => observer.disconnect();
-  }, []);
+  }, [sawTour]);
 
   useEffect(() => {
     const previousPath = previousPathRef.current;
@@ -49,9 +51,9 @@ export function FirstRunTour() {
     }
     previousPathRef.current = location.pathname;
 
-    // Skip the "/" → "/hosts" startup redirect; every other first
-    // change is the user navigating, which dismisses the tour.
-    if (previousPath === "/" && location.pathname === "/hosts") {
+    // Skip the startup redirect from "/" to the hosts or the first terminal;
+    // every other first change is the user navigating, which dismisses the tour.
+    if (previousPath === "/" && (location.pathname === "/hosts" || location.pathname === "/sessions")) {
       return;
     }
 

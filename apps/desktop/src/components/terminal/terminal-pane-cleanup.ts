@@ -1,6 +1,6 @@
 import { type FitAddon } from "@xterm/addon-fit";
 import { type MutableRefObject } from "react";
-import { type IDisposable, type Terminal } from "xterm";
+import { type IDisposable, type Terminal } from "@xterm/xterm";
 import { type SessionSocketLike } from "../../lib/api";
 import { clearViewportRefreshFrame, getPrivateViewport } from "./terminal-pane-viewport";
 

@@ -13,7 +13,7 @@ const terminalDispose = vi.fn();
 const fitAddonDispose = vi.fn();
 const terminalConstructorArgs = vi.fn();
 
-vi.mock("xterm", () => ({
+vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     cols = 80;
     rows = 24;
@@ -138,6 +138,8 @@ describe("useTerminalPaneLifecycle unmount", () => {
         dispatchCommandRef: ref(() => {}),
         ensureConnectedRef: ref(() => {}),
         fitAddonRef,
+        gpuRendererRef: ref(null),
+        gpuWantedRef: ref(false),
         group: host.group,
         host,
         hostKeyPolicy: undefined as unknown as HostRecord["hostKeyPolicy"],
@@ -248,6 +250,8 @@ describe("useTerminalPaneLifecycle unmount", () => {
         dispatchCommandRef: ref(() => {}),
         ensureConnectedRef: ref(() => {}),
         fitAddonRef: ref(null),
+        gpuRendererRef: ref(null),
+        gpuWantedRef: ref(false),
         group: host.group,
         host,
         hostKeyPolicy: undefined as unknown as HostRecord["hostKeyPolicy"],

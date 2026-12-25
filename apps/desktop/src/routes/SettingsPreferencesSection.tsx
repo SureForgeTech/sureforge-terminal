@@ -21,6 +21,10 @@ export function SettingsPreferencesSection() {
   const terminalThemeOptions = listTerminalThemeOptions();
   const terminalScreenReaderMode = useAppStore((state) => state.terminalScreenReaderMode);
   const setTerminalScreenReaderMode = useAppStore((state) => state.setTerminalScreenReaderMode);
+  const terminalGpuRendering = useAppStore((state) => state.terminalGpuRendering);
+  const setTerminalGpuRendering = useAppStore((state) => state.setTerminalGpuRendering);
+  const openTerminalOnLaunch = useAppStore((state) => state.openTerminalOnLaunch);
+  const setOpenTerminalOnLaunch = useAppStore((state) => state.setOpenTerminalOnLaunch);
   const redactCommandOutput = useAppStore((state) => state.redactCommandOutput);
   const setRedactCommandOutput = useAppStore((state) => state.setRedactCommandOutput);
   const askBeforeRiskyPaste = useAppStore((state) => state.askBeforeRiskyPaste);
@@ -148,6 +152,14 @@ export function SettingsPreferencesSection() {
 
       <section className="settings-section" aria-labelledby="settings-behavior">
         <h2 id="settings-behavior" tabIndex={-1}>Behavior</h2>
+        {nativeRuntime ? (
+          <>
+            <PreferenceSwitch title="Open a terminal when the app starts" description="Off starts on the host list."
+              checked={openTerminalOnLaunch} onChange={setOpenTerminalOnLaunch} />
+            <PreferenceSwitch title="Draw terminals with the graphics chip" description="Faster with busy output. Turn it off if text looks wrong."
+              checked={terminalGpuRendering} onChange={setTerminalGpuRendering} />
+          </>
+        ) : null}
         <PreferenceSwitch title="Section shortcuts" description={`Jump to sections with ${formatPrimaryShortcut("1")}–${formatPrimaryShortcut(String(navigationItems.length))}.`}
           checked={sectionShortcutsEnabled} onChange={setSectionShortcutsEnabled} />
         <PreferenceSwitch title="Terminal screen reader support" description="Read terminal output through assistive technology."

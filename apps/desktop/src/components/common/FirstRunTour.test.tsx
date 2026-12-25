@@ -15,7 +15,7 @@ import {
   Routes,
   useNavigate,
 } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "../../store/app-store";
 import { FirstRunTour } from "./FirstRunTour";
 
@@ -36,7 +36,7 @@ function Shell() {
   );
 }
 
-function renderTourApp(initialEntry: string) {
+function renderTourApp(initialEntry: string, startPage = "/hosts") {
   return render(
     createElement(
       MemoryRouter,
@@ -49,7 +49,7 @@ function renderTourApp(initialEntry: string) {
           { path: "/", element: createElement(Shell) },
           createElement(Route, {
             index: true,
-            element: createElement(Navigate, { to: "/hosts", replace: true }),
+            element: createElement(Navigate, { to: startPage, replace: true }),
           }),
           createElement(Route, {
             path: "hosts",
@@ -82,6 +82,20 @@ describe("FirstRunTour route dismissal", () => {
     // boot, not navigation, so the tour must still be up.
     expect(useAppStore.getState().sawFirstRunTour).toBe(false);
     expect(screen.getByRole("status", { name: tourName })).toBeTruthy();
+  });
+
+  it("survives the startup redirect to the first terminal", () => {
+    renderTourApp("/", "/sessions");
+    expect(useAppStore.getState().sawFirstRunTour).toBe(false);
+    expect(screen.getByRole("status", { name: tourName })).toBeTruthy();
+  });
+
+  it("stops watching the page once it is gone", () => {
+    const observe = vi.spyOn(MutationObserver.prototype, "observe");
+    useAppStore.setState({ sawFirstRunTour: true });
+    render(createElement(MemoryRouter, null, createElement(FirstRunTour)));
+    expect(observe).not.toHaveBeenCalled();
+    observe.mockRestore();
   });
 
   it("dismisses on the first real navigation", () => {

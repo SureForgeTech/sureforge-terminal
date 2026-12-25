@@ -9,9 +9,15 @@
 
 ## Terminal Sessions
 
-Open a saved host from **Hosts** or search for it in **Quick connect** on the Sessions page. The
-tab shows its connection state; if it reports an error, read the full message before retrying.
-Use **Add pane** to open another view in the current tab, or Quick connect to open another host.
+The Mac app starts at a shell prompt on your Mac, or with the tabs you had open. ⌘T opens another
+shell. To start on the host list instead, turn off **Open a terminal when the app starts** in
+Settings.
+
+Open a saved host from **Hosts**, the sidebar or the command palette (⌘K). **Show session details**,
+the last button beside the tabs, opens a panel with **Quick connect**, port forwards and the
+session's state. A tab that is not connected says so beside its name; if it reports an error, read
+the full message before retrying. Use **Add pane** to open another view in the current tab, or Quick
+connect to open another host.
 Broadcast is off by default: enable it only when you intend input to reach every participating
 session.
 
@@ -29,6 +35,10 @@ flowchart TD
   J -->|"Yes, intentionally"| K["Enable Broadcast"]
   J -->|"No"| L["Leave Broadcast off"]
 ```
+
+Terminals in the Mac app are drawn with the graphics chip, and switch to ordinary page text by
+themselves if it is not available. If text looks wrong, turn off **Draw terminals with the graphics
+chip** in Settings; open terminals follow at once.
 
 ## Command Marks
 
