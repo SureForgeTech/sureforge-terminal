@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/utils";
 import { formatSessionConnectionState, type SessionPane, type SessionTab } from "../../types/session";
 
@@ -39,6 +39,14 @@ export function TerminalTabView({
   const [dragTargetIndex, setDragTargetIndex] = useState<number | null>(null);
   const tabButtons = useRef(new Map<string, HTMLButtonElement>());
   const draggable = Boolean(onReorder);
+
+  // The strip has no scroll bar, so a tab opened past its edge has to be brought in.
+  useEffect(() => {
+    if (!activeTabId) return;
+    tabButtons.current
+      .get(activeTabId)
+      ?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTabId]);
 
   const focusTab = (tabId: string) => {
     onSelect(tabId);
@@ -171,6 +179,10 @@ export function TerminalTabView({
               onDragOver={(event) => handleDragOver(event, index)}
               onDrop={(event) => handleDrop(event, index)}
               onDragEnd={handleDragEnd}
+              onMouseDown={(event) => {
+                // Opening the menu must not take the keyboard from the terminal.
+                if (event.button === 2 || event.ctrlKey) event.preventDefault();
+              }}
               onContextMenu={
                 onContextMenu
                   ? (event) => {
@@ -237,7 +249,7 @@ export function TerminalTabView({
                 event.stopPropagation();
                 onClose(tab.id);
               }}
-              className="h-5 w-5 shrink-0 rounded-control leading-none text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
+              className="h-6 w-6 shrink-0 rounded-control leading-none text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
             >
               <span aria-hidden="true">×</span>
             </button>

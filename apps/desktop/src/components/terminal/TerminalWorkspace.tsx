@@ -140,7 +140,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   useLaunchHostFromUrl(launchHost, tabs, selectTab);
 
   // A terminal that opens or comes to the front takes the keyboard, so typing
-  // works at once. While a dialog is open this waits for it to close.
+  // works at once. While the command palette or the shortcut list is open this
+  // waits for it to close; any other dialog keeps the keyboard.
   const activePaneId = activeTab?.activePaneId;
   const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
   const focusedPaneIdRef = useRef<string | undefined>(undefined);

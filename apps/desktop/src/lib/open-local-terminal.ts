@@ -16,13 +16,14 @@ export async function openStartTerminal(): Promise<string> {
   const { activeTabId, panes, setPaneReconnectOnRestore, tabs } = useSessionsStore.getState();
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   if (activeTab) {
+    // A tab whose host is not in the inventory would show nothing.
+    if (Object.values(panes).some((pane) => pane.hostId === LOCAL_SHELL_HOST_ID)) {
+      useHostsStore.getState().ensureLocalShellHost();
+    }
     // A shell on this Mac needs no network or password, so it is started again
     // even when it had been disconnected.
     for (const paneId of activeTab.paneIds) {
-      if (panes[paneId]?.hostId !== LOCAL_SHELL_HOST_ID) continue;
-      // A tab whose host is not in the inventory would show nothing.
-      useHostsStore.getState().ensureLocalShellHost();
-      setPaneReconnectOnRestore(paneId, true);
+      if (panes[paneId]?.hostId === LOCAL_SHELL_HOST_ID) setPaneReconnectOnRestore(paneId, true);
     }
     return "/sessions";
   }

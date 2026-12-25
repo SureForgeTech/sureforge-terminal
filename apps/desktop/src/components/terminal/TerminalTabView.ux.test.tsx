@@ -116,6 +116,25 @@ describe("TerminalTabView accessibility and navigation", () => {
     expect(document.activeElement).toBe(staging);
   });
 
+  it("brings the selected tab into view, because the strip has no scroll bar", () => {
+    const scrolled: Array<string | null> = [];
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this.textContent);
+    });
+    renderTabs();
+    expect(scrolled).toEqual([expect.stringContaining("Production")]);
+    spy.mockRestore();
+  });
+
+  it("leaves the keyboard where it is when a tab is right-clicked", () => {
+    renderTabs();
+    const production = screen.getByRole("tab", { name: /Production/ });
+    // fireEvent returns false when the default, moving the focus, was prevented.
+    expect(fireEvent.mouseDown(production, { button: 2 })).toBe(false);
+    expect(fireEvent.mouseDown(production, { button: 0, ctrlKey: true })).toBe(false);
+    expect(fireEvent.mouseDown(production, { button: 0 })).toBe(true);
+  });
+
   it("reports a mouse pick, so the terminal can take the keyboard, but not a keyboard one", async () => {
     const onPointerSelect = vi.fn();
     render(

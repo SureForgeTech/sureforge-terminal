@@ -88,6 +88,12 @@ test("starts at a shell prompt that takes the keyboard, with nothing printed abo
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Tab actions" })).toHaveCount(0);
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
+
+  // A tab opened from the menu takes the keyboard like any other new tab.
+  await page.getByRole("tab").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.locator("[data-active-terminal] .xterm-helper-textarea")).toBeFocused();
 });
 
 test("starts on the host list when that is what the person chose", async ({ page }) => {
