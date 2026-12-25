@@ -18,14 +18,26 @@ if [[ ! -f "$MANIFEST_PATH" ]]; then
   exit 1
 fi
 
-MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE'
+MANIFEST_PATH="$MANIFEST_PATH" TAURI_CONFIG="$ROOT_DIR/src-tauri/tauri.conf.json" node <<'NODE'
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const path = require("node:path");
 
 const manifestPath = process.env.MANIFEST_PATH;
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 
 if (!manifest.bundle?.exists) {
   throw new Error(`Bundle missing: ${manifest.bundle?.path ?? "unknown"}`);
+}
+
+// macOS hands an app only the links whose scheme its Info.plist lists.
+const schemes = JSON.parse(fs.readFileSync(process.env.TAURI_CONFIG, "utf8")).plugins["deep-link"].desktop.schemes;
+const infoPlist = JSON.parse(
+  execFileSync("plutil", ["-convert", "json", "-o", "-", path.join(manifest.bundle.path, "Contents/Info.plist")], { encoding: "utf8" })
+);
+const registered = (infoPlist.CFBundleURLTypes ?? []).flatMap((type) => type.CFBundleURLSchemes ?? []);
+if (registered.join() !== schemes.join()) {
+  throw new Error(`Info.plist registers the URL schemes [${registered}], expected [${schemes}]`);
 }
 
 if (!manifest.archive?.exists || !manifest.archive?.bytes) {

@@ -8,6 +8,16 @@ PRODUCT_NAME="${MACOS_PRODUCT_NAME:-$(node -p "JSON.parse(require('fs').readFile
 APP_VERSION="${MACOS_APP_VERSION:-$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).version" "$TAURI_CONFIG")}"
 APP_IDENTIFIER="${MACOS_APP_IDENTIFIER:-$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).identifier" "$TAURI_CONFIG")}"
 APP_COPYRIGHT="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).bundle?.copyright ?? ''" "$TAURI_CONFIG")"
+# This script writes Info.plist itself, so the URL scheme that Tauri's own bundler
+# would add from the same setting has to be added here. Without it macOS never
+# hands the app a terminal-workspace:// link.
+APP_URL_TYPES="$(node -e "
+  const config = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
+  const schemes = config.plugins?.['deep-link']?.desktop?.schemes ?? [];
+  console.log(JSON.stringify(schemes.length === 0 ? [] : [
+    { CFBundleTypeRole: 'Viewer', CFBundleURLName: process.argv[2], CFBundleURLSchemes: schemes },
+  ]));
+" "$TAURI_CONFIG" "$APP_IDENTIFIER")"
 # The updater public key is compiled into the app, and the update feed is
 # signed with its private key. Recording the key the bundle was built with
 # lets the release path refuse a bundle that no longer trusts the key it is
@@ -150,6 +160,8 @@ PLIST
 if [[ -n "$APP_COPYRIGHT" ]]; then
   plutil -insert NSHumanReadableCopyright -string "$APP_COPYRIGHT" "$PLIST_PATH"
 fi
+
+plutil -insert CFBundleURLTypes -json "$APP_URL_TYPES" "$PLIST_PATH"
 
 CODESIGN_STATUS="skipped"
 SPCTL_STATUS="skipped"
