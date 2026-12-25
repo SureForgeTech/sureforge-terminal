@@ -95,7 +95,7 @@ test.describe("hosts page", () => {
 
   test("Edit existing host shows the populated form", async ({ page }) => {
     await page.goto("/hosts");
-    // Scope to <main> — the sidebar Recent panel also renders buttons
+    // Scope to <main> — the sidebar Pinned section also renders buttons
     // with the host label, which would win .first() otherwise.
     await page.getByRole("main").getByRole("button", { name: /Billing API/ }).first().click();
     const editButtons = page.getByRole("button", { name: /^Edit$/ });
@@ -105,9 +105,63 @@ test.describe("hosts page", () => {
     await page.getByRole("button", { name: "Cancel" }).click();
   });
 
+  test("the search box narrows the list by name, address and group", async ({ page }) => {
+    await page.goto("/hosts");
+    const search = page.getByRole("searchbox", { name: "Search hosts" });
+    const rows = page.getByRole("list", { name: "Host inventory" }).getByRole("listitem");
+    await expect(rows).toHaveCount(4);
+    for (const words of ["billing", "billing-api-02"]) {
+      await search.fill(words);
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Billing API");
+    }
+    await search.fill("acme / production");
+    await expect(rows.filter({ hasText: "Production Gateway" })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Edge Router" })).toHaveCount(0);
+    await search.fill("");
+    await expect(rows).toHaveCount(4);
+  });
+
+  test("a group can be renamed and removed, and a host moved to another group", async ({ page }) => {
+    await page.goto("/hosts");
+    const filter = page.getByRole("combobox", { name: "Filter by group" });
+    const rows = page.getByRole("list", { name: "Host inventory" }).getByRole("listitem");
+    await expect(page.getByRole("button", { name: "Rename group" })).toHaveCount(0);
+
+    await filter.selectOption("Acme / Production");
+    const grouped = await rows.count();
+    await capture(page, "hosts-group.png");
+    await page.getByRole("button", { name: "Rename group" }).click();
+    const name = page.getByRole("dialog", { name: "Rename group" }).getByRole("textbox", { name: "Group name" });
+    await expect(name).toBeFocused();
+    await name.fill("Acme / Live");
+    await name.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(filter).toHaveValue("Acme / Live");
+    await expect(rows).toHaveCount(grouped);
+    await expect(filter.locator("option", { hasText: "Acme / Production" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Remove group" }).click();
+    await page.getByRole("dialog", { name: "Remove group" }).getByRole("button", { name: "Remove group" }).click();
+    await expect(filter).toHaveValue("all");
+    await expect(filter).toBeFocused();
+    await expect(rows).toHaveCount(4);
+
+    await rows.filter({ hasText: "Production Gateway" }).getByRole("button", { name: "Edit" }).click();
+    const editor = page.getByRole("dialog", { name: /^Edit / });
+    const advanced = editor.getByRole("button", { name: /advanced settings/ });
+    if ((await advanced.getAttribute("aria-expanded")) !== "true") {
+      await advanced.click();
+    }
+    await editor.getByRole("combobox", { name: "Group" }).fill("Night shift");
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await filter.selectOption("Night shift");
+    await expect(rows).toHaveCount(1);
+  });
+
   test("Reset filters clears the search query", async ({ page }) => {
     await page.goto("/hosts");
-    const search = page.getByPlaceholder("Search the host inventory");
+    const search = page.getByRole("searchbox", { name: "Search hosts" });
     await search.fill("billing");
     await expect(search).toHaveValue("billing");
     await page.getByRole("button", { name: "Reset filters" }).click();

@@ -24,7 +24,7 @@ import {
   groupSettingsFor,
   useGroupSettingsStore,
 } from "../../store/group-settings-store";
-import { useHostsStore } from "../../store/hosts-store";
+import { collectHostGroups, useHostsStore } from "../../store/hosts-store";
 import { useIdentitiesStore } from "../../store/identities-store";
 import type { IdentityRecord } from "../../types/identity";
 import { Modal } from "../common/Modal";
@@ -798,9 +798,15 @@ function HostEditorContent({
                 return { ...current, group, sftpRoot };
               });
             }}
+            list={`${formId}-groups`}
             className={fieldClassName}
             placeholder="Acme / Production"
           />
+          <datalist id={`${formId}-groups`}>
+            {collectHostGroups(hosts).map((group) => (
+              <option key={group} value={group} />
+            ))}
+          </datalist>
         </label>
         <label className="block">
           <span className="text-sm text-slate-300">Tags</span>

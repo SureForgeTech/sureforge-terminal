@@ -56,9 +56,9 @@ test.describe("hosts list keyboard navigation", () => {
     await expectFocusUrlChangeAfterKey(page, "ArrowUp");
   });
 
-  test("typing j in the sidebar search inserts a literal j", async ({ page }) => {
+  test("typing j in the host search inserts a literal j", async ({ page }) => {
     await page.goto("/hosts");
-    const search = page.getByPlaceholder("Search the host inventory");
+    const search = page.getByRole("searchbox", { name: "Search hosts" });
     await search.click();
     await search.fill("");
     await page.keyboard.press("j");

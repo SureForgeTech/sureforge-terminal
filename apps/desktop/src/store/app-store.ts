@@ -26,7 +26,7 @@ type WorkspaceDensity = "compact" | "comfortable";
 type AppShellTheme = "system" | "light" | "dark";
 
 interface AppState {
-  sidebarSearch: string;
+  hostSearch: string;
   commandPaletteOpen: boolean;
   cheatsheetOpen: boolean;
   workspaceDensity: WorkspaceDensity;
@@ -98,7 +98,7 @@ interface AppState {
    */
   updateResult: UpdateCheckResult | null;
   dismissedUpdateVersion: string | null;
-  setSidebarSearch: (search: string) => void;
+  setHostSearch: (search: string) => void;
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
   openCheatsheet: () => void;
@@ -288,7 +288,7 @@ function hasOpenModal(): boolean {
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
-      sidebarSearch: "",
+      hostSearch: "",
       commandPaletteOpen: false,
       cheatsheetOpen: false,
       workspaceDensity: "compact",
@@ -322,7 +322,7 @@ export const useAppStore = create<AppState>()(
       offlineMode: false,
       updateResult: null,
       dismissedUpdateVersion: null,
-      setSidebarSearch: (sidebarSearch) => set({ sidebarSearch }),
+      setHostSearch: (hostSearch) => set({ hostSearch }),
       openCommandPalette: () => {
         if (!hasOpenModal()) set({ commandPaletteOpen: true });
       },

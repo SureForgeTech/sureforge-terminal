@@ -1,37 +1,22 @@
-// #106: one source-list section. Every list group in the sidebar —
-// Recent, Pinned, Sessions, Groups — renders through this so they share a
-// single scroll region (the parent <aside>), a light top-rule separator
-// instead of a bordered card, and a consistent collapsible header. The
-// optional `regionLabel` lands on the *body* (not the toggle button) so an
-// ARIA region wraps only the rows, keeping assistive queries unambiguous.
+// #106: one collapsible source-list section. Sessions and Pinned both render
+// through this, so they share one header and a light top rule.
 
 import { useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 
 interface SidebarSectionProps {
   title: string;
-  count?: number;
-  /** Tailwind text-color class for the section eyebrow. */
-  accentClass?: string;
-  /** When set, the section body is exposed as an ARIA region with this name. */
-  regionLabel?: string;
-  defaultOpen?: boolean;
   children: ReactNode;
 }
 
-export function SidebarSection({
-  title,
-  count,
-  accentClass = "text-slate-400",
-  regionLabel,
-  defaultOpen = true,
-  children,
-}: SidebarSectionProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const bodyProps = regionLabel ? { role: "region", "aria-label": regionLabel } : {};
+export function SidebarSection({ title, children }: SidebarSectionProps) {
+  const [open, setOpen] = useState(true);
 
   return (
-    <section className="mt-3 border-t border-slate-800/60 pt-2 first:mt-0 first:border-t-0 first:pt-0">
+    <section
+      aria-label={title}
+      className="mt-3 border-t border-slate-800/60 pt-2 first:mt-0 first:border-t-0 first:pt-0"
+    >
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -47,18 +32,9 @@ export function SidebarSection({
         >
           ▼
         </span>
-        <span className={cn("text-caption font-medium", accentClass)}>
-          {title}
-        </span>
-        {typeof count === "number" ? (
-          <span className="ml-auto text-caption tabular-nums text-slate-400">{count}</span>
-        ) : null}
+        <span className="text-caption font-medium text-slate-400">{title}</span>
       </button>
-      {open ? (
-        <div {...bodyProps} className="mt-1 space-y-1">
-          {children}
-        </div>
-      ) : null}
+      {open ? <div className="mt-1 space-y-1">{children}</div> : null}
     </section>
   );
 }

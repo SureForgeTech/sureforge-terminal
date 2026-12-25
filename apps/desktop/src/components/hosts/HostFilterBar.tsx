@@ -1,3 +1,6 @@
+/** The group picker, for putting focus back on it. */
+export const HOST_GROUP_FILTER_ID = "host-group-filter";
+
 interface HostFilterBarProps {
   groups: string[];
   query: string;
@@ -13,6 +16,9 @@ interface HostFilterBarProps {
   onGroupChange: (value: string) => void;
   onTagChange: (value: string) => void;
   onFavoritesToggle: () => void;
+  /** Offered while one group is shown. */
+  onRenameGroup: (group: string) => void;
+  onRemoveGroup: (group: string) => void;
   onAddHost: () => void;
   onImportSshConfig: () => void;
   onResetFilters: () => void;
@@ -34,6 +40,8 @@ export function HostFilterBar({
   onGroupChange,
   onTagChange,
   onFavoritesToggle,
+  onRenameGroup,
+  onRemoveGroup,
   onAddHost,
   onImportSshConfig,
   onResetFilters,
@@ -52,12 +60,13 @@ export function HostFilterBar({
         placeholder="Search hosts"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
-        className="tw-host-search min-w-32 flex-1 rounded-control border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-[13px] text-slate-100"
+        className="min-w-32 flex-1 rounded-control border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-[13px] text-slate-100"
       />
       <span className="shrink-0 text-[12px] tabular-nums text-slate-500">{summary}</span>
       <span aria-hidden="true" className="hidden h-4 w-px bg-slate-800 sm:block" />
 
       <select
+        id={HOST_GROUP_FILTER_ID}
         aria-label="Filter by group"
         value={activeGroup}
         onChange={(event) => onGroupChange(event.target.value)}
@@ -70,6 +79,31 @@ export function HostFilterBar({
           </option>
         ))}
       </select>
+      {activeGroup !== "all" ? (
+        <>
+          <button
+            type="button"
+            onClick={(event) => {
+              // Focus comes back here when the dialog closes (#689).
+              event.currentTarget.focus();
+              onRenameGroup(activeGroup);
+            }}
+            className="tw-workspace-action"
+          >
+            Rename group
+          </button>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              onRemoveGroup(activeGroup);
+            }}
+            className="tw-workspace-action"
+          >
+            Remove group
+          </button>
+        </>
+      ) : null}
       <select
         aria-label="Filter by tag"
         value={activeTag}

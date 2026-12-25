@@ -30,7 +30,7 @@ export function useCommandPaletteRows() {
   const markSnippetRun = useSnippetsStore((state) => state.markSnippetRun);
   const setActiveTransferHost = useTransfersStore((state) => state.setActiveHost);
   const closeCommandPalette = useAppStore((state) => state.closeCommandPalette);
-  const setSidebarSearch = useAppStore((state) => state.setSidebarSearch);
+  const setHostSearch = useAppStore((state) => state.setHostSearch);
   const activeSessionTab = sessionTabs.find((tab) => tab.id === activeSessionTabId) ?? sessionTabs[0];
   const activeSessionPane = activeSessionTab
     ? sessionPanes[activeSessionTab.activePaneId]
@@ -116,7 +116,7 @@ export function useCommandPaletteRows() {
 
   const focusHost = (hostId: string) => {
     setPaletteQuery("");
-    setSidebarSearch("");
+    setHostSearch("");
     navigate(`/hosts?details=${encodeURIComponent(hostId)}`);
     closeCommandPalette();
   };

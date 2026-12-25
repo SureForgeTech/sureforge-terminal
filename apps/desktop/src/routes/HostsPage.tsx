@@ -15,6 +15,7 @@ import { pushUndoToast } from "../lib/undo-toast";
 import { useKnownHostsStore } from "../store/known-hosts-store";
 import { HostEditor } from "../components/hosts/HostEditor";
 import { HostFilterBar } from "../components/hosts/HostFilterBar";
+import { HostGroupDialogs, type HostGroupAction } from "../components/hosts/HostGroupDialogs";
 import { HostList } from "../components/hosts/HostList";
 import { ImportSshCallout } from "../components/hosts/ImportSshCallout";
 import { WelcomePanel } from "../components/hosts/WelcomePanel";
@@ -332,7 +333,8 @@ function quickConnectFormValues(target: QuickConnectTarget): HostFormValues {
 export function HostsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeGroup, setActiveGroup] = useState("all");
+  const [groupFilter, setGroupFilter] = useState("all");
+  const [groupAction, setGroupAction] = useState<HostGroupAction | null>(null);
   const [activeTag, setActiveTag] = useState("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [quickConnect, setQuickConnect] = useState("");
@@ -341,8 +343,8 @@ export function HostsPage() {
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   const [hostPendingDelete, setHostPendingDelete] = useState<string | null>(null);
   const [importReport, setImportReport] = useState<SshConfigImportReport | null>(null);
-  const query = useAppStore((state) => state.sidebarSearch);
-  const setQuery = useAppStore((state) => state.setSidebarSearch);
+  const query = useAppStore((state) => state.hostSearch);
+  const setQuery = useAppStore((state) => state.setHostSearch);
   const commandPaletteOpen = useAppStore((state) => state.commandPaletteOpen);
   const cheatsheetOpen = useAppStore((state) => state.cheatsheetOpen);
   const setHostSecrets = useConnectionSecretsStore((state) => state.setHostSecrets);
@@ -351,8 +353,8 @@ export function HostsPage() {
   const toggleFavorite = useHostsStore((state) => state.toggleFavorite);
   const knownHosts = useKnownHostsStore((state) => state.knownHosts);
   const removeKnownHost = useKnownHostsStore((state) => state.removeKnownHost);
-  const { allHosts, filteredHosts, groups, tags } = useHosts({
-    activeGroup,
+  const { activeGroup, allHosts, filteredHosts, groups, tags } = useHosts({
+    activeGroup: groupFilter,
     activeTag,
     favoritesOnly,
   });
@@ -408,7 +410,7 @@ export function HostsPage() {
   };
 
   const resetFilters = () => {
-    setActiveGroup("all");
+    setGroupFilter("all");
     setActiveTag("all");
     setFavoritesOnly(false);
     setQuery("");
@@ -627,6 +629,7 @@ export function HostsPage() {
     editingHost !== undefined ||
     Boolean(detailsHost) ||
     hostPendingDelete !== null ||
+    groupAction !== null ||
     importReport !== null ||
     commandPaletteOpen ||
     cheatsheetOpen;
@@ -893,7 +896,9 @@ export function HostsPage() {
               favoritesOnly={favoritesOnly}
               total={allHosts.length}
               shown={filteredHosts.length}
-              onGroupChange={setActiveGroup}
+              onGroupChange={setGroupFilter}
+              onRenameGroup={(group) => setGroupAction({ kind: "rename", group })}
+              onRemoveGroup={(group) => setGroupAction({ kind: "remove", group })}
               onTagChange={setActiveTag}
               onFavoritesToggle={() => setFavoritesOnly((current) => !current)}
               onAddHost={() => updateParams({ new: "1", edit: null })}
@@ -999,6 +1004,12 @@ export function HostsPage() {
             });
           }
         }}
+      />
+
+      <HostGroupDialogs
+        action={groupAction}
+        onClose={() => setGroupAction(null)}
+        onRenamed={setGroupFilter}
       />
 
       <SshImportReportDialog report={importReport} onClose={() => setImportReport(null)} />

@@ -399,8 +399,8 @@ interface HostsState {
   restoreKeyBindings: (privateKeyPath: string, bindings: HostKeyBinding[]) => void;
   /**
    * Rename a group across every host that currently belongs to it. Returns
-   * the number of hosts that were touched. P2-DM2: this is the inline-
-   * rename action invoked from `SidebarGroups`. No-op when `oldName` is
+   * the number of hosts that were touched. P2-DM2: invoked from
+   * the group actions on the Hosts page. No-op when `oldName` is
    * empty (the unbound state) or matches `newName`.
    */
   renameGroup: (oldName: string, newName: string) => number;
