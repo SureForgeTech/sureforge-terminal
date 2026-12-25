@@ -43,9 +43,10 @@ function findStoreBypasses(sources: Array<{ file: string; source: string }>): st
     if (!allowed) {
       return [`${file} imports the app-control store`];
     }
-    return PROTECTED_STORE_USE.filter(
-      (name) => !allowed.includes(name) && new RegExp(`\\b${name}\\b`).test(source)
-    ).map((name) => `${file} uses ${name}`);
+    const words = new Set(source.match(/\w+/g));
+    return PROTECTED_STORE_USE.filter((name) => !allowed.includes(name) && words.has(name)).map(
+      (name) => `${file} uses ${name}`
+    );
   });
 }
 
