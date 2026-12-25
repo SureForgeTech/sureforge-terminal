@@ -21,7 +21,9 @@ function setup({ failsToStart = false } = {}) {
       screen.append(this.canvas);
       if (failsToStart) throw new Error("WebGL2 not supported");
     }
+    blinkingWhenDisposed: boolean | undefined;
     dispose = vi.fn(() => {
+      this.blinkingWhenDisposed = options.cursorBlink;
       if (!failsToStart) this.canvas.remove();
     });
     onContextLoss(listener: () => void) {
@@ -30,13 +32,14 @@ function setup({ failsToStart = false } = {}) {
     }
   }
 
+  const options = { cursorBlink: true };
   const onRendererChange = vi.fn();
   const load = vi.fn(async () => FakeAddon);
   const renderer = createTerminalGpuRenderer(
-    { element, loadAddon: (addon) => addon.activate(undefined as never) },
+    { element, options, loadAddon: (addon) => addon.activate(undefined as never) },
     { load, onRendererChange }
   );
-  return { addons, load, onRendererChange, renderer, screen };
+  return { addons, load, onRendererChange, options, renderer, screen };
 }
 
 describe("createTerminalGpuRenderer", () => {
@@ -64,6 +67,15 @@ describe("createTerminalGpuRenderer", () => {
     renderer.setWanted(true);
     await settle();
     expect(addons).toHaveLength(2);
+  });
+
+  it("stops the cursor before it lets go of the addon, which would leave its timer running", async () => {
+    const { addons, options, renderer } = setup();
+    renderer.setWanted(true);
+    await settle();
+    renderer.dispose();
+    expect(addons[0]?.blinkingWhenDisposed).toBe(false);
+    expect(options.cursorBlink).toBe(true);
   });
 
   it("does not start when the pane was hidden or closed while it was loading", async () => {

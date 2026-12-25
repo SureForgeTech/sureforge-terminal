@@ -45,7 +45,7 @@ export function preloadTerminalGpuRenderer() {
  * limited number and silently takes the oldest one away when it runs out.
  */
 export function createTerminalGpuRenderer(
-  terminal: Pick<Terminal, "element" | "loadAddon">,
+  terminal: Pick<Terminal, "element" | "loadAddon" | "options">,
   { load = loadWebglAddon, onRendererChange }: TerminalGpuRendererOptions = {}
 ): TerminalGpuRenderer {
   let addon: GpuAddon | undefined;
@@ -62,8 +62,13 @@ export function createTerminalGpuRenderer(
     const canvases = canvasesInUse();
     const current = addon;
     addon = undefined;
+    // The addon leaves its cursor timer running for good unless blinking is off
+    // when it goes, and that timer keeps the whole terminal in memory.
+    const { cursorBlink } = terminal.options;
+    terminal.options.cursorBlink = false;
     // Puts the page renderer back.
     current.dispose();
+    terminal.options.cursorBlink = cursorBlink;
     // A dropped canvas holds its context until it is collected; hand it back now.
     for (const canvas of canvases) {
       canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
@@ -72,12 +77,13 @@ export function createTerminalGpuRenderer(
 
   const start = (Addon: new () => GpuAddon) => {
     if (addon || disposed || !wanted || unavailable) return;
-    const next = new Addon();
+    let next: GpuAddon | undefined;
     try {
+      next = new Addon();
       terminal.loadAddon(next);
     } catch (error) {
       unavailable = true;
-      next.dispose();
+      next?.dispose();
       // A renderer that failed half way leaves its empty link layer behind.
       for (const canvas of canvasesInUse()) canvas.remove();
       console.warn("[terminal] drawing without the graphics chip:", error);

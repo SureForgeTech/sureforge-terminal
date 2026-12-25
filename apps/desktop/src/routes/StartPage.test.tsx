@@ -13,6 +13,7 @@ import { StartPage } from "./StartPage";
 vi.mock("../lib/backend-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/backend-runtime")>()),
   isTauriRuntime: vi.fn(() => true),
+  invokeTauriCommand: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("../lib/launch-host-session", () => ({ launchHostSession: vi.fn() }));
 vi.mock("../components/terminal/terminal-gpu-renderer", () => ({ preloadTerminalGpuRenderer: vi.fn() }));
@@ -47,14 +48,15 @@ it("opens a local shell in the Mac app", async () => {
   );
 });
 
-it("goes back to the open tabs instead of adding one", async () => {
+it("goes back to the open tabs, with a shell in the front one, instead of adding one", async () => {
   const host = createLocalShellHostRecord();
-  const pane = createSessionPane(host);
+  const pane = { ...createSessionPane(host), connectionState: "disconnected" as const };
   const tab = createSessionTab(host, pane);
   useSessionsStore.setState({ tabs: [tab], panes: { [pane.id]: pane }, activeTabId: tab.id });
   renderStart();
   expect(await screen.findByText("Sessions page")).toBeTruthy();
   expect(launchHostSession).not.toHaveBeenCalled();
+  expect(useSessionsStore.getState().panes[pane.id]?.reconnectOnRestore).toBe(true);
 });
 
 it("shows the host list when the shell cannot open", async () => {

@@ -366,6 +366,36 @@ test.describe("sessions page", () => {
     await expect(tabs.nth(1)).toBeFocused();
   });
 
+  test("the buttons of a split pane can be reached and used from the keyboard", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    await page.getByRole("button", { name: "Add pane" }).click();
+    const panes = page.locator(".tw-terminal-pane:visible");
+    await expect(panes).toHaveCount(2);
+    await expect(panes.nth(1).locator(".xterm-helper-textarea")).toBeFocused();
+
+    const disconnect = panes.first().getByRole("button", { name: "Disconnect" });
+    await disconnect.focus();
+    await expect(panes.first()).toHaveAttribute("data-active-terminal", "true");
+    await expect(disconnect).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(panes.first().getByText("mock · disconnected")).toBeVisible();
+  });
+
+  test("a new terminal takes the keyboard from the search field of the one it hides", async ({ page }) => {
+    await page.goto("/hosts");
+    await page.getByRole("button", { name: "Open", exact: true }).first().click();
+    await expect(page.getByText("mock · connected")).toBeVisible();
+    const input = page.locator(".xterm-helper-textarea:visible");
+    await input.press(primaryShortcut("f"));
+    await expect(page.getByRole("textbox", { name: "Find in terminal scrollback" })).toBeFocused();
+    // From the menu or a shortcut, focus is still in the field at this point.
+    await page.getByRole("button", { name: "Duplicate tab", exact: true }).dispatchEvent("click");
+    await expect(page.getByRole("tab")).toHaveCount(2);
+    await expect(input).toBeFocused();
+  });
+
   test("the terminal gets nearly all of the height", async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto("/hosts");

@@ -406,7 +406,8 @@ export function useTerminalPaneLifecycle({
       );
     } else if (nativeBridgeEnabled) {
       // A local shell starts at its own prompt, with nothing of ours above it.
-      if (protocol !== "localShell" && connectionStateRef.current !== "connected") {
+      // A restored pane may be waiting for the user instead of connecting.
+      if (protocol !== "localShell" && connectionStateRef.current === "connecting") {
         terminal.writeln(`Connecting to ${formatHostAddress({ hostname, port, protocol, username })}...`);
       }
     } else {
