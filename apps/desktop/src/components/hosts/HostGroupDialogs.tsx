@@ -39,8 +39,11 @@ function hostCount(count: number) {
 
 /**
  * Rename the group, and keep the settings it gives its hosts under the new
- * name. A group that already has hosts under that name keeps its own. Nothing
- * stays stored for a name without hosts: a later group would inherit it.
+ * name. A group that already has hosts under that name keeps its own; settings
+ * left behind under a name without hosts are replaced.
+ *
+ * The old name's settings stay stored. The hosts are saved in the background,
+ * and if that save fails they are back in the old group on the next start.
  */
 function renameGroupAndSettings(oldName: string, newName: string) {
   const joinsExistingGroup = useHostsStore.getState().hosts.some((host) => host.group === newName);
@@ -55,7 +58,6 @@ function renameGroupAndSettings(oldName: string, newName: string) {
       clearGroupSettings(newName);
     }
   }
-  clearGroupSettings(oldName);
 }
 
 function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<HostGroupDialogsProps, "onClose" | "onRenamed">) {
@@ -99,7 +101,7 @@ function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<Host
           {joinedHasSettings
             ? ` Where a host sets none of its own, it gets the shared settings of “${trimmed}”, such as a user name or jump host.`
             : ""}
-          {hasSettings ? ` The shared settings of “${group}” are dropped.` : ""}
+          {hasSettings ? ` The shared settings of “${group}” no longer apply.` : ""}
         </p>
       ) : null}
     </form>
@@ -144,7 +146,6 @@ export function HostGroupDialogs({ action, onClose, onRenamed, onRemoved }: Host
         onCancel={onClose}
         onConfirm={() => {
           useHostsStore.getState().removeGroup(group);
-          useGroupSettingsStore.getState().clearGroupSettings(group);
           onRemoved();
           // The button that opened this goes away with the group.
           document.getElementById(HOST_GROUP_FILTER_ID)?.focus();

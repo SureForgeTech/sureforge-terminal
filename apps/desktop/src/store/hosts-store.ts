@@ -73,6 +73,8 @@ function normalizeHostRecord(host: HostRecord): HostRecord {
     hostKeyPolicy: (rest as HostRecord & { hostKeyPolicy?: HostKeyPolicy }).hostKeyPolicy ?? defaultHostKeyPolicy,
     agentForwarding: rest.agentForwarding ?? false,
     environment: normalizeEnvironment(rest.environment),
+    // An imported or older record can carry spaces the editor would have cut.
+    group: rest.group?.trim() ?? "",
     tags: normalizeTags(Array.isArray(rest.tags) ? rest.tags : []),
     jumpHostId:
       hostSupportsJumpHosts(rest.protocol ?? defaultHostProtocol) && rest.jumpHostId

@@ -36,9 +36,14 @@ it("renames every host in the group and keeps the group's defaults", () => {
   submit();
 
   expect(groupSizes()).toEqual({ New: 2, Other: sampleHosts.length - 2 });
-  expect(useGroupSettingsStore.getState().groupSettings).toEqual({ New: { username: "deploy" } });
+  expect(useGroupSettingsStore.getState().groupSettings).toMatchObject({ New: { username: "deploy" } });
   expect(onRenamed).toHaveBeenCalledWith("New");
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("keeps the old name's settings, for when saving the hosts fails", () => {
+  renameTo("New").submit();
+  expect(useGroupSettingsStore.getState().groupSettings.Old).toEqual({ username: "deploy" });
 });
 
 it("says when the new name joins another group, whose defaults stay as they are", () => {
@@ -47,11 +52,11 @@ it("says when the new name joins another group, whose defaults stay as they are"
   const warning = screen.getByRole("status").textContent;
   expect(warning).toContain("The two groups become one.");
   expect(warning).toContain("Where a host sets none of its own, it gets the shared settings of “Other”");
-  expect(warning).toContain("The shared settings of “Old” are dropped.");
+  expect(warning).toContain("The shared settings of “Old” no longer apply.");
   submit();
 
   expect(groupSizes()).toEqual({ Other: sampleHosts.length });
-  expect(useGroupSettingsStore.getState().groupSettings).toEqual({ Other: { username: "ops" } });
+  expect(useGroupSettingsStore.getState().groupSettings.Other).toEqual({ username: "ops" });
 });
 
 it("does not warn about a group whose stored settings are blank", () => {
@@ -76,7 +81,7 @@ it("changes nothing for an empty or unchanged name", () => {
   expect(onRenamed).not.toHaveBeenCalled();
 });
 
-it("removes a group and its settings only once confirmed, and keeps its hosts", () => {
+it("removes a group only once confirmed, and keeps its hosts", () => {
   const onClose = vi.fn();
   const onRemoved = vi.fn();
   render(
@@ -93,7 +98,6 @@ it("removes a group and its settings only once confirmed, and keeps its hosts", 
 
   fireEvent.click(screen.getByRole("button", { name: "Remove group" }));
   expect(groupSizes()).toEqual({ "": 2, Other: sampleHosts.length - 2 });
-  expect(useGroupSettingsStore.getState().groupSettings).toEqual({});
   expect(onRemoved).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledTimes(2);
 });

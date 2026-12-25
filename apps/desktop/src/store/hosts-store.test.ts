@@ -171,6 +171,12 @@ describe("hosts store helpers", () => {
     expect(deleted.some((host) => host.id === sampleHosts[0].id)).toBe(false);
   });
 
+  it("trims the group of an imported or older host", () => {
+    const [host] = sampleHosts;
+    expect(sortHostCollection([{ ...host, group: " all " }])[0]?.group).toBe("all");
+    expect(sortHostCollection([{ ...host, group: undefined } as never])[0]?.group).toBe("");
+  });
+
   it("normalizes older hosts without an explicit host key policy", () => {
     const normalized = sortHostCollection([
       {

@@ -358,6 +358,10 @@ export function HostsPage() {
     activeTag,
     favoritesOnly,
   });
+  if (groupFilter !== activeGroup) {
+    // The group is gone. Forget it, so that a new group of that name does not filter the list.
+    setGroupFilter(activeGroup);
+  }
 
   const editingHostId = searchParams.get("edit");
   const focusedHostId = searchParams.get("focus");
