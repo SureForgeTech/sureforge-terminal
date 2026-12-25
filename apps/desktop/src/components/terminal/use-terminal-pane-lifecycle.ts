@@ -1,13 +1,15 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { useEffectEvent, useLayoutEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { Terminal } from "xterm";
+import { Terminal } from "@xterm/xterm";
 import { resizeBackendSession, type SessionSocketLike } from "../../lib/api";
 import { buildTerminalIntro } from "../../lib/terminal";
+import { formatHostAddress } from "../../lib/utils";
 import { type TerminalAnsiPalette } from "../../lib/terminal-themes";
 import { type HostRecord } from "../../types/host";
 import { type SessionConnectionState, type SessionPane, type SessionTransport } from "../../types/session";
 
 import { cleanupTerminalPaneLifecycle } from "./terminal-pane-cleanup";
+import { createTerminalGpuRenderer, type TerminalGpuRenderer } from "./terminal-gpu-renderer";
 import { guardViewportRefresh } from "./terminal-pane-viewport";
 import {
   attachTerminalPaneConnectionControls,
@@ -54,6 +56,9 @@ interface TerminalPaneLifecycleOptions {
   dispatchCommandRef: MutableRefObject<(command: string) => void>;
   ensureConnectedRef: MutableRefObject<() => void>;
   fitAddonRef: MutableRefObject<FitAddon | null>;
+  /** The live terminal's graphics renderer, and whether it should be in use now. */
+  gpuRendererRef: MutableRefObject<TerminalGpuRenderer | null>;
+  gpuWantedRef: MutableRefObject<boolean>;
   group: HostRecord["group"];
   host: HostRecord;
   hostKeyPolicy: HostRecord["hostKeyPolicy"];
@@ -129,6 +134,8 @@ export function useTerminalPaneLifecycle({
   dispatchCommandRef,
   ensureConnectedRef,
   fitAddonRef,
+  gpuRendererRef,
+  gpuWantedRef,
   group,
   host,
   hostKeyPolicy,
@@ -386,6 +393,9 @@ export function useTerminalPaneLifecycle({
     guardViewportRefresh(terminal);
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
+    const gpuRenderer = createTerminalGpuRenderer(terminal, { onRendererChange: scheduleFit });
+    gpuRendererRef.current = gpuRenderer;
+    gpuRenderer.setWanted(gpuWantedRef.current);
 
     if (sandbox) {
       terminal.writeln(label);
@@ -394,11 +404,16 @@ export function useTerminalPaneLifecycle({
           ? "Uses the installed oss-lane launcher on this Mac."
           : "Available in the live macOS desktop workspace."
       );
+    } else if (nativeBridgeEnabled) {
+      // A local shell starts at its own prompt, with nothing of ours above it.
+      if (protocol !== "localShell" && connectionStateRef.current !== "connected") {
+        terminal.writeln(`Connecting to ${formatHostAddress({ hostname, port, protocol, username })}...`);
+      }
     } else {
       buildTerminalIntro(
         { hostname, label, port, protocol, username },
         connectionStateRef.current === "connected",
-        { demoModeEnabled, nativeBridgeEnabled, unsupportedTransport }
+        { demoModeEnabled, unsupportedTransport }
       ).forEach((line) => terminal.writeln(line));
     }
 
@@ -445,6 +460,9 @@ export function useTerminalPaneLifecycle({
       unregisterBroadcastSender?.();
       commandJumpsRef.current = null;
       commandJumps.dispose();
+      // Before the terminal: giving up the graphics renderer puts the page one back.
+      gpuRendererRef.current = null;
+      gpuRenderer.dispose();
       cleanupTerminalPaneLifecycle({
         clearReconnectTimer,
         container,

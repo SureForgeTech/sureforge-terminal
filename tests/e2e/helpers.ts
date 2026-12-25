@@ -18,6 +18,24 @@ export async function capture(page: Page, filename: string) {
 }
 
 /**
+ * Keep terminal output as page text, for a test that stubs the Mac app and reads
+ * or clicks that text. The Mac app draws terminals on a canvas by default.
+ */
+export async function drawTerminalsAsText(page: Page) {
+  await page.addInitScript(() => {
+    const key = "terminal-workspace-app";
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify({ state: { terminalGpuRendering: false }, version: 6 }));
+    }
+  });
+}
+
+/** The details panel starts closed. */
+export async function openSessionDetails(page: Page) {
+  await page.getByRole("button", { name: "Show session details" }).click();
+}
+
+/**
  * Console messages we'll allow even with the strict guard. Each must be
  * justified by a comment when added — this is the project's "known-issue"
  * allowlist for renderer-side noise that is documented and tracked

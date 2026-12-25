@@ -116,6 +116,37 @@ describe("TerminalTabView accessibility and navigation", () => {
     expect(document.activeElement).toBe(staging);
   });
 
+  it("reports a mouse pick, so the terminal can take the keyboard, but not a keyboard one", async () => {
+    const onPointerSelect = vi.fn();
+    render(
+      <TerminalTabView
+        tabs={tabs}
+        panes={panes}
+        idPrefix="terminal-tab"
+        panelId="terminal-panel-active"
+        activeTabId={tabs[0].id}
+        onSelect={vi.fn()}
+        onPointerSelect={onPointerSelect}
+        onClose={vi.fn()}
+      />
+    );
+    const staging = screen.getByRole("tab", { name: /Staging/ });
+    const nextFrame = () => new Promise((resolve) => window.requestAnimationFrame(resolve));
+
+    fireEvent.click(staging, { detail: 0 });
+    await nextFrame();
+    expect(onPointerSelect).not.toHaveBeenCalled();
+
+    fireEvent.click(staging, { detail: 1 });
+    await nextFrame();
+    expect(onPointerSelect).toHaveBeenCalledOnce();
+  });
+
+  it("says in words when a tab is not connected", () => {
+    renderTabs();
+    expect(screen.getByRole("tab", { name: /Staging/ }).textContent).toContain("disconnected");
+  });
+
   it("closes a tab through a separate host-labelled button without selecting it", () => {
     const { onClose, onSelect } = renderTabs();
 

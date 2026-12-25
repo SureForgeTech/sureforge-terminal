@@ -162,8 +162,22 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
       data-density={workspaceDensity}
       className="tw-sidebar relative flex w-[var(--sidebar-w)] shrink-0 flex-col px-[var(--space-shell)] py-[var(--space-shell)]"
     >
-      <div className="tw-sidebar-heading flex items-center justify-between gap-2 px-1.5">
-        <p className="tw-sidebar-title">Local Vault</p>
+      <PanelResizeHandle
+        side="left" label="Resize sidebar" controls="workspace-navigation"
+        width={width} {...SIDEBAR_WIDTH} onPreview={setPreviewWidth} onChange={setSidebarWidth}
+      />
+
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={openLocalTerminal}
+          aria-label="Open local terminal"
+          title="Open local terminal"
+          className="tw-sidebar-launch flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left"
+        >
+          {NAV_ICONS["/sessions"]}
+          <span className="truncate text-callout font-medium">Local terminal</span>
+        </button>
         <button
           id="hide-workspace-sidebar"
           type="button"
@@ -171,7 +185,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
           aria-controls="workspace-navigation"
           aria-expanded="true"
           title="Hide sidebar"
-          className="tw-workspace-action"
+          className="tw-sidebar-icon"
           onClick={onHide}
         >
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
@@ -179,37 +193,12 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
           </svg>
         </button>
       </div>
-      <PanelResizeHandle
-        side="left" label="Resize sidebar" controls="workspace-navigation"
-        width={width} {...SIDEBAR_WIDTH} onPreview={setPreviewWidth} onChange={setSidebarWidth}
-      />
-
-      <div className="mt-2">
-        <SearchInput
-          value={sidebarSearch}
-          onChange={setSidebarSearch}
-          placeholder="Search the host inventory"
-        />
-      </div>
-
-      <button
-        type="button"
-        onClick={openLocalTerminal}
-        aria-label="Open local terminal"
-        title="Open local terminal"
-        className="tw-sidebar-launch mt-2 flex items-center justify-between gap-1 px-2 py-[var(--space-row-y)] text-left"
-      >
-        <span className="text-callout font-medium">Local terminal</span>
-        <span aria-hidden="true" className="text-[var(--chrome-muted)]">
-          ⌘
-        </span>
-      </button>
       {sandboxInstalled ? (
         <button
           type="button"
           onClick={() => setAgentSessionsOpen(true)}
           title="Open one exact conversation inside SureForge Sandbox"
-          className="tw-sidebar-launch mt-1 px-2 py-[var(--space-row-y)] text-left"
+          className="tw-sidebar-launch mt-1 px-2 py-1 text-left"
         >
           <span className="text-callout font-medium">Agent sessions</span>
         </button>
@@ -218,7 +207,38 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
       {/* #106: one scroll region for the whole source list (nav + sections).
           `sidebar-scroll` scopes the section-hiding in the collapsed rail. */}
       <div className="sidebar-scroll mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5">
-        <nav aria-label="Primary" className="space-y-0.5">
+        {/* What is open comes first, then the tools, then the saved hosts. */}
+        <SidebarSection title="Sessions">
+          {sessionRows.length ? (
+            sessionRows.map((session) => (
+              <button
+                key={session.tabId}
+                type="button"
+                onClick={() => {
+                  selectSessionTab(session.tabId);
+                  if (!location.pathname.startsWith("/sessions")) {
+                    navigate(`/sessions?tabId=${session.tabId}`);
+                  } else {
+                    navigate(`/sessions?tabId=${session.tabId}`, { replace: true });
+                  }
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-control px-2 py-1 text-left",
+                  session.active && location.pathname === "/sessions" ? "tw-sidebar-selected" : "tw-sidebar-link"
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate text-callout" title={session.hostname}>{session.title}</span>
+                <span className="shrink-0 text-caption text-[var(--chrome-muted)]">{session.status}</span>
+              </button>
+            ))
+          ) : (
+            <p className="px-2 py-1.5 text-footnote text-slate-400">
+              No open sessions
+            </p>
+          )}
+        </SidebarSection>
+
+        <nav aria-label="Primary" className="mt-3 space-y-px border-t border-[var(--chrome-line)] pt-2">
           {navigationItems.map((item) => (
             <NavLink
               key={item.path}
@@ -227,7 +247,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
               aria-label={`${item.label} — ${item.description}`}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-2.5 rounded-control px-2.5 py-[var(--space-row-y)] text-callout transition",
+                  "flex items-center gap-2.5 rounded-control px-2 py-[var(--space-row-y)] text-callout",
                   isActive ? "tw-sidebar-selected font-medium" : "tw-sidebar-link"
                 )
               }
@@ -239,6 +259,15 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
             </NavLink>
           ))}
         </nav>
+
+        <div className="mt-3 border-t border-[var(--chrome-line)] pt-2">
+          <p className="tw-sidebar-title px-1.5">Local Vault</p>
+          <SearchInput
+            value={sidebarSearch}
+            onChange={setSidebarSearch}
+            placeholder="Search the host inventory"
+          />
+        </div>
 
         {recentHosts.length > 0 ? (
           <SidebarSection
@@ -325,38 +354,6 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
             })}
           </SidebarSection>
         ) : null}
-
-        <SidebarSection title="Sessions">
-          {sessionRows.length ? (
-            sessionRows.map((session) => (
-              <button
-                key={session.tabId}
-                type="button"
-                onClick={() => {
-                  selectSessionTab(session.tabId);
-                  if (!location.pathname.startsWith("/sessions")) {
-                    navigate(`/sessions?tabId=${session.tabId}`);
-                  } else {
-                    navigate(`/sessions?tabId=${session.tabId}`, { replace: true });
-                  }
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition",
-                  session.active && location.pathname === "/sessions" ? "tw-sidebar-selected" : "tw-sidebar-link"
-                )}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium" title={session.hostname}>{session.title}</span>
-                  <span className="block text-footnote text-[var(--chrome-muted)]">{session.status}</span>
-                </span>
-              </button>
-            ))
-          ) : (
-            <p className="px-2 py-1.5 text-footnote text-slate-400">
-              No open sessions
-            </p>
-          )}
-        </SidebarSection>
 
         <SidebarGroups searchQuery={sidebarSearch} />
       </div>

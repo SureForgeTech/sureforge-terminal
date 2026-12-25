@@ -14,6 +14,7 @@ import { KeyboardCheatsheet } from "../common/KeyboardCheatsheet";
 import { FirstRunTour } from "../common/FirstRunTour";
 import { isTauriRuntime } from "../../lib/backend-runtime";
 import { navigationItems } from "../../lib/navigation";
+import { openLocalTerminalTab } from "../../lib/open-local-terminal";
 import { MENU_EVENT_NAME } from "../../lib/tauri-events";
 import { formatPrimaryShortcut, isPrimaryShortcut } from "../../lib/shortcuts";
 import { cn } from "../../lib/utils";
@@ -199,11 +200,11 @@ export function AppShell({ renderSessions }: AppShellProps) {
           break;
         }
         case "menu:new-tab":
-          // Open the palette so the user can type-to-connect. There is no
-          // single canonical "new tab" action in this app — every tab is
-          // bound to a host record.
-          openCommandPalette();
-          navigate("/sessions");
+          // A new tab is a new shell on this Mac, as in any terminal. Saved
+          // hosts are a keystroke away in the command palette.
+          void openLocalTerminalTab().then((path) => {
+            if (path) navigate(path);
+          });
           break;
         case "menu:duplicate-tab": {
           if (!activeSessionTab) {
@@ -470,7 +471,12 @@ export function AppShell({ renderSessions }: AppShellProps) {
         <UpdateAvailableBanner />
         <main className="min-h-0 flex-1">
           <div className="tw-workspace-panel flex h-full min-h-0 flex-col">
-            <header className="tw-workspace-header flex min-h-11 items-center justify-between gap-3 px-4">
+            <header
+              className={cn(
+                "tw-workspace-header flex items-center justify-between gap-3",
+                sessionsVisible ? "min-h-9 px-2" : "min-h-11 px-4"
+              )}
+            >
               <div className="flex min-w-0 items-center gap-2">
                 {sidebarCollapsed && !terminalFocused ? (
                   <button
@@ -529,7 +535,7 @@ export function AppShell({ renderSessions }: AppShellProps) {
             <div
               className={cn(
                 "min-h-0 flex-1 overflow-hidden",
-                workspaceDensity === "compact" ? "px-4 py-3" : "px-5 py-4"
+                sessionsVisible ? "p-1.5" : workspaceDensity === "compact" ? "px-4 py-3" : "px-5 py-4"
               )}
             >
               {/* Keep the session views and their live streams attached while another module is open. */}

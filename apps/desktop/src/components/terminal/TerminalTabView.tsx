@@ -11,6 +11,8 @@ interface TerminalTabViewProps {
   panelId: string;
   activeTabId?: string;
   onSelect: (tabId: string) => void;
+  /** Called after a tab was picked with the mouse; from the keyboard, focus stays on the strip. */
+  onPointerSelect?: () => void;
   onClose: (tabId: string) => void;
   /** Drag-and-drop tab reorder. When omitted, tabs are not draggable. */
   onReorder?: (fromIndex: number, toIndex: number) => void;
@@ -28,6 +30,7 @@ export function TerminalTabView({
   panelId,
   activeTabId,
   onSelect,
+  onPointerSelect,
   onClose,
   onReorder,
   onContextMenu,
@@ -176,14 +179,20 @@ export function TerminalTabView({
                     }
                   : undefined
               }
-              onClick={() => onSelect(tab.id)}
+              onClick={(event) => {
+                onSelect(tab.id);
+                if (event.detail > 0 && onPointerSelect) {
+                  // The tab's terminal is on screen only after this update is drawn.
+                  window.requestAnimationFrame(onPointerSelect);
+                }
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
-              className="min-w-0 flex-1 rounded-control px-2 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  "mr-2 inline-block h-2 w-2 rounded-full",
+                  "h-2 w-2 shrink-0 rounded-full",
                   activePane?.connectionState === "connected" && "bg-emerald-300",
                   activePane?.connectionState === "connecting" && "bg-amber-300",
                   activePane?.connectionState === "pendingSecrets" && "bg-cyan-300",
@@ -191,24 +200,31 @@ export function TerminalTabView({
                   activePane?.connectionState === "error" && "bg-rose-300"
                 )}
               />
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span title={tab.title} className="block min-w-0 flex-1 truncate text-[13px] font-medium text-slate-100">
-                  {tab.title}
+              <span title={tab.title} className="min-w-0 flex-1 truncate text-[13px] text-slate-100">
+                {tab.title}
+              </span>
+              {hasAppControlNotice ? (
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 rounded-full border border-slate-500/70 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-200"
+                >
+                  Notice
                 </span>
-                {hasAppControlNotice ? (
-                  <span
-                    aria-hidden="true"
-                    className="shrink-0 rounded-full border border-slate-500/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-200"
-                  >
-                    Notice
-                  </span>
-                ) : null}
-              </span>
-              <span className="block truncate text-xs text-slate-400">
-                {statusText} · {tab.paneIds.length} pane{tab.paneIds.length === 1 ? "" : "s"}
-              </span>
+              ) : null}
+              {/* A connected tab needs only its dot; anything else is said in words too. */}
+              {activePane?.connectionState !== "connected" ? (
+                <span aria-hidden="true" className="max-w-[45%] shrink-0 truncate text-[11px] text-slate-400">
+                  {connectionStatus}
+                </span>
+              ) : null}
+              {tab.paneIds.length > 1 ? (
+                <span aria-hidden="true" className="shrink-0 text-[11px] text-slate-400" title={`${tab.paneIds.length} panes`}>
+                  {tab.paneIds.length}
+                </span>
+              ) : null}
               <span id={`${idPrefix}-${tab.id}-status`} className="sr-only">
                 Status: {statusText}
+                {tab.paneIds.length > 1 ? `. ${tab.paneIds.length} panes` : ""}
                 {connectionError ? `. Connection error: ${connectionError}` : ""}
                 {hasAppControlNotice ? ". Notice requested by another app." : ""}
               </span>
@@ -221,7 +237,7 @@ export function TerminalTabView({
                 event.stopPropagation();
                 onClose(tab.id);
               }}
-              className="h-7 w-7 shrink-0 rounded-control text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
+              className="h-5 w-5 shrink-0 rounded-control leading-none text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300/70"
             >
               <span aria-hidden="true">×</span>
             </button>

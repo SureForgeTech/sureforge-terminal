@@ -9,7 +9,7 @@
 // are disposed when it leaves the scrollback; a record whose marker is gone is
 // dropped with it, keeping memory bounded.
 
-import { type IDecoration, type IMarker, type Terminal } from "xterm";
+import { type IDecoration, type IMarker, type Terminal } from "@xterm/xterm";
 import { interpretCommandMark } from "./command-marks";
 
 export interface CommandMarkRecord {

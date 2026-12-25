@@ -1,4 +1,4 @@
-import { expect, test } from "./helpers";
+import { expect, openSessionDetails, test } from "./helpers";
 
 const sizes = [
   { width: 960, height: 600 },
@@ -101,6 +101,8 @@ test("the left and right rails collapse independently and keep the terminal moun
   const hideDetails = details.getByRole("button", { name: "Hide session details" });
   const showDetails = page.getByRole("button", { name: "Show session details" });
   const terminal = page.getByRole("tabpanel");
+  await expect(details).toBeHidden();
+  await openSessionDetails(page);
   const before = (await terminal.boundingBox())!.width;
   const terminalInput = terminal.locator(".xterm-helper-textarea");
   await expect(page.getByText("mock · connected")).toBeVisible();
@@ -146,6 +148,7 @@ test("both panels resize and focus mode keeps the same terminal open", async ({ 
   const rightHandle = page.getByRole("separator", { name: "Resize session details" });
   const input = page.getByRole("tabpanel").locator(".xterm-helper-textarea");
   await expect(page.getByText("mock · connected")).toBeVisible();
+  await openSessionDetails(page);
   const original = await input.elementHandle();
 
   const leftBefore = (await left.boundingBox())!.width;

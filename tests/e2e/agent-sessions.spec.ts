@@ -1,4 +1,4 @@
-import { expect, test } from "./helpers";
+import { expect, openSessionDetails, test } from "./helpers";
 import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 const conversation = (sessionId: string, title: string, directory: string | null, branch: string | null) => ({
@@ -86,6 +86,7 @@ test("opens one exact conversation and resumes the right one after a restart", a
   await expect(dialog.getByRole("button", { name: "Open: Untitled conversation" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Open: Fix login" }).click();
   await expect(page.getByText("Sandbox · connected")).toBeVisible();
+  await openSessionDetails(page);
   await expect(page.getByRole("region", { name: "Sandbox workspace" })).toContainText("OpenCode 2.5.1");
 
   await openList();

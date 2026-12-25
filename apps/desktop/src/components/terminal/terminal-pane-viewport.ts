@@ -1,4 +1,4 @@
-import type { Terminal } from "xterm";
+import type { Terminal } from "@xterm/xterm";
 
 interface PrivateViewport {
   __terminalWorkspaceGuarded?: boolean;

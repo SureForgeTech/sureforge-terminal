@@ -1,5 +1,16 @@
-import { type CSSProperties, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useSessions } from "../../hooks/useSessions";
+import { isTauriRuntime } from "../../lib/backend-runtime";
 import { launchHostSession } from "../../lib/launch-host-session";
 import { sandboxProtocol } from "../../lib/sandbox-targets";
 import { cn, describeHostRuntime, formatHostAddress } from "../../lib/utils";
@@ -24,6 +35,7 @@ import { PortForwardPanel } from "./PortForwardPanel";
 import { isBroadcastButtonDisabled, useBroadcastMembership } from "./broadcast-membership";
 import { selectLiveBroadcastPanes } from "./broadcast-participants";
 import { SandboxWorkspaceDetails } from "./SandboxWorkspaceDetails";
+import { focusActiveTerminal, keyboardIsFree } from "./focus-active-terminal";
 import { SplitLayout } from "./SplitLayout";
 import { TerminalPane } from "./TerminalPane";
 import { QuickConnectPanel } from "./QuickConnectPanel";
@@ -51,7 +63,7 @@ interface TerminalWorkspaceProps {
 }
 
 export function TerminalWorkspace({ launchHost, requestedTabId, visible }: TerminalWorkspaceProps) {
-  const { tabs, panes, hosts, activeTab, activePanes } = useSessions();
+  const { tabs, panes, hosts, activeTab } = useSessions();
   const detailsPreference = useAppStore((state) => state.sessionDetailsOpen);
   const setShowDetails = useAppStore((state) => state.setSessionDetailsOpen);
   const narrowWorkspace = useSyncExternalStore(subscribeToSessionWidth, readNarrowSessionWorkspace, () => false);
@@ -59,7 +71,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   const detailsWidth = useAppStore((state) => state.sessionDetailsWidth);
   const setDetailsWidth = useAppStore((state) => state.setSessionDetailsWidth);
   const [previewDetailsWidth, setPreviewDetailsWidth] = useState<number | null>(null);
-  const showDetails = !terminalFocus && (detailsPreference ?? !narrowWorkspace);
+  const showDetails = !terminalFocus && (detailsPreference ?? false);
   const panelWidth = previewDetailsWidth ?? detailsWidth ?? (narrowWorkspace ? 288 : SESSION_DETAILS_WIDTH.default);
   const detailsTriggerRef = useRef<HTMLButtonElement>(null);
   const detailsCloseRef = useRef<HTMLButtonElement>(null);
@@ -127,6 +139,18 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   // sign-in check runs first; the relaunch guard lives in the hook.
   useLaunchHostFromUrl(launchHost, tabs, selectTab);
 
+  // A terminal that opens or comes to the front takes the keyboard, so typing
+  // works at once. While a dialog is open this waits for it to close.
+  const activePaneId = activeTab?.activePaneId;
+  const keyboardDialogOpen = useAppStore((state) => state.commandPaletteOpen || state.cheatsheetOpen);
+  const focusedPaneIdRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!visible || !activePaneId || focusedPaneIdRef.current === activePaneId) return;
+    if (keyboardDialogOpen || document.querySelector('[aria-modal="true"]')) return;
+    focusedPaneIdRef.current = activePaneId;
+    if (keyboardIsFree()) focusActiveTerminal();
+  }, [activePaneId, keyboardDialogOpen, visible]);
+
   const connectFromQuickConnect = async (host: HostRecord, newTab = false) => {
     const result = await launchHostSession(host, newTab ? { newTab: true } : undefined);
     if (!result.ok && result.errorMessage) {
@@ -138,7 +162,7 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
     return (
       <EmptyState
         title="No active terminal sessions"
-        description="Open a host from the inventory to create a session tab. Session tabs and split panes are now persisted locally and will restore on the next launch."
+        description={`${isTauriRuntime() ? "Press ⌘T for a shell on this Mac, or open a host." : "Open a host to start a session."} Your tabs and split panes come back the next time you start the app.`}
       />
     );
   }
@@ -180,8 +204,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-2.5">
-      <div className="rounded-control border border-slate-700/80 bg-slate-950/30 p-2">
+    <section className="flex h-full min-h-0 flex-col gap-1.5">
+      <div className="tw-session-bar">
         <TerminalTabView
           tabs={tabs}
           panes={panes}
@@ -190,10 +214,92 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
           panelId={panelId}
           activeTabId={activeTab.id}
           onSelect={selectTab}
+          onPointerSelect={focusActiveTerminal}
           onClose={closeSingleTab}
           onReorder={reorderTab}
           onContextMenu={(tabId, x, y) => setTabMenu({ tabId, x, y })}
         />
+        <div role="group" aria-label="Session actions" className="flex shrink-0 items-center gap-0.5">
+          <SessionAction
+            label={broadcastEnabled ? "Broadcast on" : "Broadcast"}
+            title={
+              broadcastEnabled
+                ? "Turn the broadcast off"
+                : livePaneIds.length < 2
+                  ? "Open a second session to broadcast input to"
+                  : "Send what you type to every open session"
+            }
+            pressed={broadcastEnabled}
+            // The two-session rule applies to turning the broadcast ON.
+            // While it is on, the button stays usable: a pane that
+            // closed must not leave the user unable to turn it off.
+            disabled={isBroadcastButtonDisabled(broadcastEnabled, livePaneIds.length)}
+            onClick={() => {
+              const next = !broadcastEnabled;
+              // Turning it on sends to every live pane; turning it off
+              // empties the set, so a later broadcast never reaches a
+              // session the user has closed.
+              if (next) {
+                setBroadcastPanes(livePaneIds);
+              }
+              setBroadcastEnabled(next);
+            }}
+          >
+            <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
+            <path d="M5.2 5.2a4 4 0 0 0 0 5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.1 3.1a7 7 0 0 0 0 9.8M12.9 3.1a7 7 0 0 1 0 9.8" />
+          </SessionAction>
+          <SessionAction
+            label="Duplicate tab"
+            disabled={!activeHost}
+            onClick={() => {
+              if (activeHost) {
+                duplicateSession(activeHost);
+              }
+            }}
+          >
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+            <path d="M10.5 2.5H4A1.5 1.5 0 0 0 2.5 4v6.5" />
+          </SessionAction>
+          <SessionAction
+            label={activeTab.splitDirection === "vertical" ? "Horizontal split" : "Vertical split"}
+            onClick={() =>
+              setSplitDirection(
+                activeTab.id,
+                activeTab.splitDirection === "vertical" ? "horizontal" : "vertical"
+              )
+            }
+          >
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+            <path d={activeTab.splitDirection === "vertical" ? "M2 8h12" : "M8 2.5v11"} />
+          </SessionAction>
+          <SessionAction
+            label="Add pane"
+            disabled={!activeHost}
+            onClick={() => {
+              if (activeHost) {
+                splitTab(activeTab.id, activeHost);
+              }
+            }}
+          >
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+            <path d="M8 5.5v5M5.5 8h5" />
+          </SessionAction>
+          {!showDetails && !terminalFocus ? (
+            <SessionAction
+              label="Show session details"
+              buttonRef={detailsTriggerRef}
+              expanded={false}
+              controls={detailsId}
+              onClick={() => {
+                setShowDetails(true);
+                window.requestAnimationFrame(() => detailsCloseRef.current?.focus());
+              }}
+            >
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+              <path d="M10 2.5v11" />
+            </SessionAction>
+          ) : null}
+        </div>
       </div>
       <TabContextMenu
         payload={tabMenu}
@@ -247,101 +353,8 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
           id={panelId}
           role="tabpanel"
           aria-labelledby={`${tabIdPrefix}-${activeTab.id}`}
-          className="tw-terminal-main flex min-h-0 min-w-0 flex-col overflow-auto rounded-control border border-slate-700/80 bg-slate-950/30 p-2"
+          className="tw-terminal-main flex min-h-0 min-w-0 flex-col overflow-auto"
         >
-          <div className="tw-session-toolbar">
-            <div className="min-w-0">
-              <h3 title={activeTab.title} className="truncate text-sm font-semibold text-slate-50">{activeTab.title}</h3>
-              <p className="truncate text-[11px] text-slate-400">
-                {activePanes.length} pane{activePanes.length === 1 ? "" : "s"} · {activeTab.splitDirection} split
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                aria-pressed={broadcastEnabled}
-                // The two-session rule applies to turning the broadcast ON.
-                // While it is on, the button stays usable: a pane that
-                // closed must not leave the user unable to turn it off.
-                disabled={isBroadcastButtonDisabled(broadcastEnabled, livePaneIds.length)}
-                onClick={() => {
-                  const next = !broadcastEnabled;
-                  // Turning it on sends to every live pane; turning it off
-                  // empties the set, so a later broadcast never reaches a
-                  // session the user has closed.
-                  if (next) {
-                    setBroadcastPanes(livePaneIds);
-                  }
-                  setBroadcastEnabled(next);
-                }}
-                title={
-                  broadcastEnabled
-                    ? "Turn the broadcast off"
-                    : livePaneIds.length < 2
-                      ? "Open a second session to broadcast input to"
-                      : "Send what you type to every open session"
-                }
-                className={
-                  broadcastEnabled
-                    ? "tw-workspace-action tw-session-broadcast border-amber-400/60 bg-amber-400/10 text-amber-100"
-                    : "tw-workspace-action tw-session-broadcast"
-                }
-              >
-                {broadcastEnabled ? "Broadcast on" : "Broadcast"}
-              </button>
-              <button
-                type="button"
-                disabled={!activeHost}
-                onClick={() => {
-                  if (activeHost) {
-                    duplicateSession(activeHost);
-                  }
-                }}
-                className="tw-workspace-action"
-              >
-                Duplicate tab
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSplitDirection(
-                    activeTab.id,
-                    activeTab.splitDirection === "vertical" ? "horizontal" : "vertical"
-                  )
-                }
-                className="tw-workspace-action tw-session-split"
-              >
-                {activeTab.splitDirection === "vertical" ? "Horizontal split" : "Vertical split"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeHost) {
-                    splitTab(activeTab.id, activeHost);
-                  }
-                }}
-                className="tw-workspace-action tw-workspace-action-primary"
-              >
-                Add pane
-              </button>
-              {!showDetails && !terminalFocus ? (
-                <button
-                  type="button"
-                  ref={detailsTriggerRef}
-                  aria-expanded="false"
-                  aria-controls={detailsId}
-                  onClick={() => {
-                    setShowDetails(true);
-                    window.requestAnimationFrame(() => detailsCloseRef.current?.focus());
-                  }}
-                  className="tw-workspace-action"
-                >
-                  Show session details
-                </button>
-              ) : null}
-            </div>
-          </div>
-
           {tabs.filter((tab) => visitedTabIds.includes(tab.id)).map((tab) => {
             const paneVisible = visible && tab.id === activeTab.id;
             return (
@@ -469,5 +482,57 @@ export function TerminalWorkspace({ launchHost, requestedTabId, visible }: Termi
         </aside>
       </div>
     </section>
+  );
+}
+
+/** One icon button at the right of the tab strip. Its label is also its tooltip. */
+function SessionAction({
+  label,
+  title = label,
+  buttonRef,
+  pressed,
+  expanded,
+  controls,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  title?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+  pressed?: boolean;
+  expanded?: boolean;
+  controls?: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-label={label}
+      title={title}
+      aria-pressed={pressed}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      disabled={disabled}
+      onClick={onClick}
+      className="tw-session-action"
+    >
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {children}
+      </svg>
+    </button>
   );
 }

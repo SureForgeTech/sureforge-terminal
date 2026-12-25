@@ -1,7 +1,8 @@
-import { expect, test } from "./helpers";
+import { drawTerminalsAsText, expect, test } from "./helpers";
 import { SESSION_STREAM_EVENT_NAME } from "../../apps/desktop/src/lib/tauri-events";
 
 test("a link in terminal output asks first and opens only the address shown", async ({ page }) => {
+  await drawTerminalsAsText(page);
   await page.addInitScript((streamEventName) => {
     const callbacks = new Map<number, (event: unknown) => void>();
     const opened: unknown[] = [];

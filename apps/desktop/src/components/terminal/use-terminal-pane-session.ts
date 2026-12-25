@@ -1,7 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
-import { Terminal } from "xterm";
-import "xterm/css/xterm.css";
+import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
 import { type SessionSocketLike } from "../../lib/api";
 import { type PendingPaste } from "../../lib/paste-guard";
 import { type CommandMarkJumps } from "../../lib/command-mark-tracker";
@@ -17,6 +17,7 @@ import { useSessionsStore } from "../../store/sessions-store";
 import { formatHostProtocol, hostSupportsTrustedKeys, type HostRecord } from "../../types/host";
 import { type SessionPane, type SessionTransport } from "../../types/session";
 
+import { type TerminalGpuRenderer } from "./terminal-gpu-renderer";
 import { type TerminalContextMenuPosition } from "./terminal-pane-input-wiring";
 import { useTerminalPaneLifecycle } from "./use-terminal-pane-lifecycle";
 import { useTerminalPaneQueuedCommands } from "./use-terminal-pane-queued-commands";
@@ -30,6 +31,8 @@ interface UseTerminalPaneSessionOptions {
   /** The terminal's font family and size, from the font picker. */
   terminalFontStack: string;
   terminalFontSize: number;
+  /** Whether the pane is on screen; a hidden one gives up its graphics renderer. */
+  visible: boolean;
   /** #755: a risky paste is held until the user confirms it. */
   onPasteRequest: (request: PendingPaste) => void;
   onLinkRequest: (address: string) => void;
@@ -43,6 +46,7 @@ export function useTerminalPaneSession({
   resolvedTerminalPalette,
   terminalFontStack,
   terminalFontSize,
+  visible,
   onPasteRequest,
   onLinkRequest,
   commandJumpsRef,
@@ -109,6 +113,8 @@ export function useTerminalPaneSession({
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+  const gpuRendererRef = useRef<TerminalGpuRenderer | null>(null);
+  const gpuWantedRef = useRef(false);
 
   const socketRef = useRef<SessionSocketLike | null>(null);
   const commandBufferRef = useRef("");
@@ -221,6 +227,8 @@ export function useTerminalPaneSession({
     dispatchCommandRef,
     ensureConnectedRef,
     fitAddonRef,
+    gpuRendererRef,
+    gpuWantedRef,
     group,
     host,
     hostKeyPolicy,
@@ -266,6 +274,15 @@ export function useTerminalPaneSession({
     useMockTransport,
     username,
   });
+
+  // Only the Mac app's web view: the browser preview keeps the page renderer.
+  const terminalGpuRendering = useAppStore((state) => state.terminalGpuRendering);
+  const gpuWanted = terminalGpuRendering && visible && isTauriRuntime();
+  // Before the browser paints, so a tab that comes back is drawn once.
+  useLayoutEffect(() => {
+    gpuWantedRef.current = gpuWanted;
+    gpuRendererRef.current?.setWanted(gpuWanted);
+  }, [gpuWanted]);
 
   useTerminalPaneQueuedCommands({
     consumePaneCommand,
