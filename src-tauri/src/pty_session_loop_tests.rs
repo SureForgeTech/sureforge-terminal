@@ -1078,3 +1078,102 @@ fn external_loop_close_from_the_ui_reports_no_error() {
     assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
     assert_torn_down(&run);
 }
+
+/// The time from sending a key to its echo leaving the loop. The loop used to
+/// hold every echo for a 12 ms window, usually after waiting for its next
+/// 12 ms poll to notice it. The fastest of several keys is compared, so a busy
+/// test machine is unlikely to fail this.
+#[test]
+fn a_typed_key_is_echoed_without_waiting_for_a_poll() {
+    let run = start_external(
+        Ok(shell_spec(
+            "printf ready; exec cat",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("ready");
+
+    let mut fastest = LOOP_TIME_LIMIT;
+    for _ in 0..20 {
+        // A quiet spell first, as between two typed keys.
+        thread::sleep(Duration::from_millis(40));
+        let before = run.sink.output().len();
+        let sent = Instant::now();
+        run.send(NativeSessionCommand::Input("a".to_string()));
+        while run.sink.output().len() == before {
+            assert!(sent.elapsed() < LOOP_TIME_LIMIT, "the key was never echoed");
+            thread::sleep(Duration::from_micros(200));
+        }
+        fastest = fastest.min(sent.elapsed());
+    }
+    assert!(
+        fastest < Duration::from_millis(12),
+        "the fastest echo took {fastest:?}"
+    );
+
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert_torn_down(&run);
+}
+
+/// A command that prints without pause must not reach the webview faster than
+/// the per-window limit: nothing there can push back, so the loop has to.
+#[test]
+fn a_flood_of_output_stays_within_the_limit_per_window() {
+    let run = start_external(
+        Ok(shell_spec("exec yes", "Local shell", Vec::new(), None)),
+        None,
+    );
+    run.sink.wait_for_output("y");
+    let started = Instant::now();
+    let before = run.sink.events().len();
+    thread::sleep(Duration::from_millis(600));
+    let events = run.sink.events();
+    let elapsed = started.elapsed();
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert_torn_down(&run);
+
+    let emits = events.len() - before;
+    let windows = elapsed.as_millis() as usize / NATIVE_OUTPUT_COALESCE_WINDOW_MS as usize;
+    // Holding back must not turn into stalling, so the flood has to keep coming.
+    assert!(
+        emits >= windows / 4,
+        "only {emits} emits in {windows} windows of output"
+    );
+    assert!(
+        emits <= windows + 2,
+        "{emits} emits in {windows} windows of output"
+    );
+    for event in &events {
+        if let Recorded::Message(value) = event {
+            let bytes = value["data"].as_str().map_or(0, str::len);
+            assert!(
+                bytes <= PTY_OUTPUT_MAX_BYTES_PER_WINDOW,
+                "one emit carried {bytes} bytes"
+            );
+        }
+    }
+}
+
+/// Closing a tab in the middle of a flood must end the session: the reader is
+/// then blocked on a full queue, and on macOS the killed process cannot finish
+/// exiting until someone reads what it wrote.
+#[test]
+fn closing_during_a_flood_ends_the_session() {
+    for _ in 0..5 {
+        let run = start_external(
+            Ok(shell_spec("exec yes", "Local shell", Vec::new(), None)),
+            None,
+        );
+        run.sink.wait_for_output("y");
+        thread::sleep(Duration::from_millis(60));
+        run.send(NativeSessionCommand::Close);
+        run.finish();
+        assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+        assert_torn_down(&run);
+    }
+}
