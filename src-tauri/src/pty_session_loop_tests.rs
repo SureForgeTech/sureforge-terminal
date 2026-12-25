@@ -1080,9 +1080,9 @@ fn external_loop_close_from_the_ui_reports_no_error() {
 }
 
 /// The time from sending a key to its echo leaving the loop. The loop used to
-/// notice output only at its next 12 ms poll and then hold it for a 12 ms
-/// window, so no key could be echoed in under 24 ms. The fastest of several
-/// keys is compared, so a busy test machine cannot fail this.
+/// hold every echo for a 12 ms window, usually after waiting for its next
+/// 12 ms poll to notice it. The fastest of several keys is compared, so a busy
+/// test machine is unlikely to fail this.
 #[test]
 fn a_typed_key_is_echoed_without_waiting_for_a_poll() {
     let run = start_external(
@@ -1117,4 +1117,40 @@ fn a_typed_key_is_echoed_without_waiting_for_a_poll() {
     run.send(NativeSessionCommand::Close);
     run.finish();
     assert_torn_down(&run);
+}
+
+/// A command that prints without pause must not reach the webview faster than
+/// the per-window limit: nothing there can push back, so the loop has to.
+#[test]
+fn a_flood_of_output_stays_within_the_limit_per_window() {
+    let run = start_external(
+        Ok(shell_spec("exec yes", "Local shell", Vec::new(), None)),
+        None,
+    );
+    run.sink.wait_for_output("y");
+    let started = Instant::now();
+    let before = run.sink.events().len();
+    thread::sleep(Duration::from_millis(600));
+    let events = run.sink.events();
+    let elapsed = started.elapsed();
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert_torn_down(&run);
+
+    let emits = events.len() - before;
+    let windows = elapsed.as_millis() as usize / NATIVE_OUTPUT_COALESCE_WINDOW_MS as usize;
+    assert!(emits > 0, "the flood should keep arriving");
+    assert!(
+        emits <= windows + 2,
+        "{emits} emits in {windows} windows of output"
+    );
+    for event in &events {
+        if let Recorded::Message(value) = event {
+            let bytes = value["data"].as_str().map_or(0, str::len);
+            assert!(
+                bytes <= PTY_OUTPUT_MAX_BYTES_PER_WINDOW,
+                "one emit carried {bytes} bytes"
+            );
+        }
+    }
 }
