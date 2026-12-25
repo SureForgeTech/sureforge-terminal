@@ -2648,6 +2648,9 @@ fn run_pty_session<E: SessionEventSink>(
         }
     }
 
+    // The reader may be blocked on a full queue. Let it go first: macOS keeps an
+    // exiting process waiting until its terminal output has been read.
+    drop(output_receiver);
     let _ = child.kill();
     let _ = child.wait();
     drop(master);

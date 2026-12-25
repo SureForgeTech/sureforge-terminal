@@ -1158,3 +1158,22 @@ fn a_flood_of_output_stays_within_the_limit_per_window() {
         }
     }
 }
+
+/// Closing a tab in the middle of a flood must end the session: the reader is
+/// then blocked on a full queue, and on macOS the killed process cannot finish
+/// exiting until someone reads what it wrote.
+#[test]
+fn closing_during_a_flood_ends_the_session() {
+    for _ in 0..5 {
+        let run = start_external(
+            Ok(shell_spec("exec yes", "Local shell", Vec::new(), None)),
+            None,
+        );
+        run.sink.wait_for_output("y");
+        thread::sleep(Duration::from_millis(60));
+        run.send(NativeSessionCommand::Close);
+        run.finish();
+        assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+        assert_torn_down(&run);
+    }
+}
