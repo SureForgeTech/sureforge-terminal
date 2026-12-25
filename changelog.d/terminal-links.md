@@ -1,1 +1,0 @@
-- [FIX] Ask before opening a link clicked in terminal output, then open it in your browser. Clicking one did nothing in the Mac app. (#684)

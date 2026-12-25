@@ -1,3 +1,0 @@
-- [FEATURE] Start the Mac app at a shell prompt, open another shell with ⌘T, and put the keyboard in a terminal as soon as it opens or comes to the front (#778)
-- [FEATURE] Draw terminals with the graphics chip in the Mac app, with a setting to turn it off and an automatic fallback (#778)
-- [FEATURE] Give the terminal more room: tabs and session actions share one slim row, the details panel starts closed, and open sessions come first in the sidebar (#778)

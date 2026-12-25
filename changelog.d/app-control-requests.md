@@ -1,1 +1,0 @@
-- [FEATURE] Let other apps ask Terminal to open, focus or badge a tab through `terminal-workspace://` links, with an off-by-default setting and a confirmation for every request (#765)
