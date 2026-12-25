@@ -7,7 +7,7 @@
 # Usage: native-upgrade-check.sh <previous.dmg> <new.dmg> <new version> <evidence dir>
 # EXPECT_SHELL=0 is for versions before 0.6.0, which start without a shell. It
 # also skips two checks that need one or a newer app: that the new app read and
-# saved the host list again, and that macOS hands it terminal-workspace:// links.
+# saved the host list again, and that it is registered for terminal-workspace:// links.
 set -euo pipefail
 
 if [[ "${GITHUB_ACTIONS:-}" != "true" || "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]]; then
@@ -78,6 +78,20 @@ signing_team() { codesign --display --verbose=2 "$1" 2>&1 | sed -n 's/^TeamIdent
 
 saved_hosts() { sqlite3 -readonly "$database" "SELECT payload FROM hosts_store WHERE id = 'state';"; }
 
+save_test_host() {
+  sqlite3 "$database" "INSERT OR REPLACE INTO hosts_store (id, payload, updated_at) VALUES ('state', json_object(
+    'version', 2,
+    'state', json_object('pendingSecretCleanupIds', json('[]'), 'hosts', json_array(json_object(
+      'id', 'upgrade-check-host', 'label', '$marker', 'protocol', 'ssh',
+      'hostname', 'server.example.com', 'username', 'user', 'port', 22,
+      'authMethod', 'none', 'privateKeyPath', '', 'group', '', 'tags', json('[]'),
+      'note', '', 'favorite', json('false'), 'keyLabel', '', 'hostKeyPolicy', 'requireTrusted',
+      'agentForwarding', json('false'), 'environment', json('{}'), 'sftpRoot', '',
+      'snippetCount', 0, 'forwardingCount', 0,
+      'createdAt', '2026-01-01T00:00:00.000Z', 'updatedAt', '2026-01-01T00:00:00.000Z')))),
+    '2026-01-01T00:00:00.000Z');"
+}
+
 echo "== Previous release"
 install_from "$previous_dmg"
 /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist"
@@ -91,25 +105,14 @@ sleep 5
 stop_app
 
 echo "== Save a host in it"
-sqlite3 "$database" "INSERT OR REPLACE INTO hosts_store (id, payload, updated_at) VALUES ('state', json_object(
-  'version', 2,
-  'state', json_object('pendingSecretCleanupIds', json('[]'), 'hosts', json_array(json_object(
-    'id', 'upgrade-check-host', 'label', '$marker', 'protocol', 'ssh',
-    'hostname', 'server.example.com', 'username', 'user', 'port', 22,
-    'authMethod', 'none', 'privateKeyPath', '', 'group', '', 'tags', json('[]'),
-    'note', '', 'favorite', json('false'), 'keyLabel', '', 'hostKeyPolicy', 'requireTrusted',
-    'agentForwarding', json('false'), 'environment', json('{}'), 'sftpRoot', '',
-    'snippetCount', 0, 'forwardingCount', 0,
-    'createdAt', '2026-01-01T00:00:00.000Z', 'updatedAt', '2026-01-01T00:00:00.000Z')))),
-  '2026-01-01T00:00:00.000Z');"
+save_test_host
 start_app
 sleep 8
 stop_app
 saved_hosts | grep -qF "$marker"
-if saved_hosts | grep -qF '"local-shell"'; then
-  echo "ERROR: the previous release already saved the local shell, which the check below relies on." >&2
-  exit 1
-fi
+# From 0.6.0 the app adds its own local shell to the list. Start the new release
+# from a list without it, because the last check looks for the new app adding it.
+save_test_host
 
 echo "== New release"
 install_from "$new_dmg"
@@ -145,8 +148,12 @@ if [[ "${EXPECT_SHELL:-1}" == "1" ]]; then
     exit 1
   fi
   echo "The app started: $(ps -o command= -p "$shell_pid")"
-  # Fails when no app is registered for the link type.
-  open "terminal-workspace://v1/focus?tab=upgrade-check"
+  # macOS refuses to open a link that no installed app is registered for. It can
+  # take a moment to read the replaced app again. This does not show what the app
+  # does with the link: the setting for it is off by default.
+  /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes" "$app/Contents/Info.plist"
+  link="terminal-workspace://v1/focus?tab=upgrade-check"
+  open "$link" || { sleep 5; open "$link"; }
 fi
 sleep 15
 screencapture -x "$evidence/new-release.png" || echo "No screen picture on this runner."

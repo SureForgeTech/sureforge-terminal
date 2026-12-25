@@ -59,11 +59,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # This Mac's bash 3.2 does not stop at a bare [[ ]] that is false, so
+          # every condition in this job says what to do about it.
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || fail "The run ID is not a number."
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The release tag is not like v0.6.0."
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
           jq -e '.path == ".github/workflows/release-macos.yml" and .head_branch == "main"
-            and .event == "workflow_dispatch" and .conclusion == "success"' run.json > /dev/null
+            and .event == "workflow_dispatch" and .conclusion == "success"' run.json > /dev/null \
+            || fail "That is not a successful Release macOS run from main."
           echo "commit=$(jq -r .head_sha run.json)" >> "$GITHUB_OUTPUT"
           rm run.json
 
@@ -80,30 +84,34 @@ jobs:
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
         run: |
           set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "macos-release-$RELEASE_TAG" --dir "$RUNNER_TEMP/release"
           node scripts/verify-release-provenance.mjs --commit "$RUN_COMMIT" --repo "$GITHUB_REPOSITORY"
           # GitHub keeps an existing tag on its own commit whatever a release says.
           status=0
           tagged="$(node scripts/verify-release-tag-commit.mjs --tag "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY")" || status=$?
-          [[ "$status" == 3 || ( "$status" == 0 && "$tagged" == "$RUN_COMMIT" ) ]]
+          [[ "$status" == 3 || ( "$status" == 0 && "$tagged" == "$RUN_COMMIT" ) ]] \
+            || fail "The tag $RELEASE_TAG could not be checked, or names another commit."
           tauri_conf="$RUNNER_TEMP/tauri.conf.json"
           gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$RUN_COMMIT" \
             -H "Accept: application/vnd.github.raw+json" > "$tauri_conf"
           app="terminal-workspace-macos-$RELEASE_TAG.app"
           cd "$RUNNER_TEMP/release"
           ls -l
-          [[ "$(cat build-commit.txt)" == "$RUN_COMMIT" ]]
+          [[ "$(cat build-commit.txt)" == "$RUN_COMMIT" ]] || fail "The files name another commit than the run."
           shasum -a 256 -c SHA256SUMS
-          [[ "$(wc -l < SHA256SUMS | tr -d ' ')" == 5 ]]
+          [[ "$(wc -l < SHA256SUMS | tr -d ' ')" == 5 ]] || fail "SHA256SUMS does not list five files."
           node "$GITHUB_WORKSPACE/scripts/verify-updater-signature.mjs" --tarball "$app.tar.gz" --sig "$app.tar.gz.sig" \
             --tauri-conf "$tauri_conf" --latest-json latest.json --version "${RELEASE_TAG#v}"
           jq . latest.json
           # Installed copies check an update against the key they were built with.
           previous="${PREVIOUS_TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
-          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]]
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]] \
+            || fail "Choose an earlier version to upgrade from; '$previous' does not fit."
           gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$previous" \
             -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/previous.conf.json"
-          [[ "$(jq -r .plugins.updater.pubkey "$RUNNER_TEMP/previous.conf.json")" == "$(jq -r .plugins.updater.pubkey "$tauri_conf")" ]]
+          [[ "$(jq -r .plugins.updater.pubkey "$RUNNER_TEMP/previous.conf.json")" == "$(jq -r .plugins.updater.pubkey "$tauri_conf")" ]] \
+            || fail "The updater key changed since $previous, so its installed copies would refuse this update."
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "commit=$RUN_COMMIT" >> "$GITHUB_OUTPUT"
           echo "checksums=$(shasum -a 256 SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
@@ -146,9 +154,9 @@ jobs:
           set -euo pipefail
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "macos-release-$RELEASE_TAG" --dir release
           cd release
-          [[ "$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" == "$CHECKSUMS" ]]
+          [[ "$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" == "$CHECKSUMS" ]] || { echo "These are not the files that were checked." >&2; exit 1; }
           sha256sum -c SHA256SUMS
-          [[ "$(cat build-commit.txt)" == "$COMMIT" ]]
+          [[ "$(cat build-commit.txt)" == "$COMMIT" ]] || { echo "The files name another commit." >&2; exit 1; }
           existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
           if grep -qxF "$RELEASE_TAG" <<< "$existing"; then
             echo "A release or draft for $RELEASE_TAG already exists." >&2
