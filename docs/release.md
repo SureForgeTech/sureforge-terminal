@@ -56,7 +56,7 @@ See [macOS releases on GitHub Actions](hosted-macos-releases.md) for the shared 
 
 Run the workflow from `main` on the standard GitHub-hosted Apple Silicon runner. It checks that the `release-signing` environment admits only `main`, has a named reviewer, and disables administrator bypass. Populate that protected environment with the Developer ID, Apple notarization and Tauri updater signing credentials listed below.
 
-The workflow installs modern Bash, signs and notarizes the app, and stages the signed and notarized drag-to-Applications DMG, stapled app ZIP, signed updater payload and feed, checksums, and build commit as an Actions artifact. Download this artifact to verify the installer and the manual upgrade from the currently published version. Then attach the verified assets to the draft matching the build commit and publish the release. Make the DMG the primary Mac download.
+The workflow installs modern Bash, signs and notarizes the app, and stages the signed and notarized drag-to-Applications DMG, stapled app ZIP, signed updater payload and feed, checksums, and build commit as an Actions artifact. Then run `draft-macos-release.yml` with that run's ID. It verifies the installer and the manual upgrade from the currently published version on a disposable Mac, and attaches the verified assets to a draft. Publish the draft once its notes say what was tested. Make the DMG the primary Mac download.
 
 Publishing also requires the promoted bundle's build commit to be contained in `main`. Before any
 tag lookup, release creation or upload, `native-publish-release.sh` compares `<built commit>...main`
