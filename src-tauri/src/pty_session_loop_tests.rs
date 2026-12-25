@@ -1177,3 +1177,48 @@ fn closing_during_a_flood_ends_the_session() {
         assert_torn_down(&run);
     }
 }
+
+/// A paste into a program that is printing and not reading must neither stall
+/// the session nor lose a byte: the loop has to keep taking the output, or the
+/// program never gets to reading its input.
+#[test]
+fn a_large_paste_during_heavy_output_arrives_whole() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf ready; yes | head -c 2000000; \
+             printf 'read:'; head -c 200000 | wc -c; sleep 30",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("ready");
+    run.send(NativeSessionCommand::Input("z".repeat(200_000)));
+    run.sink.wait_for_output("read:");
+    run.sink.wait_for_output("200000");
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+/// Closing the tab works even while the program never reads what was pasted.
+#[test]
+fn closing_ends_a_session_whose_program_ignores_a_large_paste() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf ready; exec yes",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("ready");
+    run.send(NativeSessionCommand::Input("z".repeat(200_000)));
+    thread::sleep(Duration::from_millis(200));
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert_torn_down(&run);
+}

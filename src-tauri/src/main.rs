@@ -11,9 +11,9 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, TryRecvError},
-        Arc, Condvar, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -2109,6 +2109,75 @@ fn spawn_pty_command_relay(
     relay_receiver
 }
 
+/// Input waiting for a program that is not reading it. More than any real paste;
+/// past it the session ends with an explanation instead of growing without end.
+const PTY_INPUT_BACKLOG_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// Takes a PTY session's input at once and leaves the writing to a thread.
+///
+/// A write to a PTY blocks while the program is not reading. The session loop
+/// must not wait for it: the program may itself be waiting for the loop to take
+/// its output, and then neither moves again. A paste of 12 KB into a program
+/// that was printing was enough.
+struct PtyInputQueue {
+    sender: mpsc::Sender<Vec<u8>>,
+    state: Arc<PtyInputState>,
+}
+
+#[derive(Default)]
+struct PtyInputState {
+    queued_bytes: AtomicUsize,
+    failure: OnceLock<String>,
+}
+
+impl PtyInputQueue {
+    fn spawn(mut writer: Box<dyn Write + Send>) -> Self {
+        let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+        let state = Arc::new(PtyInputState::default());
+        {
+            let state = state.clone();
+            // Ends with the session: its queue closes, or the write fails once
+            // the program is gone.
+            thread::spawn(move || {
+                for input in receiver {
+                    let written = writer.write_all(&input).and_then(|()| writer.flush());
+                    state.queued_bytes.fetch_sub(input.len(), Ordering::Relaxed);
+                    if let Err(error) = written {
+                        let _ = state.failure.set(error.to_string());
+                        return;
+                    }
+                }
+            });
+        }
+        Self { sender, state }
+    }
+}
+
+impl Write for PtyInputQueue {
+    /// Queues the input. A failed write is reported to the next one.
+    fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        if let Some(failure) = self.state.failure.get() {
+            return Err(io::Error::other(failure.clone()));
+        }
+        if self.state.queued_bytes.load(Ordering::Relaxed) >= PTY_INPUT_BACKLOG_MAX_BYTES {
+            return Err(io::Error::other(
+                "The program in this session has stopped reading its input.",
+            ));
+        }
+        self.state
+            .queued_bytes
+            .fetch_add(input.len(), Ordering::Relaxed);
+        self.sender
+            .send(input.to_vec())
+            .map_err(|_| io::Error::other("The session's input is closed."))?;
+        Ok(input.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The bounded channel a live session loop reads from. Blocking the reader's
 /// send is the point: it stops draining the PTY, which pushes backpressure down
 /// to the remote producer instead of queueing its output in this process.
@@ -2462,11 +2531,12 @@ fn run_pty_session<E: SessionEventSink>(
         .map_err(|error| error.to_string())?;
     drop(pair.slave);
 
-    let writer = Arc::new(Mutex::new(
+    let input_queue = PtyInputQueue::spawn(
         pair.master
             .take_writer()
             .map_err(|error| error.to_string())?,
-    ));
+    );
+    let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(input_queue)));
     let reader = pair
         .master
         .try_clone_reader()
