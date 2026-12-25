@@ -86,7 +86,7 @@ sqlite3 "$database" "INSERT OR REPLACE INTO hosts_store (id, payload, updated_at
     'id', 'upgrade-check-host', 'label', '$marker', 'protocol', 'ssh',
     'hostname', 'server.example.com', 'username', 'user', 'port', 22,
     'authMethod', 'none', 'privateKeyPath', '', 'group', '', 'tags', json('[]'),
-    'note', '', 'favorite', json('false'), 'keyLabel', '', 'hostKeyPolicy', 'strict',
+    'note', '', 'favorite', json('false'), 'keyLabel', '', 'hostKeyPolicy', 'requireTrusted',
     'agentForwarding', json('false'), 'environment', json('{}'), 'sftpRoot', '',
     'snippetCount', 0, 'forwardingCount', 0,
     'createdAt', '2026-01-01T00:00:00.000Z', 'updatedAt', '2026-01-01T00:00:00.000Z')))),
