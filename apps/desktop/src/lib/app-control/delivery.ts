@@ -5,6 +5,11 @@
 // lost before the renderer subscribes. Both paths carry a monotonically
 // increasing id, which is what lets the receiver handle a URL that arrives
 // through both paths without asking twice.
+//
+// #768: a request is used up when it is received, whatever happens to it next.
+// The ids are remembered only in this page, so the receiver also empties the
+// native inbox after every live event: a URL left there would be asked again
+// after the page reloads.
 
 import { focusTab, openTab, showNotice } from "./channel";
 import { parseAppControlUrl } from "./parser";
@@ -73,11 +78,32 @@ export function createAppControlReceiver(source: AppControlEventSource): AppCont
     return true;
   };
 
-  const handle = (payload: unknown) => {
+  const handle = (payload: unknown): boolean => {
     if (stopped || !isPayload(payload) || !remember(payload.id)) {
-      return;
+      return false;
     }
     void dispatchAppControlUrl(payload.url);
+    return true;
+  };
+
+  const drainInbox = async () => {
+    const queued = await source.drain();
+    if (stopped || !Array.isArray(queued)) {
+      // A native stub or a failed command can answer with no list at all;
+      // there is then nothing to deliver and the live listener still works.
+      return;
+    }
+    for (const payload of queued) {
+      handle(payload);
+    }
+  };
+
+  const handleLive = (payload: unknown) => {
+    if (handle(payload)) {
+      drainInbox().catch((error: unknown) => {
+        console.warn("[terminal-workspace] could not clear a handled app-control request:", error);
+      });
+    }
   };
 
   return {
@@ -86,21 +112,13 @@ export function createAppControlReceiver(source: AppControlEventSource): AppCont
         return;
       }
       started = true;
-      const dispose = await source.listen(handle);
+      const dispose = await source.listen(handleLive);
       if (stopped) {
         dispose();
         return;
       }
       unlisten = dispose;
-      const queued = await source.drain();
-      if (stopped || !Array.isArray(queued)) {
-        // A native stub or a failed command can answer with no list at all;
-        // there is then nothing to deliver and the live listener still works.
-        return;
-      }
-      for (const payload of queued) {
-        handle(payload);
-      }
+      await drainInbox();
     },
     stop: () => {
       stopped = true;

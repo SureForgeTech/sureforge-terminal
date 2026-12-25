@@ -15,7 +15,39 @@ import * as channel from "../../apps/desktop/src/lib/app-control/channel";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const APP_CONTROL_DIR = join(ROOT, "apps/desktop/src/lib/app-control");
-const APP_CONTROL_STORE = join(ROOT, "apps/desktop/src/store/app-control-store.ts");
+const RENDERER_DIR = join(ROOT, "apps/desktop/src");
+const APP_CONTROL_STORE = join(RENDERER_DIR, "store/app-control-store.ts");
+
+// #768: every renderer module that may use the app-control store, with the
+// protected names it may mention. Anything that presents, approves or shows a
+// request outside this list would be a way around the confirmation.
+const GATE = join(APP_CONTROL_DIR, "gate.ts");
+const DIALOG = join(RENDERER_DIR, "components/common/AppControlDialog.tsx");
+const STORE_USERS: Record<string, string[]> = {
+  [GATE]: ["presentRequest", "setNotice"],
+  [DIALOG]: ["approvePendingRequest"],
+  // Imports a type only.
+  [join(APP_CONTROL_DIR, "delivery.ts")]: [],
+  // Reads and dismisses notices.
+  [join(RENDERER_DIR, "components/terminal/TerminalWorkspace.tsx")]: [],
+};
+const PROTECTED_STORE_USE = ["presentRequest", "approvePendingRequest", "setNotice", "setState"];
+
+/** Uses of the app-control store that would go around the gate or the dialog. */
+function findStoreBypasses(sources: Array<{ file: string; source: string }>): string[] {
+  return sources.flatMap(({ file, source }) => {
+    if (file === APP_CONTROL_STORE || !source.includes("app-control-store")) {
+      return [];
+    }
+    const allowed = STORE_USERS[file];
+    if (!allowed) {
+      return [`${file} imports the app-control store`];
+    }
+    return PROTECTED_STORE_USE.filter(
+      (name) => !allowed.includes(name) && new RegExp(`\\b${name}\\b`).test(source)
+    ).map((name) => `${file} uses ${name}`);
+  });
+}
 
 function listSourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
@@ -86,5 +118,27 @@ describe("app-control capability surface", () => {
       ({ file, source }) => !file.endsWith("/gate.ts") && directActions.test(source)
     );
     expect(offenders.map(({ file }) => file)).toEqual([]);
+  });
+
+  it("lets only the gate and the dialog use the store's request functions (#768)", () => {
+    expect(findStoreBypasses(readSources(listSourceFiles(RENDERER_DIR)))).toEqual([]);
+  });
+
+  it("notices a module that would go around the confirmation (#768)", () => {
+    const store = 'import { useAppControlStore } from "../store/app-control-store";\n';
+    const other = join(RENDERER_DIR, "hooks/useOther.ts");
+    const approve = `${store}useAppControlStore.getState().approvePendingRequest();`;
+    expect(findStoreBypasses([{ file: other, source: approve }])).toEqual([
+      `${other} imports the app-control store`,
+    ]);
+    // The gate asks and the dialog answers; neither may do the other's part.
+    expect(findStoreBypasses([{ file: GATE, source: approve }])).toEqual([
+      `${GATE} uses approvePendingRequest`,
+    ]);
+    const present = `${store}useAppControlStore.setState({ pending }); presentRequest(pending);`;
+    expect(findStoreBypasses([{ file: DIALOG, source: present }])).toEqual([
+      `${DIALOG} uses presentRequest`,
+      `${DIALOG} uses setState`,
+    ]);
   });
 });
