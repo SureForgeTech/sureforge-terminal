@@ -1139,7 +1139,11 @@ fn a_flood_of_output_stays_within_the_limit_per_window() {
 
     let emits = events.len() - before;
     let windows = elapsed.as_millis() as usize / NATIVE_OUTPUT_COALESCE_WINDOW_MS as usize;
-    assert!(emits > 0, "the flood should keep arriving");
+    // Holding back must not turn into stalling, so the flood has to keep coming.
+    assert!(
+        emits >= windows / 4,
+        "only {emits} emits in {windows} windows of output"
+    );
     assert!(
         emits <= windows + 2,
         "{emits} emits in {windows} windows of output"

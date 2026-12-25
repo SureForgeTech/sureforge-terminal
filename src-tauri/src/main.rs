@@ -125,7 +125,7 @@ const NATIVE_SESSION_READ_CHUNK_SIZE: usize = 4096;
 const NATIVE_SESSION_PROMPT_WINDOW_SIZE: usize = 512;
 /// #193: bound on the reader->loop hop for jump and external sessions.
 ///
-/// 16 x the 4 KiB read chunk is 64 KiB, two windows of PTY_OUTPUT_MAX_BYTES_PER_WINDOW.
+/// 16 x the 4 KiB read chunk is 64 KiB, one window of PTY_OUTPUT_MAX_BYTES_PER_WINDOW.
 /// Smaller would backpressure before the loop can assemble one normal batch;
 /// larger just holds more output without improving latency or ordering.
 const NATIVE_SESSION_EVENT_CHANNEL_CAPACITY: usize = 16;
@@ -167,9 +167,9 @@ const NATIVE_OUTPUT_COALESCE_WINDOW_MS: u64 = 12;
 /// is still drawn in one go.
 const NATIVE_OUTPUT_QUIET_SETTLE_MS: u64 = 2;
 /// The most output a PTY session passes on per coalescing window, about
-/// 2.7 MB/s. The loop leaves the rest in the bounded queue, which blocks the
+/// 5 MB/s. The loop leaves the rest in the bounded queue, which blocks the
 /// reader and slows the producer: the webview has no way to say it is behind.
-const PTY_OUTPUT_MAX_BYTES_PER_WINDOW: usize = 32 * 1024;
+const PTY_OUTPUT_MAX_BYTES_PER_WINDOW: usize = 64 * 1024;
 /// How often an idle PTY session checks whether its process has exited. Input,
 /// output and the end of output all wake the loop at once; only an exit that
 /// leaves the PTY open (a background process still holds it) needs this check.
@@ -2615,6 +2615,9 @@ fn run_pty_session<E: SessionEventSink>(
         }
 
         if let Some(flushed) = coalescer.poll_flush(Instant::now()) {
+            // There is room again. Go round once more before sleeping: with the
+            // queue full the reader is blocked, so nothing else would wake us.
+            did_work = true;
             emit_native_session_output(app, session_id, state, flushed);
         }
 
