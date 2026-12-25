@@ -1,1 +1,0 @@
-- [INTERNAL] Rewrite the README around requirements, installing and a first connection, and remove leftover working files (#775)

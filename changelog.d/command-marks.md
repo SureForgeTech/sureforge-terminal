@@ -1,1 +1,0 @@
-- [FEATURE] Mark where each shell command starts and ends, jump between commands, and flag a failed one (#756)

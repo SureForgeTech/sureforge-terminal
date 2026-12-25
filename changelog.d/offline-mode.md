@@ -1,1 +1,0 @@
-- [FEATURE] Add an Offline mode setting that stops update checks and downloads (#753)

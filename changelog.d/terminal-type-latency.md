@@ -1,1 +1,0 @@
-- [FIX] Show each typed character at once instead of after a built-in wait of about 25 ms, and let idle local tabs sleep (#777)

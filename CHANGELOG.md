@@ -27,6 +27,56 @@ a dated version section at release time.
 
 - None.
 
+## 0.6.0 — 2026-12-25
+
+### [FEATURE]
+
+- Let other apps ask Terminal to open, focus or badge a tab through `terminal-workspace://` links, with an off-by-default setting and a confirmation for every request (#765)
+- Mark where each shell command starts and ends, jump between commands, and flag a failed one (#756)
+- Add an Offline mode setting that stops update checks and downloads (#753)
+- Step through a runbook while keeping terminal output in view. (#719)
+- See which Sandbox agent session is waiting for your permission or answer, and go straight to it. (#723)
+- Open one exact Sandbox conversation from Agent sessions, resume it after a restart, and see the repository, branch and folder it reports. (#721)
+- Prepare, review, and copy a short handoff from a Sandbox agent tab. (#725)
+- Start the Mac app at a shell prompt, open another shell with ⌘T, and put the keyboard in a terminal as soon as it opens or comes to the front (#778)
+- Draw terminals with the graphics chip in the Mac app, with a setting to turn it off and an automatic fallback (#778)
+- Give the terminal more room: tabs and session actions share one slim row, the details panel starts closed, and open sessions come first in the sidebar (#778)
+- Improve accessible terminal tabs and Quick Connect (#684)
+- Add a tunnel directly from Tunnels using a connected SSH session. (#717)
+
+### [FIX]
+
+- Keep the welcome tip off host editor controls, focus the first field, and delay validation errors until interaction (#689)
+- Label terminal appearance, workspace backups, saved output masking, and the demo workspace more clearly in Settings. (#690)
+- Route Transfers Open terminal and Sessions Quick connect through the shared trust and sign-in check (#747)
+- Stop a failed launch-host selection from repeating the trust prompt on every tab change, and honor Quick connect New while a launch is pending (#747)
+- Open the documentation in your browser from the Help menu, which did nothing in the Mac app. (#684)
+- Check each host on the way through a jump host against its own saved key (#776)
+- Find a saved host key when an IP address can be written in more than one way, and ask a server with several keys for the saved kind (#776)
+- In the browser, keep the host keys that earlier versions recorded, and say what to do when the host-key list revokes a key (#776)
+- Keep saved hosts intact when a Quick Connect draft targets an existing host (#749)
+- Validate Quick Connect input, avoid duplicate saved hosts, and stop showing mock success without demo mode (#686, #687)
+- Remove the four Sandbox shortcuts from the sidebar and keep existing tabs accessible. (#750)
+- Handle spaces and special characters in SSH key and known-hosts file paths, and keep the host keys that earlier versions recorded (#773)
+- Improve snippets, file transfers and tunnels through a jump host (#773)
+- Treat host names as case-insensitive, and say what to change when an address, a saved host key or the host-key list is not usable (#773)
+- Know a server that uses a host certificate by the key inside it, so the terminal and file transfers, snippets and tunnels agree (#773)
+- Ask before opening a link clicked in terminal output, then open it in your browser. Clicking one did nothing in the Mac app. (#684)
+- Keep a tab working after a large paste into a program that is busy printing, which could freeze it for good (#779)
+- Show each typed character at once instead of after a built-in wait of about 25 ms, and let idle local tabs sleep (#777)
+- Label the remote host, show the remote path and download destination once, and group Transfers navigation apart from file actions (#722)
+- Stop a release script when it cannot read the release manifest (#774)
+- Register the `terminal-workspace://` link type in the packaged Mac app, so requests from other apps reach it (#782)
+
+### [INTERNAL]
+
+- Rewrite the README around requirements, installing and a first connection, and remove leftover working files (#775)
+- Let `npm run validate` and the release scripts run with the bash that macOS ships (#774)
+
+### [SECURITY]
+
+- Ask before a paste with control characters, an unprotected line break, or a broadcast reaches a terminal session (#755)
+
 ## 0.5.4 — 2026-12-19
 
 ### [FIX]

@@ -1,1 +1,0 @@
-- [FIX] Validate Quick Connect input, avoid duplicate saved hosts, and stop showing mock success without demo mode (#686, #687)

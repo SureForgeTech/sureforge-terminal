@@ -60,8 +60,7 @@ If SureForge Sandbox is installed for your macOS account, open **Local terminal*
 and start Sandbox using your installed `oss-lane` launcher. If a workspace is
 stopped, start it through Sandbox before reconnecting.
 
-**Agent sessions**, described next, is not in version 0.5.4. It comes with the
-next release.
+**Agent sessions**, described next, needs version 0.6.0 or later.
 
 With Sandbox installed, **Agent sessions** in the sidebar lists the OpenCode
 conversations inside it, with the repository, branch and folder each one

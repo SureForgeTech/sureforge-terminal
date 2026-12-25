@@ -1,1 +1,0 @@
-- [FEATURE] See which Sandbox agent session is waiting for your permission or answer, and go straight to it. (#723)
