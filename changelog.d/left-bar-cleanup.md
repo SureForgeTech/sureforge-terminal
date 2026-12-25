@@ -1,2 +1,0 @@
-- [FEATURE] The left bar holds open sessions, the tools and the hosts you pinned; Local Vault, Recent and Groups are gone from it (#785)
-- [FEATURE] Hosts has a search box at every window size, and can rename and remove groups; a renamed group keeps its shared settings (#785)
