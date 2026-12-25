@@ -12,7 +12,7 @@ use std::{
     process::{Command, Output, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
+        mpsc::{self, Receiver, TryRecvError},
         Arc, Condvar, Mutex, MutexGuard,
     },
     thread,
@@ -161,6 +161,15 @@ const NATIVE_SESSION_BUFFER_LIMIT: usize = 128;
 /// than by the producer's rate. Ordering and bytes are preserved (coalescing
 /// concatenates; it never drops).
 const NATIVE_OUTPUT_COALESCE_WINDOW_MS: u64 = 12;
+/// How long the first output after a quiet spell waits before it is emitted.
+/// It is long enough to gather the few reads one screen update arrives in, and
+/// short enough that a typed character appears without a visible delay. Output
+/// that keeps coming is still limited to one emit per coalescing window.
+const NATIVE_OUTPUT_QUIET_SETTLE_MS: u64 = 2;
+/// How often an idle PTY session checks whether its process has exited. Input,
+/// output and the end of output all wake the loop at once; only an exit that
+/// leaves the PTY open (a background process still holds it) needs this check.
+const PTY_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// How long a PTY session keeps reading after its process exits, so the tail
 /// of the output is not lost. Normally the PTY drains in milliseconds; the
 /// bound only matters when a background process keeps the PTY open.
@@ -252,8 +261,11 @@ impl Utf8StreamDecoder {
 /// sees a continuous stream rather than per-read fragments.
 struct OutputCoalescer {
     pending: Vec<u8>,
-    pending_since: Option<Instant>,
+    /// When the buffered bytes have to be emitted; `None` while nothing waits.
+    flush_due: Option<Instant>,
+    last_flush: Option<Instant>,
     window: Duration,
+    quiet_settle: Duration,
     max_bytes: usize,
     decoder: Utf8StreamDecoder,
 }
@@ -262,10 +274,25 @@ impl OutputCoalescer {
     fn new(window: Duration, max_bytes: usize) -> Self {
         Self {
             pending: Vec::new(),
-            pending_since: None,
+            flush_due: None,
+            last_flush: None,
             window,
+            quiet_settle: window,
             max_bytes,
             decoder: Utf8StreamDecoder::default(),
+        }
+    }
+
+    /// The coalescer of an interactive session: the first output after a quiet
+    /// spell leaves after a short settle, so a typed character is echoed at
+    /// once instead of waiting for the whole window.
+    fn interactive() -> Self {
+        Self {
+            quiet_settle: Duration::from_millis(NATIVE_OUTPUT_QUIET_SETTLE_MS),
+            ..Self::new(
+                Duration::from_millis(NATIVE_OUTPUT_COALESCE_WINDOW_MS),
+                NATIVE_OUTPUT_COALESCE_MAX_BYTES,
+            )
         }
     }
 
@@ -274,41 +301,44 @@ impl OutputCoalescer {
     fn push(&mut self, chunk: &[u8], now: Instant) -> Option<String> {
         // Not `pending.is_empty()`: the decoder may still hold a fragment from
         // the previous flush, and that fragment is not what opens a window.
-        if self.pending_since.is_none() {
-            self.pending_since = Some(now);
+        if self.flush_due.is_none() {
+            let settled = now + self.quiet_settle;
+            // Never sooner than one window after the previous emit, so a
+            // producer that keeps writing cannot raise the emit rate.
+            self.flush_due = Some(match self.last_flush {
+                Some(last_flush) => settled.max(last_flush + self.window),
+                None => settled,
+            });
         }
         self.pending.extend_from_slice(chunk);
         // Count held-back bytes too, so the threshold still bounds everything
         // buffered rather than just the part that happens to be decodable.
         if self.pending.len() + self.decoder.buffered_len() >= self.max_bytes {
-            self.flush()
+            self.flush(now)
         } else {
             None
         }
     }
 
-    /// Flush if the time window has elapsed since the first buffered byte.
-    /// Caps latency for a producer that streams continuously without pausing.
+    /// Flush if the buffered bytes are due. Caps latency for a producer that
+    /// streams continuously without pausing.
     fn poll_flush(&mut self, now: Instant) -> Option<String> {
-        match self.pending_since {
-            Some(since) if now.duration_since(since) >= self.window => self.flush(),
+        match self.flush_due {
+            Some(due) if now >= due => self.flush(now),
             _ => None,
         }
     }
 
     fn next_flush_in(&self, now: Instant) -> Option<Duration> {
-        self.pending_since.map(|since| {
-            self.window
-                .saturating_sub(now.saturating_duration_since(since))
-        })
+        self.flush_due.map(|due| due.saturating_duration_since(now))
     }
 
     /// Flush what decodes cleanly, keeping any truncated trailing character for
     /// the next chunk. Returns `None` when that leaves nothing to emit — a
     /// chunk consisting only of a partial character must not fire an empty
     /// event.
-    fn flush(&mut self) -> Option<String> {
-        self.pending_since = None;
+    fn flush(&mut self, now: Instant) -> Option<String> {
+        self.flush_due = None;
         if self.pending.is_empty() {
             return None;
         }
@@ -317,6 +347,7 @@ impl OutputCoalescer {
         if decoded.is_empty() {
             None
         } else {
+            self.last_flush = Some(now);
             Some(decoded)
         }
     }
@@ -325,7 +356,7 @@ impl OutputCoalescer {
     /// truncated character back — there is no next chunk, so holding it would
     /// silently drop the last bytes the program wrote.
     fn finish(&mut self) -> Option<String> {
-        let mut decoded = self.flush().unwrap_or_default();
+        let mut decoded = self.flush(Instant::now()).unwrap_or_default();
         decoded.push_str(&self.decoder.finish());
         if decoded.is_empty() {
             None
@@ -335,10 +366,18 @@ impl OutputCoalescer {
     }
 }
 
-fn native_session_idle_wait(coalescer: &OutputCoalescer) -> Duration {
+/// How long an idle PTY loop may sleep before it has something to do. Input and
+/// output wake it sooner. `ending` is set once the process has exited or its
+/// output has ended, when the bounded waits for the other one are running.
+fn native_session_idle_wait(coalescer: &OutputCoalescer, ending: bool) -> Duration {
+    let limit = if ending {
+        Duration::from_millis(NATIVE_SESSION_POLL_INTERVAL_MS)
+    } else {
+        PTY_EXIT_POLL_INTERVAL
+    };
     coalescer
         .next_flush_in(Instant::now())
-        .unwrap_or(Duration::from_millis(NATIVE_OUTPUT_COALESCE_WINDOW_MS))
+        .map_or(limit, |due| due.min(limit))
 }
 
 fn native_session_flush_deadline(coalescer: &OutputCoalescer) -> Option<Duration> {
@@ -1999,6 +2038,62 @@ impl JumpSessionEventSender for std::sync::mpsc::SyncSender<JumpSessionEvent> {
     }
 }
 
+/// Wakes a PTY session loop that is waiting for something to do. The slot holds
+/// one token: a second wake before the loop has looked adds nothing, because
+/// the loop drains everything queued each time it wakes. Whoever queues work
+/// does so first and wakes the loop second, so no work is left unseen.
+#[derive(Clone)]
+struct PtyLoopWaker(mpsc::SyncSender<()>);
+
+impl PtyLoopWaker {
+    fn pair() -> (Self, Receiver<()>) {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        (Self(sender), receiver)
+    }
+
+    fn wake(&self) {
+        let _ = self.0.try_send(());
+    }
+}
+
+/// The reader's end of a PTY session's output queue, which also wakes the loop
+/// so output is picked up when it arrives instead of at the next poll.
+struct WakingEventSender {
+    sender: mpsc::SyncSender<JumpSessionEvent>,
+    waker: PtyLoopWaker,
+}
+
+impl JumpSessionEventSender for WakingEventSender {
+    fn send_event(&self, event: JumpSessionEvent) -> Result<(), ()> {
+        let sent = self.sender.send_event(event);
+        self.waker.wake();
+        sent
+    }
+}
+
+/// Passes the UI's commands on to a PTY session loop and wakes it for each.
+/// Ends when the UI's side or the loop goes away; the loop then sees its
+/// command channel closed.
+fn spawn_pty_command_relay(
+    receiver: Receiver<NativeSessionCommand>,
+    waker: PtyLoopWaker,
+) -> Receiver<NativeSessionCommand> {
+    // One slot: the bounded queue in front of this relay stays the limit on
+    // how much input can wait for a session that is not taking any.
+    let (relay_sender, relay_receiver) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        for command in receiver {
+            if relay_sender.send(command).is_err() {
+                return;
+            }
+            waker.wake();
+        }
+        drop(relay_sender);
+        waker.wake();
+    });
+    relay_receiver
+}
+
 /// The bounded channel a live session loop reads from. Blocking the reader's
 /// send is the point: it stops draining the PTY, which pushes backpressure down
 /// to the remote producer instead of queueing its output in this process.
@@ -2164,7 +2259,7 @@ fn run_external_command_session_loop_with_spec<E, F>(
             &app,
             &session_id,
             &state,
-            &receiver,
+            receiver,
             PtySessionLaunch {
                 command,
                 exit_label,
@@ -2226,7 +2321,7 @@ fn run_jump_host_session_loop<E: SessionEventSink>(
             &app,
             &session_id,
             &state,
-            &receiver,
+            receiver,
             PtySessionLaunch {
                 command,
                 exit_label: "SSH session".to_string(),
@@ -2327,7 +2422,7 @@ fn run_pty_session<E: SessionEventSink>(
     app: &E,
     session_id: &str,
     state: &Arc<Mutex<NativeSessionState>>,
-    receiver: &Receiver<NativeSessionCommand>,
+    receiver: Receiver<NativeSessionCommand>,
     launch: PtySessionLaunch,
 ) -> Result<(), String> {
     let PtySessionLaunch {
@@ -2369,18 +2464,23 @@ fn run_pty_session<E: SessionEventSink>(
     // pushes backpressure to the remote producer — output is delayed, never
     // dropped.
     let (output_sender, output_receiver) = native_session_event_channel();
+    // `waker` stays alive for the whole loop, so the wait below can only end
+    // with a wake or a timeout.
+    let (waker, wake_receiver) = PtyLoopWaker::pair();
+    let output_sender = WakingEventSender {
+        sender: output_sender,
+        waker: waker.clone(),
+    };
 
     if always_answer_prompts || !prompt_responses.is_empty() {
         spawn_jump_session_reader(reader, writer.clone(), prompt_responses, output_sender);
     } else {
         spawn_local_session_reader(reader, output_sender);
     }
+    let receiver = spawn_pty_command_relay(receiver, waker.clone());
     set_native_session_connection_state(app, session_id, state, "connected");
 
-    let mut coalescer = OutputCoalescer::new(
-        Duration::from_millis(NATIVE_OUTPUT_COALESCE_WINDOW_MS),
-        NATIVE_OUTPUT_COALESCE_MAX_BYTES,
-    );
+    let mut coalescer = OutputCoalescer::interactive();
     let mut should_close = false;
     let mut reported_error = false;
     // Found in review of #483: the process's exit and the reader's end arrive
@@ -2503,37 +2603,11 @@ fn run_pty_session<E: SessionEventSink>(
         }
 
         if !did_work && !should_close {
-            match receiver.recv_timeout(native_session_idle_wait(&coalescer)) {
-                Ok(NativeSessionCommand::Close) => {
-                    closed_by_ui = true;
-                    should_close = true;
-                }
-                Ok(NativeSessionCommand::Input(input)) => {
-                    if let Err(error) = write_jump_session_input(&writer, &input)
-                        .or_else(|error| ignore_once_ending(error, exited_at, reader_done_at))
-                    {
-                        if let Some(flushed) = coalescer.finish() {
-                            emit_native_session_output(app, session_id, state, flushed);
-                        }
-                        return Err(error);
-                    }
-                }
-                Ok(NativeSessionCommand::Resize { cols, rows }) => {
-                    if let Err(error) = resize_jump_session_pty(&mut master, cols, rows)
-                        .or_else(|error| ignore_once_ending(error, exited_at, reader_done_at))
-                    {
-                        if let Some(flushed) = coalescer.finish() {
-                            emit_native_session_output(app, session_id, state, flushed);
-                        }
-                        return Err(error);
-                    }
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    closed_by_ui = true;
-                    should_close = true;
-                }
-            }
+            // Input, output and the UI going away all wake the loop, so an idle
+            // session sleeps instead of polling and a typed character does not
+            // wait for the next poll.
+            let ending = exited_at.is_some() || reader_done_at.is_some();
+            let _ = wake_receiver.recv_timeout(native_session_idle_wait(&coalescer, ending));
         }
     }
 
@@ -2558,6 +2632,7 @@ fn run_pty_session<E: SessionEventSink>(
     let _ = child.kill();
     let _ = child.wait();
     drop(master);
+    drop(waker);
 
     Ok(())
 }
@@ -2723,10 +2798,7 @@ fn run_native_session_loop(
     set_native_session_connection_state(&app, &session_id, &state, "connected");
 
     let mut buffer = [0u8; NATIVE_SESSION_READ_CHUNK_SIZE];
-    let mut coalescer = OutputCoalescer::new(
-        Duration::from_millis(NATIVE_OUTPUT_COALESCE_WINDOW_MS),
-        NATIVE_OUTPUT_COALESCE_MAX_BYTES,
-    );
+    let mut coalescer = OutputCoalescer::interactive();
 
     loop {
         let mut did_work = false;
@@ -6555,6 +6627,50 @@ mod tests {
         assert_eq!(c.push(b"89", t0), Some("123456789".to_string()));
         // Buffer is empty again after the size flush.
         assert!(c.finish().is_none());
+    }
+
+    #[test]
+    fn test_interactive_output_after_a_quiet_spell_leaves_at_once() {
+        // A typed character is echoed as one small write after nothing else.
+        // Holding it for the whole window is a delay the user feels on every key.
+        let settle = Duration::from_millis(NATIVE_OUTPUT_QUIET_SETTLE_MS);
+        let window = Duration::from_millis(NATIVE_OUTPUT_COALESCE_WINDOW_MS);
+        let mut c = OutputCoalescer::interactive();
+        let mut now = Instant::now();
+        for key in ["l", "s", " ", "-", "l"] {
+            assert!(c.push(key.as_bytes(), now).is_none());
+            assert_eq!(c.next_flush_in(now), Some(settle));
+            assert_eq!(c.poll_flush(now + settle), Some(key.to_string()));
+            assert_eq!(c.next_flush_in(now + settle), None);
+            now += settle + window;
+        }
+    }
+
+    #[test]
+    fn test_interactive_output_that_keeps_coming_is_emitted_once_per_window() {
+        // The short settle is for the first output only. A flood must stay at
+        // one emit per window, the cap the coalescer exists for.
+        let mut c = OutputCoalescer::interactive();
+        let t0 = Instant::now();
+        let mut emitted_at: Vec<u64> = Vec::new();
+        for ms in 0..=120 {
+            let now = t0 + Duration::from_millis(ms);
+            let pushed = c.push(b"y\n", now);
+            if pushed.or_else(|| c.poll_flush(now)).is_some() {
+                emitted_at.push(ms);
+            }
+        }
+        assert_eq!(emitted_at[0], NATIVE_OUTPUT_QUIET_SETTLE_MS);
+        for pair in emitted_at.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= NATIVE_OUTPUT_COALESCE_WINDOW_MS,
+                "emits closer than one window apart: {emitted_at:?}"
+            );
+        }
+        assert!(
+            emitted_at.len() >= 9,
+            "output must not stall: {emitted_at:?}"
+        );
     }
 
     #[test]

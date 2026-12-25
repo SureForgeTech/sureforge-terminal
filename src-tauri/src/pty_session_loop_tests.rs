@@ -1078,3 +1078,43 @@ fn external_loop_close_from_the_ui_reports_no_error() {
     assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
     assert_torn_down(&run);
 }
+
+/// The time from sending a key to its echo leaving the loop. The loop used to
+/// notice output only at its next 12 ms poll and then hold it for a 12 ms
+/// window, so no key could be echoed in under 24 ms. The fastest of several
+/// keys is compared, so a busy test machine cannot fail this.
+#[test]
+fn a_typed_key_is_echoed_without_waiting_for_a_poll() {
+    let run = start_external(
+        Ok(shell_spec(
+            "printf ready; exec cat",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("ready");
+
+    let mut fastest = LOOP_TIME_LIMIT;
+    for _ in 0..20 {
+        // A quiet spell first, as between two typed keys.
+        thread::sleep(Duration::from_millis(40));
+        let before = run.sink.output().len();
+        let sent = Instant::now();
+        run.send(NativeSessionCommand::Input("a".to_string()));
+        while run.sink.output().len() == before {
+            assert!(sent.elapsed() < LOOP_TIME_LIMIT, "the key was never echoed");
+            thread::sleep(Duration::from_micros(200));
+        }
+        fastest = fastest.min(sent.elapsed());
+    }
+    assert!(
+        fastest < Duration::from_millis(12),
+        "the fastest echo took {fastest:?}"
+    );
+
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert_torn_down(&run);
+}
