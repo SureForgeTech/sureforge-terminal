@@ -13,11 +13,11 @@ The Mac app starts at a shell prompt on your Mac, or with the tabs you had open.
 shell. To start on the host list instead, turn off **Open a terminal when the app starts** in
 Settings.
 
-Open a saved host from **Hosts**, the sidebar or the command palette (⌘K). **Show session details**,
-the last button beside the tabs, opens a panel with **Quick connect**, port forwards and the
-session's state. A tab that is not connected says so beside its name; if it reports an error, read
-the full message before retrying. Use **Add pane** to open another view in the current tab, or Quick
-connect to open another host.
+Open a saved host from **Hosts** or the command palette (⌘K). A host you star on **Hosts** also
+stays in the sidebar, under **Pinned**. **Show session details**, the last button beside the tabs,
+opens a panel with **Quick connect**, port forwards and the session's state. A tab that is not
+connected says so beside its name; if it reports an error, read the full message before retrying.
+Use **Add pane** to open another view in the current tab, or Quick connect to open another host.
 Broadcast is off by default: enable it only when you intend input to reach every participating
 session.
 
@@ -39,6 +39,14 @@ flowchart TD
 Terminals in the Mac app are drawn with the graphics chip, and switch to ordinary page text by
 themselves if it is not available. If text looks wrong, turn off **Draw terminals with the graphics
 chip** in Settings; open terminals follow at once.
+
+## Host Groups
+
+A group is the text in a host's **Group** field. To move a host, choose **Edit** on **Hosts**, open
+the advanced settings and pick or type another group. To rename or remove a group, show it with the
+group filter; **Rename group** and **Remove group** then appear beside the filter. Removing a group
+keeps its hosts, but they no longer get the settings the group shared with them. While other groups
+exist, **No group** in the filter lists the hosts without one.
 
 ## Command Marks
 

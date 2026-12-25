@@ -23,9 +23,9 @@ test.describe("keyboard cheatsheet (`?`)", () => {
     await expect(page.getByText("Confirm the primary action").first()).toBeVisible();
   });
 
-  test("? while typing in the sidebar search is ignored", async ({ page }) => {
+  test("? while typing in the host search is ignored", async ({ page }) => {
     await page.goto("/hosts");
-    const search = page.getByPlaceholder("Search the host inventory");
+    const search = page.getByRole("searchbox", { name: "Search hosts" });
     await search.click();
     await search.fill("");
     await page.keyboard.press("?");

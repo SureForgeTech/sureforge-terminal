@@ -54,7 +54,7 @@ describe("app store preferences", () => {
     useAppStore.getState().setSectionShortcutsEnabled(false);
     useAppStore.getState().setTerminalTheme("monokai");
     useAppStore.getState().openCommandPalette();
-    useAppStore.getState().setSidebarSearch("local");
+    useAppStore.getState().setHostSearch("local");
 
     const state = useAppStore.getState();
 
@@ -65,7 +65,7 @@ describe("app store preferences", () => {
     expect(state.vaultId).toBe("vault-imported");
     expect(state.lastAppliedSnapshotId).toBe("snapshot-imported");
     expect(state.commandPaletteOpen).toBe(true);
-    expect(state.sidebarSearch).toBe("local");
+    expect(state.hostSearch).toBe("local");
   });
 
   it("setTerminalTheme rejects an unknown name and falls back to the default", () => {

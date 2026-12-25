@@ -25,6 +25,9 @@ import {
 } from "../types/host";
 import { useVaultSyncStore } from "./vault-sync-store";
 
+/** The group filter that shows every host. Group names are trimmed, so none can equal it. */
+export const ALL_GROUPS = " all";
+
 interface HostFilters {
   query: string;
   activeGroup: string;
@@ -70,6 +73,8 @@ function normalizeHostRecord(host: HostRecord): HostRecord {
     hostKeyPolicy: (rest as HostRecord & { hostKeyPolicy?: HostKeyPolicy }).hostKeyPolicy ?? defaultHostKeyPolicy,
     agentForwarding: rest.agentForwarding ?? false,
     environment: normalizeEnvironment(rest.environment),
+    // An imported or older record can carry spaces the editor would have cut.
+    group: rest.group?.trim() ?? "",
     tags: normalizeTags(Array.isArray(rest.tags) ? rest.tags : []),
     jumpHostId:
       hostSupportsJumpHosts(rest.protocol ?? defaultHostProtocol) && rest.jumpHostId
@@ -326,7 +331,7 @@ export function applyHostFilters(hosts: HostRecord[], filters: HostFilters) {
         return false;
       }
 
-      if (filters.activeGroup !== "all" && host.group !== filters.activeGroup) {
+      if (filters.activeGroup !== ALL_GROUPS && host.group !== filters.activeGroup) {
         return false;
       }
 
@@ -399,16 +404,15 @@ interface HostsState {
   restoreKeyBindings: (privateKeyPath: string, bindings: HostKeyBinding[]) => void;
   /**
    * Rename a group across every host that currently belongs to it. Returns
-   * the number of hosts that were touched. P2-DM2: this is the inline-
-   * rename action invoked from `SidebarGroups`. No-op when `oldName` is
+   * the number of hosts that were touched. P2-DM2: invoked from
+   * the group actions on the Hosts page. No-op when `oldName` is
    * empty (the unbound state) or matches `newName`.
    */
   renameGroup: (oldName: string, newName: string) => number;
   /**
    * Drop a group by clearing `host.group` on every host that belongs to it.
    * Returns the number of hosts that were touched. P2-DM2: deleting a
-   * group does not delete any hosts — it only unbinds them so they fall
-   * into the "Ungrouped" bucket.
+   * group does not delete any hosts — it only leaves them without a group.
    */
   removeGroup: (groupName: string) => number;
   /**

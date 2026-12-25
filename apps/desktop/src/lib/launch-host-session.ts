@@ -118,7 +118,7 @@ export async function launchHostSession(
  * Publish a connect failure to the app shell.
  *
  * Every connect entry point — the hosts page, quick-connect, the sidebar's
- * local/pinned/recent lists, the command palette, and the first-run welcome
+ * local terminal button and pinned list, the command palette, and the first-run welcome
  * panel — funnels through `launchHostSession`, so reporting here is what
  * guarantees a failure reaches the screen no matter where it was raised.
  * The call sites still log to the console for debugging; they no longer have

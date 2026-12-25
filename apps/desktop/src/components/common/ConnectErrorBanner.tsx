@@ -6,7 +6,7 @@ import { useConnectErrorStore } from "../../store/connect-error-store";
 //
 // Mounted high in the app shell (next to the preview / demo banners) so the
 // message is visible no matter which surface started the connect: the hosts
-// page, the quick-connect box, the sidebar's pinned and recent lists, the
+// page, the quick-connect box, the sidebar's pinned list, the
 // command palette, or the first-run welcome panel.
 //
 // A failure the user has to act on also carries an ACTION — "Open host" —

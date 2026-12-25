@@ -4,16 +4,14 @@ import { launchHostSession } from "../../lib/launch-host-session";
 import { SIDEBAR_WIDTH } from "../../lib/panel-widths";
 import { PanelResizeHandle } from "./PanelResizeHandle";
 import { navigationItems } from "../../lib/navigation";
-import { selectMostRecentlyConnectedHosts } from "../../lib/recents";
-import { cn } from "../../lib/utils";
+import { cn, formatHostAddress } from "../../lib/utils";
 import { useAppStore } from "../../store/app-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useSandboxSessionsStore } from "../../store/sandbox-sessions-store";
 import { useSessionsStore } from "../../store/sessions-store";
+import { LOCAL_SHELL_HOST_ID } from "../../types/host";
 import { formatSessionConnectionState } from "../../types/session";
-import { SearchInput } from "../common/SearchInput";
 import { focusActiveTerminal } from "../terminal/focus-active-terminal";
-import { SidebarGroups } from "./SidebarGroups";
 import { SidebarSection } from "./SidebarSection";
 
 // #107: single-line source-list rows carry an SF-Symbol-style glyph plus
@@ -91,8 +89,6 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
   const navigate = useNavigate();
   const hosts = useHostsStore((state) => state.hosts);
   const ensureLocalShellHost = useHostsStore((state) => state.ensureLocalShellHost);
-  const sidebarSearch = useAppStore((state) => state.sidebarSearch);
-  const setSidebarSearch = useAppStore((state) => state.setSidebarSearch);
   const sidebarWidth = useAppStore((state) => state.sidebarWidth);
   const setSidebarWidth = useAppStore((state) => state.setSidebarWidth);
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
@@ -132,17 +128,14 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
     }
     navigate(`/sessions?tabId=${result.tabId}`);
   };
+  // The local shell has its own button at the top, so pinning it adds nothing here.
   const pinnedHosts = useMemo(
     () =>
       hosts
-        .filter((host) => host.favorite)
+        .filter((host) => host.favorite && host.id !== LOCAL_SHELL_HOST_ID)
         .sort((left, right) => left.label.localeCompare(right.label)),
     [hosts]
   );
-  // T06: Recent connections — top 5 by lastConnectedAt desc. Hosts
-  // that have never been connected are excluded so the panel only
-  // shows once the user has actually used the app.
-  const recentHosts = useMemo(() => selectMostRecentlyConnectedHosts(hosts, 5), [hosts]);
   const sessionRows = useMemo(
     () =>
       sessionTabs.map((tab) => {
@@ -211,10 +204,9 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
         </button>
       ) : null}
 
-      {/* #106: one scroll region for the whole source list (nav + sections).
-          `sidebar-scroll` scopes the section-hiding in the collapsed rail. */}
+      {/* #106: one scroll region for the whole source list (nav + sections). */}
       <div className="sidebar-scroll mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5">
-        {/* What is open comes first, then the tools, then the saved hosts. */}
+        {/* What is open comes first, then the tools, then the hosts pinned by hand. */}
         <SidebarSection title="Sessions">
           {sessionRows.length ? (
             sessionRows.map((session) => (
@@ -260,102 +252,30 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
           ))}
         </nav>
 
-        <div className="mt-3 border-t border-[var(--chrome-line)] pt-2">
-          <p className="tw-sidebar-title px-1.5">Local Vault</p>
-          <SearchInput
-            value={sidebarSearch}
-            onChange={setSidebarSearch}
-            placeholder="Search the host inventory"
-          />
-        </div>
-
-        {recentHosts.length > 0 ? (
-          <SidebarSection
-            title="Recent"
-            count={recentHosts.length}
-            regionLabel="Recent connections"
-          >
-            {recentHosts.map((host) => {
-              const existingTab = sessionTabs.find((tab) => tab.hostId === host.id);
-              return (
-                <button
-                  key={`recent-${host.id}`}
-                  type="button"
-                  title={`${host.username}@${host.hostname}:${host.port}`}
-                  onClick={async () => {
-                    if (existingTab) {
-                      selectSessionTab(existingTab.id);
-                      navigate(`/sessions?tabId=${existingTab.id}`);
-                      return;
-                    }
-                    const result = await launchHostSession(host);
-                    if (!result.ok || !result.tabId) {
-                      if (result.errorMessage) {
-                        console.warn(`[sidebar:recent] ${result.errorMessage}`);
-                      }
-                      return;
-                    }
-                    navigate(`/sessions?tabId=${result.tabId}`);
-                  }}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition",
-                    "tw-sidebar-link"
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium text-slate-100">
-                      {host.label}
-                    </span>
-                    <span className="mt-0.5 block truncate text-footnote text-slate-400">
-                      {host.hostname}
-                      {host.port && host.port !== 22 ? `:${host.port}` : ""}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </SidebarSection>
-        ) : null}
-
         {pinnedHosts.length > 0 ? (
-          <SidebarSection title="Pinned" count={pinnedHosts.length}>
-            {pinnedHosts.map((host) => {
-              return (
-                <button
-                  key={host.id}
-                  type="button"
-                  title={`${host.username}@${host.hostname}:${host.port}`}
-                  onClick={async () => {
-                    const result = await launchHostSession(host);
-                    if (!result.ok || !result.tabId) {
-                      if (result.errorMessage) {
-                        console.warn(`[sidebar] ${result.errorMessage}`);
-                      }
-                      return;
+          <SidebarSection title="Pinned">
+            {pinnedHosts.map((host) => (
+              <button
+                key={host.id}
+                type="button"
+                title={formatHostAddress(host)}
+                onClick={async () => {
+                  const result = await launchHostSession(host);
+                  if (!result.ok || !result.tabId) {
+                    if (result.errorMessage) {
+                      console.warn(`[sidebar] ${result.errorMessage}`);
                     }
-                    navigate(`/sessions?tabId=${result.tabId}`);
-                  }}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition",
-                    "tw-sidebar-link"
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium text-slate-100">
-                      {host.label}
-                    </span>
-                    <span className="mt-0.5 block truncate text-footnote text-slate-400">
-                      {host.hostname}
-                      {host.port && host.port !== 22 ? `:${host.port}` : ""}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
+                    return;
+                  }
+                  navigate(`/sessions?tabId=${result.tabId}`);
+                }}
+                className="tw-sidebar-link block w-full truncate rounded-control px-2 py-1 text-left text-callout"
+              >
+                {host.label}
+              </button>
+            ))}
           </SidebarSection>
         ) : null}
-
-        <SidebarGroups searchQuery={sidebarSearch} />
       </div>
     </aside>
   );

@@ -6,7 +6,7 @@ import { navigationItems } from "../../lib/navigation";
 import { scorePaletteMatch } from "../../lib/palette-score";
 import { selectMostRecentlyConnectedHosts, selectMostRecentlyRunSnippets } from "../../lib/recents";
 import { useAppStore } from "../../store/app-store";
-import { applyHostFilters, useHostsStore } from "../../store/hosts-store";
+import { ALL_GROUPS, applyHostFilters, useHostsStore } from "../../store/hosts-store";
 import { useCloseGuardStore } from "../../store/close-guard-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { useSnippetsStore } from "../../store/snippets-store";
@@ -30,7 +30,7 @@ export function useCommandPaletteRows() {
   const markSnippetRun = useSnippetsStore((state) => state.markSnippetRun);
   const setActiveTransferHost = useTransfersStore((state) => state.setActiveHost);
   const closeCommandPalette = useAppStore((state) => state.closeCommandPalette);
-  const setSidebarSearch = useAppStore((state) => state.setSidebarSearch);
+  const setHostSearch = useAppStore((state) => state.setHostSearch);
   const activeSessionTab = sessionTabs.find((tab) => tab.id === activeSessionTabId) ?? sessionTabs[0];
   const activeSessionPane = activeSessionTab
     ? sessionPanes[activeSessionTab.activePaneId]
@@ -81,7 +81,7 @@ export function useCommandPaletteRows() {
 
   const matchingHosts = applyHostFilters(hosts, {
     query: paletteQuery,
-    activeGroup: "all",
+    activeGroup: ALL_GROUPS,
     activeTag: "all",
     favoritesOnly: false,
   }).slice(0, 6);
@@ -116,7 +116,7 @@ export function useCommandPaletteRows() {
 
   const focusHost = (hostId: string) => {
     setPaletteQuery("");
-    setSidebarSearch("");
+    setHostSearch("");
     navigate(`/hosts?details=${encodeURIComponent(hostId)}`);
     closeCommandPalette();
   };
