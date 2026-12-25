@@ -6,7 +6,7 @@ import { navigationItems } from "../../lib/navigation";
 import { scorePaletteMatch } from "../../lib/palette-score";
 import { selectMostRecentlyConnectedHosts, selectMostRecentlyRunSnippets } from "../../lib/recents";
 import { useAppStore } from "../../store/app-store";
-import { applyHostFilters, useHostsStore } from "../../store/hosts-store";
+import { ALL_GROUPS, applyHostFilters, useHostsStore } from "../../store/hosts-store";
 import { useCloseGuardStore } from "../../store/close-guard-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { useSnippetsStore } from "../../store/snippets-store";
@@ -81,7 +81,7 @@ export function useCommandPaletteRows() {
 
   const matchingHosts = applyHostFilters(hosts, {
     query: paletteQuery,
-    activeGroup: "all",
+    activeGroup: ALL_GROUPS,
     activeTag: "all",
     favoritesOnly: false,
   }).slice(0, 6);

@@ -97,7 +97,7 @@ function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<Host
         <p role="status" className="mt-2 text-xs text-amber-200">
           “{trimmed}” already exists with {hostCount(joined)}. The two groups become one.
           {joinedHasSettings
-            ? ` All hosts in it get the shared settings of “${trimmed}”, such as a user name or jump host.`
+            ? ` Where a host sets none of its own, it gets the shared settings of “${trimmed}”, such as a user name or jump host.`
             : ""}
           {hasSettings ? ` The shared settings of “${group}” are dropped.` : ""}
         </p>

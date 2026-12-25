@@ -5,7 +5,7 @@ import { useListKeyboardNavigation } from "../hooks/useListKeyboardNavigation";
 import { describeHostRuntime, formatEnvironmentVariables, formatHostAddress, formatRelativeTime } from "../lib/utils";
 import { useAppStore } from "../store/app-store";
 import { useConnectionSecretsStore } from "../store/connection-secrets-store";
-import { createHostRecord, useHostsStore } from "../store/hosts-store";
+import { ALL_GROUPS, createHostRecord, useHostsStore } from "../store/hosts-store";
 import { deleteHostAndCascade, restoreHostDeletionLinks } from "../store/cascade-actions";
 import { useIdentitiesStore } from "../store/identities-store";
 import { resolveIdentityForHost } from "../lib/host-identity-resolver";
@@ -333,7 +333,7 @@ function quickConnectFormValues(target: QuickConnectTarget): HostFormValues {
 export function HostsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [groupFilter, setGroupFilter] = useState("all");
+  const [groupFilter, setGroupFilter] = useState(ALL_GROUPS);
   const [groupAction, setGroupAction] = useState<HostGroupAction | null>(null);
   const [activeTag, setActiveTag] = useState("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -410,7 +410,7 @@ export function HostsPage() {
   };
 
   const resetFilters = () => {
-    setGroupFilter("all");
+    setGroupFilter(ALL_GROUPS);
     setActiveTag("all");
     setFavoritesOnly(false);
     setQuery("");
@@ -1011,7 +1011,7 @@ export function HostsPage() {
         action={groupAction}
         onClose={() => setGroupAction(null)}
         onRenamed={setGroupFilter}
-        onRemoved={() => setGroupFilter("all")}
+        onRemoved={() => setGroupFilter(ALL_GROUPS)}
       />
 
       <SshImportReportDialog report={importReport} onClose={() => setImportReport(null)} />

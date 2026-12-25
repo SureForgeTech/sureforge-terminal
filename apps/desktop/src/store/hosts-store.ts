@@ -25,6 +25,9 @@ import {
 } from "../types/host";
 import { useVaultSyncStore } from "./vault-sync-store";
 
+/** The group filter that shows every host. Group names are trimmed, so none can equal it. */
+export const ALL_GROUPS = " all";
+
 interface HostFilters {
   query: string;
   activeGroup: string;
@@ -326,7 +329,7 @@ export function applyHostFilters(hosts: HostRecord[], filters: HostFilters) {
         return false;
       }
 
-      if (filters.activeGroup !== "all" && host.group !== filters.activeGroup) {
+      if (filters.activeGroup !== ALL_GROUPS && host.group !== filters.activeGroup) {
         return false;
       }
 

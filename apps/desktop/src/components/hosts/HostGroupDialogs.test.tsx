@@ -46,7 +46,7 @@ it("says when the new name joins another group, whose defaults stay as they are"
   const { submit } = renameTo("Other");
   const warning = screen.getByRole("status").textContent;
   expect(warning).toContain("The two groups become one.");
-  expect(warning).toContain("All hosts in it get the shared settings of “Other”");
+  expect(warning).toContain("Where a host sets none of its own, it gets the shared settings of “Other”");
   expect(warning).toContain("The shared settings of “Old” are dropped.");
   submit();
 

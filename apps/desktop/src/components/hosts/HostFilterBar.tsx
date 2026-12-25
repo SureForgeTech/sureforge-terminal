@@ -1,3 +1,5 @@
+import { ALL_GROUPS } from "../../store/hosts-store";
+
 /** The group picker, for putting focus back on it. */
 export const HOST_GROUP_FILTER_ID = "host-group-filter";
 
@@ -75,7 +77,7 @@ export function HostFilterBar({
         onChange={(event) => onGroupChange(event.target.value)}
         className={selectClass}
       >
-        <option value="all">All groups</option>
+        <option value={ALL_GROUPS}>All groups</option>
         {groups.map((group) => (
           <option key={group} value={group}>
             {group}
@@ -83,7 +85,7 @@ export function HostFilterBar({
         ))}
         {hasUngrouped ? <option value="">No group</option> : null}
       </select>
-      {activeGroup && activeGroup !== "all" ? (
+      {activeGroup && activeGroup !== ALL_GROUPS ? (
         <>
           <button
             type="button"

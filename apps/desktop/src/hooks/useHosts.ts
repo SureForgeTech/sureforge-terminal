@@ -1,5 +1,6 @@
 import { useAppStore } from "../store/app-store";
 import {
+  ALL_GROUPS,
   applyHostFilters,
   collectHostGroups,
   collectHostTags,
@@ -23,7 +24,7 @@ export function useHosts(filters: ActiveHostFilters) {
   const activeGroup =
     groups.includes(filters.activeGroup) || (filters.activeGroup === "" && hasUngrouped)
       ? filters.activeGroup
-      : "all";
+      : ALL_GROUPS;
 
   return {
     activeGroup,

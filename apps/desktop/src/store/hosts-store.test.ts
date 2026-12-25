@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { useGroupSettingsStore } from "./group-settings-store";
 import { defaultHostKeyPolicy, defaultHostProtocol, emptyHostFormValues, sampleHosts } from "../types/host";
 import {
+  ALL_GROUPS,
   applyHostFilters,
   createHostRecord,
   deleteHostFromCollection,
@@ -152,7 +153,7 @@ describe("hosts store helpers", () => {
 
     const favoriteOnly = applyHostFilters(sampleHosts, {
       query: "",
-      activeGroup: "all",
+      activeGroup: ALL_GROUPS,
       activeTag: "all",
       favoritesOnly: true,
     });

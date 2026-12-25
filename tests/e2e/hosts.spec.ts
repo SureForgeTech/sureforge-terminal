@@ -134,6 +134,11 @@ test.describe("hosts page", () => {
     await page.getByRole("button", { name: "Rename group" }).click();
     const name = page.getByRole("dialog", { name: "Rename group" }).getByRole("textbox", { name: "Group name" });
     await expect(name).toBeFocused();
+    // "all" is a name like any other, not the "All groups" choice.
+    await name.fill("all");
+    await name.press("Enter");
+    await expect(rows).toHaveCount(grouped);
+    await page.getByRole("button", { name: "Rename group" }).click();
     await name.fill("Acme / Live");
     await name.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -143,7 +148,7 @@ test.describe("hosts page", () => {
 
     await page.getByRole("button", { name: "Remove group" }).click();
     await page.getByRole("dialog", { name: "Remove group" }).getByRole("button", { name: "Remove group" }).click();
-    await expect(filter).toHaveValue("all");
+    await expect(filter.locator("option:checked")).toHaveText("All groups");
     await expect(filter).toBeFocused();
     await expect(rows).toHaveCount(4);
     await filter.selectOption({ label: "No group" });
