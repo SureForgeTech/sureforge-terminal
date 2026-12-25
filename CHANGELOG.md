@@ -66,6 +66,7 @@ a dated version section at release time.
 - Show each typed character at once instead of after a built-in wait of about 25 ms, and let idle local tabs sleep (#777)
 - Label the remote host, show the remote path and download destination once, and group Transfers navigation apart from file actions (#722)
 - Stop a release script when it cannot read the release manifest (#774)
+- Register the `terminal-workspace://` link type in the packaged Mac app, so requests from other apps reach it (#782)
 
 ### [INTERNAL]
 
