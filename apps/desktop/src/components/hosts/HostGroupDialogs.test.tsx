@@ -44,13 +44,20 @@ it("renames every host in the group and keeps the group's defaults", () => {
 it("says when the new name joins another group, whose defaults stay as they are", () => {
   useGroupSettingsStore.getState().setGroupSettings("Other", { username: "ops" });
   const { submit } = renameTo("Other");
-  expect(screen.getByRole("status").textContent).toContain(
-    "The two groups become one. The shared settings of “Old” are dropped."
-  );
+  const warning = screen.getByRole("status").textContent;
+  expect(warning).toContain("The two groups become one.");
+  expect(warning).toContain("All hosts in it get the shared settings of “Other”");
+  expect(warning).toContain("The shared settings of “Old” are dropped.");
   submit();
 
   expect(groupSizes()).toEqual({ Other: sampleHosts.length });
   expect(useGroupSettingsStore.getState().groupSettings).toEqual({ Other: { username: "ops" } });
+});
+
+it("does not warn about a group whose stored settings are blank", () => {
+  useGroupSettingsStore.setState({ groupSettings: { Old: { username: " ", environment: {} }, Other: {} } });
+  renameTo("Other");
+  expect(screen.getByRole("status").textContent).not.toContain("shared settings");
 });
 
 it("does not pick up settings left behind under the new name", () => {

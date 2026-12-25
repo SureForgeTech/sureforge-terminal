@@ -24,6 +24,15 @@ interface HostGroupDialogsProps {
 
 const FORM_ID = "rename-host-group";
 
+/** Whether the group shares anything with its hosts. Saving a blank form in Settings stores an empty record. */
+function useHasSharedSettings(group: string) {
+  return useGroupSettingsStore((state) =>
+    Object.values(state.groupSettings[group] ?? {}).some((value) =>
+      typeof value === "string" ? value.trim() : value && Object.keys(value).length > 0
+    )
+  );
+}
+
 function hostCount(count: number) {
   return `${count} host${count === 1 ? "" : "s"}`;
 }
@@ -55,7 +64,8 @@ function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<Host
   const joined = useHostsStore((state) =>
     trimmed === group ? 0 : state.hosts.filter((host) => host.group === trimmed).length
   );
-  const hasSettings = useGroupSettingsStore((state) => Boolean(state.groupSettings[group]));
+  const hasSettings = useHasSharedSettings(group);
+  const joinedHasSettings = useHasSharedSettings(trimmed);
 
   return (
     <form
@@ -86,6 +96,9 @@ function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<Host
       {trimmed && joined > 0 ? (
         <p role="status" className="mt-2 text-xs text-amber-200">
           “{trimmed}” already exists with {hostCount(joined)}. The two groups become one.
+          {joinedHasSettings
+            ? ` All hosts in it get the shared settings of “${trimmed}”, such as a user name or jump host.`
+            : ""}
           {hasSettings ? ` The shared settings of “${group}” are dropped.` : ""}
         </p>
       ) : null}
@@ -96,7 +109,7 @@ function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<Host
 export function HostGroupDialogs({ action, onClose, onRenamed, onRemoved }: HostGroupDialogsProps) {
   const group = action?.group ?? "";
   const count = useHostsStore((state) => state.hosts.filter((host) => host.group === group).length);
-  const hasSettings = useGroupSettingsStore((state) => Boolean(state.groupSettings[group]));
+  const hasSettings = useHasSharedSettings(group);
 
   return (
     <>
