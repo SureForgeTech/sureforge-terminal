@@ -1,0 +1,1 @@
+- [FIX] Register the `terminal-workspace://` link type in the packaged Mac app, so requests from other apps reach it (#782)
