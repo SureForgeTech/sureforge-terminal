@@ -1,0 +1,1 @@
+- [FIX] Keep a tab working after a large paste into a program that is busy printing, which could freeze it for good (#779)

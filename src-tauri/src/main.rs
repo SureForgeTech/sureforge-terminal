@@ -11,9 +11,9 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, TryRecvError},
-        Arc, Condvar, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -137,7 +137,9 @@ const NATIVE_SESSION_EVENT_CHANNEL_CAPACITY: usize = 16;
 /// and an xterm paste arrives as ONE event rather than one per character. The
 /// loops drain with an inner try_recv until empty, so they consume faster than
 /// this fills. A full queue therefore means the session is genuinely stalled,
-/// not merely busy, and more buffering would only postpone saying so.
+/// not merely busy, and more buffering would only postpone saying so. A PTY
+/// session passes input on to a queue of its own, bounded by
+/// PTY_INPUT_BACKLOG_MAX_BYTES.
 const NATIVE_SESSION_COMMAND_CHANNEL_CAPACITY: usize = 32;
 const NATIVE_SESSION_POLL_INTERVAL_MS: u64 = 10;
 /// Max time app quit waits for native session loops to observe a queued Close,
@@ -2094,7 +2096,7 @@ fn spawn_pty_command_relay(
     waker: PtyLoopWaker,
 ) -> Receiver<NativeSessionCommand> {
     // One slot: the bounded queue in front of this relay stays the limit on
-    // how much input can wait for a session that is not taking any.
+    // commands the loop has not taken yet.
     let (relay_sender, relay_receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
         for command in receiver {
@@ -2107,6 +2109,79 @@ fn spawn_pty_command_relay(
         waker.wake();
     });
     relay_receiver
+}
+
+/// Input waiting for a program that is not reading it. More than any real paste;
+/// past it the session ends with an explanation instead of growing without end.
+const PTY_INPUT_BACKLOG_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// Takes a PTY session's input at once and leaves the writing to a thread.
+///
+/// A write to a PTY blocks while the program is not reading. The session loop
+/// must not wait for it: the program may itself be waiting for the loop to take
+/// its output, and then neither moves again. A paste of 12 KB into a program
+/// that was printing was enough.
+struct PtyInputQueue {
+    sender: mpsc::Sender<Vec<u8>>,
+    state: Arc<PtyInputState>,
+}
+
+#[derive(Default)]
+struct PtyInputState {
+    queued_bytes: AtomicUsize,
+    failure: OnceLock<String>,
+}
+
+impl PtyInputQueue {
+    fn spawn(mut writer: Box<dyn Write + Send>) -> Self {
+        let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+        let state = Arc::new(PtyInputState::default());
+        {
+            let state = state.clone();
+            // Ends when the session's queue closes or a write fails. Where the
+            // system does not fail a write whose program is gone (Linux), a
+            // thread that was in one stays there with its terminal.
+            thread::spawn(move || {
+                for input in receiver {
+                    for part in input.chunks(NATIVE_SESSION_READ_CHUNK_SIZE) {
+                        let written = writer.write_all(part).and_then(|()| writer.flush());
+                        state.queued_bytes.fetch_sub(part.len(), Ordering::Relaxed);
+                        if let Err(error) = written {
+                            let _ = state.failure.set(error.to_string());
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+        Self { sender, state }
+    }
+}
+
+impl Write for PtyInputQueue {
+    /// Queues the input. A failed write is reported to the next one.
+    fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        if let Some(failure) = self.state.failure.get() {
+            return Err(io::Error::other(failure.clone()));
+        }
+        if self.state.queued_bytes.load(Ordering::Relaxed) >= PTY_INPUT_BACKLOG_MAX_BYTES {
+            return Err(io::Error::other(
+                "Too much input is waiting for the program in this session.",
+            ));
+        }
+        self.state
+            .queued_bytes
+            .fetch_add(input.len(), Ordering::Relaxed);
+        self.sender.send(input.to_vec()).map_err(|_| {
+            let failure = self.state.failure.get().cloned();
+            io::Error::other(failure.unwrap_or_else(|| "The session's input is closed.".into()))
+        })?;
+        Ok(input.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The bounded channel a live session loop reads from. Blocking the reader's
@@ -2430,6 +2505,18 @@ fn pty_session_end_failure(
     }
 }
 
+/// Ends a PTY session's process, so none is left running behind a closed tab.
+/// The reader may be blocked on a full queue. It goes first: macOS keeps an
+/// exiting process waiting until its terminal output has been read.
+fn end_pty_process(
+    output_receiver: Receiver<JumpSessionEvent>,
+    child: &mut (dyn Child + Send + Sync),
+) {
+    drop(output_receiver);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Runs one PTY session until the process exits, the reader ends or the UI
 /// closes it. `Err` is a failure the caller reports through
 /// `finish_pty_session`; errors seen while running are emitted here.
@@ -2462,11 +2549,12 @@ fn run_pty_session<E: SessionEventSink>(
         .map_err(|error| error.to_string())?;
     drop(pair.slave);
 
-    let writer = Arc::new(Mutex::new(
+    let input_queue = PtyInputQueue::spawn(
         pair.master
             .take_writer()
             .map_err(|error| error.to_string())?,
-    ));
+    );
+    let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(input_queue)));
     let reader = pair
         .master
         .try_clone_reader()
@@ -2530,6 +2618,7 @@ fn run_pty_session<E: SessionEventSink>(
                         if let Some(flushed) = coalescer.finish() {
                             emit_native_session_output(app, session_id, state, flushed);
                         }
+                        end_pty_process(output_receiver, child.as_mut());
                         return Err(error);
                     }
                 }
@@ -2541,6 +2630,7 @@ fn run_pty_session<E: SessionEventSink>(
                         if let Some(flushed) = coalescer.finish() {
                             emit_native_session_output(app, session_id, state, flushed);
                         }
+                        end_pty_process(output_receiver, child.as_mut());
                         return Err(error);
                     }
                 }
@@ -2648,11 +2738,7 @@ fn run_pty_session<E: SessionEventSink>(
         }
     }
 
-    // The reader may be blocked on a full queue. Let it go first: macOS keeps an
-    // exiting process waiting until its terminal output has been read.
-    drop(output_receiver);
-    let _ = child.kill();
-    let _ = child.wait();
+    end_pty_process(output_receiver, child.as_mut());
     drop(master);
     drop(waker);
 

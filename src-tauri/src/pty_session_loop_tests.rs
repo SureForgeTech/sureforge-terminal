@@ -1177,3 +1177,142 @@ fn closing_during_a_flood_ends_the_session() {
         assert_torn_down(&run);
     }
 }
+
+/// A paste into a program that is printing and not reading must neither stall
+/// the session nor lose a byte: the loop has to keep taking the output, or the
+/// program never gets to reading its input.
+#[test]
+fn a_large_paste_during_heavy_output_arrives_whole() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf ready; yes | head -c 2000000; \
+             printf 'read:'; head -c 200000 | wc -c; sleep 30",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("ready");
+    run.send(NativeSessionCommand::Input("z".repeat(200_000)));
+    run.sink.wait_for_output("read:");
+    run.sink.wait_for_output("200000");
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert!(run.sink.errors().is_empty(), "{:?}", run.sink.errors());
+    assert_torn_down(&run);
+}
+
+/// Closing the tab works even while the program never reads what was pasted.
+#[test]
+fn closing_ends_a_session_whose_program_ignores_a_large_paste() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf ready; exec yes",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output("ready");
+    run.send(NativeSessionCommand::Input("z".repeat(200_000)));
+    thread::sleep(Duration::from_millis(200));
+    run.send(NativeSessionCommand::Close);
+    run.finish();
+    assert_torn_down(&run);
+}
+
+/// Input goes out in order and whole, and a failed write is told to the next.
+#[test]
+fn queued_input_keeps_its_order_and_reports_a_failed_write() {
+    struct Program {
+        received: Arc<Mutex<Vec<u8>>>,
+        limit: usize,
+    }
+    impl Write for Program {
+        fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+            let mut received = self.received.lock_recover();
+            if received.len() + input.len() > self.limit {
+                return Err(io::Error::other("the program is gone"));
+            }
+            received.extend_from_slice(input);
+            Ok(input.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let expected: Vec<u8> = (0..20_000)
+        .flat_map(|index| format!("{index};").into_bytes())
+        .collect();
+    let mut queue = PtyInputQueue::spawn(Box::new(Program {
+        received: received.clone(),
+        limit: expected.len(),
+    }));
+    for part in expected.chunks(7_001) {
+        queue
+            .write_all(part)
+            .expect("the queue takes input at once");
+    }
+    let deadline = Instant::now() + LOOP_TIME_LIMIT;
+    while received.lock_recover().len() < expected.len() {
+        assert!(Instant::now() < deadline, "the input never arrived");
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        *received.lock_recover() == expected,
+        "the input changed on the way"
+    );
+
+    let error = loop {
+        if let Err(error) = queue.write_all(b"x") {
+            break error;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the failed write was never reported"
+        );
+        thread::sleep(Duration::from_millis(2));
+    };
+    assert_eq!(error.to_string(), "the program is gone");
+}
+
+/// Input past the limit ends the session, and its process with it.
+#[test]
+fn too_much_waiting_input_ends_the_session_and_its_process() {
+    let run = start_external(
+        Ok(shell_spec(
+            "stty raw -echo; printf 'pid:%s;' $$; exec sleep 60",
+            "Local shell",
+            Vec::new(),
+            None,
+        )),
+        None,
+    );
+    run.sink.wait_for_output(";");
+    let output = run.sink.output();
+    let pid = output
+        .split("pid:")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .expect("the script prints its process id")
+        .to_string();
+    run.send(NativeSessionCommand::Input(
+        "z".repeat(PTY_INPUT_BACKLOG_MAX_BYTES + 100_000),
+    ));
+    run.send(NativeSessionCommand::Input("z".to_string()));
+    run.finish();
+    assert_eq!(
+        run.sink.errors(),
+        vec!["Too much input is waiting for the program in this session.".to_string()]
+    );
+    let alive = Command::new("kill")
+        .args(["-0", &pid])
+        .stderr(Stdio::null())
+        .status()
+        .expect("kill should run")
+        .success();
+    assert!(!alive, "process {pid} is still running");
+}
