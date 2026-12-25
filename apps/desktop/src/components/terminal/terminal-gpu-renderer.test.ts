@@ -45,7 +45,9 @@ function setup({ failsToStart = false } = {}) {
 describe("createTerminalGpuRenderer", () => {
   beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      getExtension: () => null,
+    } as unknown as RenderingContext);
   });
 
   it("starts when it is wanted and asks for a new fit", async () => {
@@ -90,7 +92,19 @@ describe("createTerminalGpuRenderer", () => {
     expect(closed.addons).toHaveLength(0);
   });
 
-  it("keeps the page renderer for good when the graphics chip cannot be used", async () => {
+  it("never creates the addon without WebGL2, which would leave its timer running", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const { addons, onRendererChange, renderer } = setup();
+    renderer.setWanted(true);
+    await settle();
+    renderer.setWanted(false);
+    renderer.setWanted(true);
+    await settle();
+    expect(addons).toHaveLength(0);
+    expect(onRendererChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the page renderer for good when the addon cannot start", async () => {
     const { addons, onRendererChange, renderer, screen } = setup({ failsToStart: true });
     renderer.setWanted(true);
     await settle();

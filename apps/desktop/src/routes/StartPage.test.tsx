@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isTauriRuntime } from "../lib/backend-runtime";
 import { launchHostSession } from "../lib/launch-host-session";
 import { useAppStore } from "../store/app-store";
+import { useHostsStore } from "../store/hosts-store";
 import { useSessionsStore } from "../store/sessions-store";
 import { createLocalShellHostRecord } from "../types/host";
 import { createSessionPane, createSessionTab } from "../types/session";
@@ -22,6 +23,7 @@ beforeEach(() => {
   vi.mocked(isTauriRuntime).mockReturnValue(true);
   vi.mocked(launchHostSession).mockReset().mockResolvedValue({ ok: true, tabId: "first" });
   useAppStore.setState({ demoModeEnabled: false, openTerminalOnLaunch: true });
+  useHostsStore.setState({ hosts: [] });
   useSessionsStore.setState({ tabs: [], panes: {}, activeTabId: undefined });
 });
 afterEach(cleanup);
@@ -57,6 +59,7 @@ it("goes back to the open tabs, with a shell in the front one, instead of adding
   expect(await screen.findByText("Sessions page")).toBeTruthy();
   expect(launchHostSession).not.toHaveBeenCalled();
   expect(useSessionsStore.getState().panes[pane.id]?.reconnectOnRestore).toBe(true);
+  expect(useHostsStore.getState().hosts.map(({ id }) => id)).toEqual([host.id]);
 });
 
 it("shows the host list when the shell cannot open", async () => {

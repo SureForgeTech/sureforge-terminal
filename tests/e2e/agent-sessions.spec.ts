@@ -35,6 +35,8 @@ async function stubSandbox(page: import("@playwright/test").Page) {
             case "plugin:event|listen":
               if (args?.event === streamEventName) stream = args.handler;
               return args?.handler;
+            case "terminal_workspace_protocol_runtime_status":
+              return { available: true, protocol: "localShell", message: "Local shell available." };
             case "terminal_workspace_sandbox_installed":
               return true;
             case "terminal_workspace_sandbox_sessions":

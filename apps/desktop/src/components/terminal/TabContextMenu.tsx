@@ -37,6 +37,21 @@ export function TabContextMenu({
 }: TabContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
+  // The menu takes the keyboard while it is open, so its keys do not go to the
+  // terminal, and gives it back unless something else took it.
+  useEffect(() => {
+    if (!payload) {
+      return;
+    }
+    const previous = document.activeElement;
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    return () => {
+      if (document.activeElement === document.body && previous instanceof HTMLElement) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [payload]);
+
   // Close on Esc.
   useEffect(() => {
     if (!payload) {
@@ -124,7 +139,7 @@ export function TabContextMenu({
           type="button"
           role="menuitem"
           onClick={item.onClick}
-          className="block w-full px-3 py-1.5 text-left text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white"
+          className="block w-full px-3 py-1.5 text-left text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white focus-visible:bg-slate-800 focus-visible:text-white focus-visible:outline-none"
         >
           {item.label}
         </button>

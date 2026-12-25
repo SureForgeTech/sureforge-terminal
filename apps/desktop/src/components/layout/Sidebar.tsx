@@ -12,6 +12,7 @@ import { useSandboxSessionsStore } from "../../store/sandbox-sessions-store";
 import { useSessionsStore } from "../../store/sessions-store";
 import { formatSessionConnectionState } from "../../types/session";
 import { SearchInput } from "../common/SearchInput";
+import { focusActiveTerminal } from "../terminal/focus-active-terminal";
 import { SidebarGroups } from "./SidebarGroups";
 import { SidebarSection } from "./SidebarSection";
 
@@ -104,6 +105,13 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
   const sandboxInstalled = useSandboxSessionsStore((state) => state.installed);
   const setAgentSessionsOpen = useSandboxSessionsStore((state) => state.setListOpen);
 
+  // Picking a session is asking to type in it, also when it is already in front.
+  const showSession = (tabId: string) => {
+    selectSessionTab(tabId);
+    navigate(`/sessions?tabId=${tabId}`, { replace: location.pathname.startsWith("/sessions") });
+    window.requestAnimationFrame(focusActiveTerminal);
+  };
+
   // T01: one-click Local Terminal quick-launch. Ensures the canonical
   // local-shell host record exists, then routes to (or reuses) its
   // session. If a local-shell tab is already open, focus that tab
@@ -112,8 +120,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
     const localShell = ensureLocalShellHost();
     const existingTab = sessionTabs.find((tab) => tab.hostId === localShell.id);
     if (existingTab) {
-      selectSessionTab(existingTab.id);
-      navigate(`/sessions?tabId=${existingTab.id}`);
+      showSession(existingTab.id);
       return;
     }
     const result = await launchHostSession(localShell);
@@ -214,14 +221,7 @@ export function Sidebar({ hidden, onHide }: { hidden: boolean; onHide: () => voi
               <button
                 key={session.tabId}
                 type="button"
-                onClick={() => {
-                  selectSessionTab(session.tabId);
-                  if (!location.pathname.startsWith("/sessions")) {
-                    navigate(`/sessions?tabId=${session.tabId}`);
-                  } else {
-                    navigate(`/sessions?tabId=${session.tabId}`, { replace: true });
-                  }
-                }}
+                onClick={() => showSession(session.tabId)}
                 className={cn(
                   "flex w-full items-center gap-2 rounded-control px-2 py-1 text-left",
                   session.active && location.pathname === "/sessions" ? "tw-sidebar-selected" : "tw-sidebar-link"

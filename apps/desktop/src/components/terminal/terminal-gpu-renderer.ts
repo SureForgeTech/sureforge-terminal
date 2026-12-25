@@ -36,6 +36,16 @@ export function preloadTerminalGpuRenderer() {
 }
 
 /**
+ * The addon starts its cursor timer before it asks for WebGL2 and never stops
+ * it when there is none, so ask first.
+ */
+function hasWebgl2() {
+  const context = document.createElement("canvas").getContext("webgl2");
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+  return Boolean(context);
+}
+
+/**
  * Draws a terminal with the graphics chip instead of one page element per run
  * of text.
  *
@@ -53,6 +63,7 @@ export function createTerminalGpuRenderer(
   let disposed = false;
   let unavailable = false;
   let losses = 0;
+  let supported: boolean | undefined;
 
   const canvasesInUse = () =>
     Array.from(terminal.element?.querySelectorAll<HTMLCanvasElement>(".xterm-screen > canvas") ?? []);
@@ -77,6 +88,12 @@ export function createTerminalGpuRenderer(
 
   const start = (Addon: new () => GpuAddon) => {
     if (addon || disposed || !wanted || unavailable) return;
+    supported ??= hasWebgl2();
+    if (!supported) {
+      unavailable = true;
+      console.warn("[terminal] drawing without the graphics chip: WebGL2 is not available");
+      return;
+    }
     let next: GpuAddon | undefined;
     try {
       next = new Addon();

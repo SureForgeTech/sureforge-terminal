@@ -20,7 +20,7 @@ function OpenTerminal() {
   const navigate = useNavigate();
   useEffect(() => {
     let cancelled = false;
-    preloadTerminalGpuRenderer();
+    if (useAppStore.getState().terminalGpuRendering) preloadTerminalGpuRenderer();
     openStartTerminal().then(
       (path) => {
         if (!cancelled) navigate(path, { replace: true });

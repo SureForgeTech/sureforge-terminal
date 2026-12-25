@@ -28,8 +28,14 @@ async function stubMacApp(page: import("@playwright/test").Page) {
           callbacks.set(callbacks.size + 1, callback);
           return callbacks.size;
         },
-        async invoke(command: string, args?: { event?: string; handler?: number; request?: unknown }) {
+        async invoke(command: string, args?: { event?: string; handler?: number; request?: { store?: string; payload?: string } }) {
+          const savedStore = `native-store:${args?.request?.store}`;
           switch (command) {
+            case "terminal_workspace_persistence_read_store":
+              return localStorage.getItem(savedStore);
+            case "terminal_workspace_persistence_write_store":
+              localStorage.setItem(savedStore, args?.request?.payload ?? "");
+              return undefined;
             case "plugin:event|listen":
               if (args?.event === streamEventName) stream = args.handler;
               return args?.handler;
@@ -74,6 +80,14 @@ test("starts at a shell prompt that takes the keyboard, with nothing printed abo
   await page.goto("/");
   await expect(page.getByText("localShell · connected")).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(1);
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
+
+  // The tab menu takes the keyboard from the terminal and gives it back.
+  await page.getByRole("tab").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Tab actions" })).toHaveCount(0);
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
 });
 
 test("starts on the host list when that is what the person chose", async ({ page }) => {

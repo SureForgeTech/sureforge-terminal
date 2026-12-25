@@ -216,8 +216,8 @@ export function TerminalPane({ host, pane, active, visible = true, workspaceVisi
         >
           <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-slate-800/80 px-2 py-1">
             <div className="flex min-w-0 flex-1 basis-24 items-baseline gap-2">
-              <h3 className="shrink-0 truncate text-xs font-medium text-slate-100">{host.label}</h3>
-              <p className="min-w-0 truncate text-xs text-slate-400">
+              <h3 className="min-w-0 truncate text-xs font-medium text-slate-100">{host.label}</h3>
+              <p className="min-w-0 shrink-[8] truncate text-xs text-slate-400">
                 {!sandbox
                   ? formatHostAddress(host)
                   : sandbox === "sandbox-check" || sandbox === "sandbox-cursor-login"
