@@ -1,8 +1,4 @@
-// Shared selectors for "most recent" lists. Both Sidebar.tsx (T06
-// Recent panel) and AppShell.tsx (palette's Recent command surface)
-// computed the same lastConnectedAt-desc + filter-non-empty shape
-// independently. Audit consolidation: one helper here, two call
-// sites use it.
+// Selectors for the command palette's "Recent" rows.
 
 import type { HostRecord } from "../types/host";
 import type { SnippetRecord } from "../types/snippet";

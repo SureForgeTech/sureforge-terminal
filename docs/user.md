@@ -45,7 +45,8 @@ chip** in Settings; open terminals follow at once.
 A group is the text in a host's **Group** field. To move a host, choose **Edit** on **Hosts**, open
 the advanced settings and pick or type another group. To rename or remove a group, show it with the
 group filter; **Rename group** and **Remove group** then appear beside the filter. Removing a group
-keeps its hosts.
+keeps its hosts, but not the settings the group shared with them; **No group** in the filter then
+lists them.
 
 ## Command Marks
 

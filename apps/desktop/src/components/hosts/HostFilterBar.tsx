@@ -3,6 +3,8 @@ export const HOST_GROUP_FILTER_ID = "host-group-filter";
 
 interface HostFilterBarProps {
   groups: string[];
+  /** Some hosts have no group; the filter offers them as "No group". */
+  hasUngrouped: boolean;
   query: string;
   onQueryChange: (value: string) => void;
   tags: string[];
@@ -29,6 +31,7 @@ const selectClass =
 
 export function HostFilterBar({
   groups,
+  hasUngrouped,
   query,
   onQueryChange,
   tags,
@@ -78,8 +81,9 @@ export function HostFilterBar({
             {group}
           </option>
         ))}
+        {hasUngrouped ? <option value="">No group</option> : null}
       </select>
-      {activeGroup !== "all" ? (
+      {activeGroup && activeGroup !== "all" ? (
         <>
           <button
             type="button"

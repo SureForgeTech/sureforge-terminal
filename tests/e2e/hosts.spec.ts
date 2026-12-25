@@ -146,6 +146,9 @@ test.describe("hosts page", () => {
     await expect(filter).toHaveValue("all");
     await expect(filter).toBeFocused();
     await expect(rows).toHaveCount(4);
+    await filter.selectOption({ label: "No group" });
+    await expect(rows).toHaveCount(grouped);
+    await expect(page.getByRole("button", { name: "Rename group" })).toHaveCount(0);
 
     await rows.filter({ hasText: "Production Gateway" }).getByRole("button", { name: "Edit" }).click();
     const editor = page.getByRole("dialog", { name: /^Edit / });

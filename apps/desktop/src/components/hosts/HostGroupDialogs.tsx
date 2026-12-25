@@ -19,6 +19,7 @@ interface HostGroupDialogsProps {
   action: HostGroupAction | null;
   onClose: () => void;
   onRenamed: (name: string) => void;
+  onRemoved: () => void;
 }
 
 const FORM_ID = "rename-host-group";
@@ -27,26 +28,34 @@ function hostCount(count: number) {
   return `${count} host${count === 1 ? "" : "s"}`;
 }
 
-/** Rename the group, and keep the defaults it gives its hosts under the new name. */
+/**
+ * Rename the group, and keep the settings it gives its hosts under the new
+ * name. A group that already has hosts under that name keeps its own. Nothing
+ * stays stored for a name without hosts: a later group would inherit it.
+ */
 function renameGroupAndSettings(oldName: string, newName: string) {
   const joinsExistingGroup = useHostsStore.getState().hosts.some((host) => host.group === newName);
   useHostsStore.getState().renameGroup(oldName, newName);
 
   const { groupSettings, setGroupSettings, clearGroupSettings } = useGroupSettingsStore.getState();
   const settings = groupSettings[oldName];
-  // The hosts of a group that already has this name keep that group's defaults.
-  if (settings && !joinsExistingGroup) {
-    setGroupSettings(newName, settings);
-    clearGroupSettings(oldName);
+  if (!joinsExistingGroup) {
+    if (settings) {
+      setGroupSettings(newName, settings);
+    } else {
+      clearGroupSettings(newName);
+    }
   }
+  clearGroupSettings(oldName);
 }
 
-function RenameForm({ group, onClose, onRenamed }: { group: string } & Omit<HostGroupDialogsProps, "action">) {
+function RenameForm({ group, onClose, onRenamed }: { group: string } & Pick<HostGroupDialogsProps, "onClose" | "onRenamed">) {
   const [name, setName] = useState(group);
   const trimmed = name.trim();
   const joined = useHostsStore((state) =>
     trimmed === group ? 0 : state.hosts.filter((host) => host.group === trimmed).length
   );
+  const hasSettings = useGroupSettingsStore((state) => Boolean(state.groupSettings[group]));
 
   return (
     <form
@@ -77,15 +86,17 @@ function RenameForm({ group, onClose, onRenamed }: { group: string } & Omit<Host
       {trimmed && joined > 0 ? (
         <p role="status" className="mt-2 text-xs text-amber-200">
           “{trimmed}” already exists with {hostCount(joined)}. The two groups become one.
+          {hasSettings ? ` The shared settings of “${group}” are dropped.` : ""}
         </p>
       ) : null}
     </form>
   );
 }
 
-export function HostGroupDialogs({ action, onClose, onRenamed }: HostGroupDialogsProps) {
+export function HostGroupDialogs({ action, onClose, onRenamed, onRemoved }: HostGroupDialogsProps) {
   const group = action?.group ?? "";
   const count = useHostsStore((state) => state.hosts.filter((host) => host.group === group).length);
+  const hasSettings = useGroupSettingsStore((state) => Boolean(state.groupSettings[group]));
 
   return (
     <>
@@ -113,11 +124,15 @@ export function HostGroupDialogs({ action, onClose, onRenamed }: HostGroupDialog
       <ConfirmDialog
         open={action?.kind === "remove"}
         title="Remove group"
-        description={`This removes the group “${group}”. Its ${hostCount(count)} stay saved, without a group.`}
+        description={`This removes the group “${group}”. Its ${hostCount(count)} stay saved, without a group.${
+          hasSettings ? " They no longer get its shared settings, such as a user name or jump host." : ""
+        }`}
         confirmLabel="Remove group"
         onCancel={onClose}
         onConfirm={() => {
           useHostsStore.getState().removeGroup(group);
+          useGroupSettingsStore.getState().clearGroupSettings(group);
+          onRemoved();
           // The button that opened this goes away with the group.
           document.getElementById(HOST_GROUP_FILTER_ID)?.focus();
           onClose();

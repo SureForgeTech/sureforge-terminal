@@ -25,7 +25,7 @@ const groupSizes = () => {
 function renameTo(name: string) {
   const onRenamed = vi.fn();
   const onClose = vi.fn();
-  render(<HostGroupDialogs action={{ kind: "rename", group: "Old" }} onClose={onClose} onRenamed={onRenamed} />);
+  render(<HostGroupDialogs action={{ kind: "rename", group: "Old" }} onClose={onClose} onRenamed={onRenamed} onRemoved={vi.fn()} />);
   const input = screen.getByLabelText("Group name");
   fireEvent.change(input, { target: { value: name } });
   return { onRenamed, onClose, submit: () => fireEvent.submit(input.closest("form")!) };
@@ -44,11 +44,19 @@ it("renames every host in the group and keeps the group's defaults", () => {
 it("says when the new name joins another group, whose defaults stay as they are", () => {
   useGroupSettingsStore.getState().setGroupSettings("Other", { username: "ops" });
   const { submit } = renameTo("Other");
-  expect(screen.getByRole("status").textContent).toContain("The two groups become one.");
+  expect(screen.getByRole("status").textContent).toContain(
+    "The two groups become one. The shared settings of “Old” are dropped."
+  );
   submit();
 
   expect(groupSizes()).toEqual({ Other: sampleHosts.length });
-  expect(useGroupSettingsStore.getState().groupSettings.Other).toEqual({ username: "ops" });
+  expect(useGroupSettingsStore.getState().groupSettings).toEqual({ Other: { username: "ops" } });
+});
+
+it("does not pick up settings left behind under the new name", () => {
+  useGroupSettingsStore.setState({ groupSettings: { New: { username: "stale" } } });
+  renameTo("New").submit();
+  expect(useGroupSettingsStore.getState().groupSettings).toEqual({});
 });
 
 it("changes nothing for an empty or unchanged name", () => {
@@ -61,13 +69,24 @@ it("changes nothing for an empty or unchanged name", () => {
   expect(onRenamed).not.toHaveBeenCalled();
 });
 
-it("removes a group only once confirmed, and keeps its hosts", () => {
+it("removes a group and its settings only once confirmed, and keeps its hosts", () => {
   const onClose = vi.fn();
-  render(<HostGroupDialogs action={{ kind: "remove", group: "Old" }} onClose={onClose} onRenamed={vi.fn()} />);
+  const onRemoved = vi.fn();
+  render(
+    <HostGroupDialogs
+      action={{ kind: "remove", group: "Old" }}
+      onClose={onClose}
+      onRenamed={vi.fn()}
+      onRemoved={onRemoved}
+    />
+  );
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(groupSizes().Old).toBe(2);
+  expect(onRemoved).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Remove group" }));
   expect(groupSizes()).toEqual({ "": 2, Other: sampleHosts.length - 2 });
+  expect(useGroupSettingsStore.getState().groupSettings).toEqual({});
+  expect(onRemoved).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledTimes(2);
 });

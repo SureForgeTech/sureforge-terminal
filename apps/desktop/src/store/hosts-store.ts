@@ -407,8 +407,7 @@ interface HostsState {
   /**
    * Drop a group by clearing `host.group` on every host that belongs to it.
    * Returns the number of hosts that were touched. P2-DM2: deleting a
-   * group does not delete any hosts — it only unbinds them so they fall
-   * into the "Ungrouped" bucket.
+   * group does not delete any hosts — it only leaves them without a group.
    */
   removeGroup: (groupName: string) => number;
   /**

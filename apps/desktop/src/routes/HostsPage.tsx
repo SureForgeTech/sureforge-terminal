@@ -353,7 +353,7 @@ export function HostsPage() {
   const toggleFavorite = useHostsStore((state) => state.toggleFavorite);
   const knownHosts = useKnownHostsStore((state) => state.knownHosts);
   const removeKnownHost = useKnownHostsStore((state) => state.removeKnownHost);
-  const { activeGroup, allHosts, filteredHosts, groups, tags } = useHosts({
+  const { activeGroup, allHosts, filteredHosts, groups, hasUngrouped, tags } = useHosts({
     activeGroup: groupFilter,
     activeTag,
     favoritesOnly,
@@ -888,6 +888,7 @@ export function HostsPage() {
           <>
             <HostFilterBar
               groups={groups}
+              hasUngrouped={hasUngrouped}
               query={query}
               onQueryChange={setQuery}
               tags={tags}
@@ -1010,6 +1011,7 @@ export function HostsPage() {
         action={groupAction}
         onClose={() => setGroupAction(null)}
         onRenamed={setGroupFilter}
+        onRemoved={() => setGroupFilter("all")}
       />
 
       <SshImportReportDialog report={importReport} onClose={() => setImportReport(null)} />
