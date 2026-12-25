@@ -5,8 +5,9 @@
 # runs on a disposable GitHub-hosted runner.
 #
 # Usage: native-upgrade-check.sh <previous.dmg> <new.dmg> <new version> <evidence dir>
-# EXPECT_SHELL=0 skips the check that the new app starts a shell by itself, which
-# versions before 0.6.0 do not do.
+# EXPECT_SHELL=0 is for versions before 0.6.0, which start without a shell. It
+# also skips two checks that need one or a newer app: that the new app read and
+# saved the host list again, and that macOS hands it terminal-workspace:// links.
 set -euo pipefail
 
 if [[ "${GITHUB_ACTIONS:-}" != "true" || "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]]; then
@@ -34,14 +35,21 @@ app_pid() { pgrep -f "^$binary_dir" | head -n 1 || true; }
 install_from() {
   local mount
   mount="$(mktemp -d)"
-  hdiutil attach "$1" -nobrowse -readonly -mountpoint "$mount" > /dev/null
+  hdiutil attach "$1" -nobrowse -mountpoint "$mount" -readonly > /dev/null
   rm -rf -- "/Applications/Terminal Workspace.app"
   ditto "$mount/Terminal Workspace.app" "$app"
-  hdiutil detach "$mount" > /dev/null
+  # Spotlight can hold a fresh volume for a moment.
+  local tries
+  for (( tries = 0; tries < 5; tries++ )); do
+    if hdiutil detach "$mount" > /dev/null; then return 0; fi
+    sleep 2
+  done
+  hdiutil detach "$mount" -force > /dev/null
 }
 
 start_app() {
-  open -a "$app"
+  # Right after the previous copy ended, macOS can still refuse for a moment.
+  open -a "$app" || { sleep 3; open -a "$app"; }
   local waited
   for (( waited = 0; waited < 60; waited++ )); do
     if [[ -n "$(app_pid)" ]]; then return 0; fi
@@ -66,11 +74,14 @@ stop_app() {
   kill -9 "$pid"
 }
 
+signing_team() { codesign --display --verbose=2 "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
+
 saved_hosts() { sqlite3 -readonly "$database" "SELECT payload FROM hosts_store WHERE id = 'state';"; }
 
 echo "== Previous release"
 install_from "$previous_dmg"
 /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist"
+previous_team="$(signing_team "$app")"
 start_app
 for (( waited = 0; waited < 60; waited++ )); do
   if [[ -f "$database" ]] && sqlite3 -readonly "$database" "SELECT count(*) FROM hosts_store;" > /dev/null 2>&1; then break; fi
@@ -95,6 +106,10 @@ start_app
 sleep 8
 stop_app
 saved_hosts | grep -qF "$marker"
+if saved_hosts | grep -qF '"local-shell"'; then
+  echo "ERROR: the previous release already saved the local shell, which the check below relies on." >&2
+  exit 1
+fi
 
 echo "== New release"
 install_from "$new_dmg"
@@ -105,6 +120,10 @@ if [[ "$installed" != "$new_version" ]]; then
 fi
 codesign --verify --deep --strict --verbose=2 "$app"
 codesign --display --verbose=2 "$app" 2>&1 | grep -E "^(Identifier|Authority|TeamIdentifier|Timestamp)="
+if [[ -z "$previous_team" || "$(signing_team "$app")" != "$previous_team" ]]; then
+  echo "ERROR: the new app is not signed by the same team as the previous release." >&2
+  exit 1
+fi
 spctl --assess --type execute --verbose=2 "$app"
 xcrun stapler validate "$app"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$new_dmg"
@@ -126,6 +145,8 @@ if [[ "${EXPECT_SHELL:-1}" == "1" ]]; then
     exit 1
   fi
   echo "The app started: $(ps -o command= -p "$shell_pid")"
+  # Fails when no app is registered for the link type.
+  open "terminal-workspace://v1/focus?tab=upgrade-check"
 fi
 sleep 15
 screencapture -x "$evidence/new-release.png" || echo "No screen picture on this runner."
@@ -142,6 +163,12 @@ stop_app
 
 if ! saved_hosts | grep -qF "$marker"; then
   echo "ERROR: the saved host is gone after the upgrade." >&2
+  exit 1
+fi
+# The new app adds its local shell to the list it read and saves the whole list,
+# so both entries together show that it could read the old data and write it.
+if [[ "${EXPECT_SHELL:-1}" == "1" ]] && ! saved_hosts | grep -qF '"local-shell"'; then
+  echo "ERROR: the new app did not save the host list it read." >&2
   exit 1
 fi
 if [[ "$(sqlite3 -readonly "$database" "PRAGMA integrity_check;")" != "ok" ]]; then

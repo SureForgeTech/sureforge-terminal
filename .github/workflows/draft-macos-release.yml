@@ -77,10 +77,15 @@ jobs:
         shell: bash
         env:
           RUN_COMMIT: ${{ steps.run.outputs.commit }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
         run: |
           set -euo pipefail
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "macos-release-$RELEASE_TAG" --dir "$RUNNER_TEMP/release"
           node scripts/verify-release-provenance.mjs --commit "$RUN_COMMIT" --repo "$GITHUB_REPOSITORY"
+          # GitHub keeps an existing tag on its own commit whatever a release says.
+          status=0
+          tagged="$(node scripts/verify-release-tag-commit.mjs --tag "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY")" || status=$?
+          [[ "$status" == 3 || ( "$status" == 0 && "$tagged" == "$RUN_COMMIT" ) ]]
           tauri_conf="$RUNNER_TEMP/tauri.conf.json"
           gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$RUN_COMMIT" \
             -H "Accept: application/vnd.github.raw+json" > "$tauri_conf"
@@ -93,18 +98,23 @@ jobs:
           node "$GITHUB_WORKSPACE/scripts/verify-updater-signature.mjs" --tarball "$app.tar.gz" --sig "$app.tar.gz.sig" \
             --tauri-conf "$tauri_conf" --latest-json latest.json --version "${RELEASE_TAG#v}"
           jq . latest.json
+          # Installed copies check an update against the key they were built with.
+          previous="${PREVIOUS_TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]]
+          gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$previous" \
+            -H "Accept: application/vnd.github.raw+json" > "$RUNNER_TEMP/previous.conf.json"
+          [[ "$(jq -r .plugins.updater.pubkey "$RUNNER_TEMP/previous.conf.json")" == "$(jq -r .plugins.updater.pubkey "$tauri_conf")" ]]
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "commit=$RUN_COMMIT" >> "$GITHUB_OUTPUT"
           echo "checksums=$(shasum -a 256 SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Upgrade the previous release on this Mac
         shell: bash
         env:
-          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+          previous: ${{ steps.files.outputs.previous }}
           EXPECT_SHELL: ${{ inputs.expect_shell && '1' || '0' }}
         run: |
           set -euo pipefail
-          previous="${PREVIOUS_TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
-          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]]
           gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern "*.app.dmg" --dir "$RUNNER_TEMP/previous"
           scripts/native-upgrade-check.sh "$RUNNER_TEMP/previous/terminal-workspace-macos-$previous.app.dmg" \
             "$RUNNER_TEMP/release/terminal-workspace-macos-$RELEASE_TAG.app.dmg" "${RELEASE_TAG#v}" "$RUNNER_TEMP/evidence"
@@ -139,6 +149,11 @@ jobs:
           [[ "$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" == "$CHECKSUMS" ]]
           sha256sum -c SHA256SUMS
           [[ "$(cat build-commit.txt)" == "$COMMIT" ]]
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "$RELEASE_TAG" <<< "$existing"; then
+            echo "A release or draft for $RELEASE_TAG already exists." >&2
+            exit 1
+          fi
           app="terminal-workspace-macos-$RELEASE_TAG"
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --draft --prerelease \
             --title "$RELEASE_TAG" --notes "Built from $COMMIT. Notes to be written before publishing." \
