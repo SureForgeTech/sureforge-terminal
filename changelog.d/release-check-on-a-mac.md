@@ -1,1 +1,0 @@
-- [INTERNAL] Check a packaged release and an upgrade to it on a disposable Mac before it is drafted (#781)

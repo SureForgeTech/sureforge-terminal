@@ -27,6 +27,17 @@ a dated version section at release time.
 
 - None.
 
+## 0.6.1 — 2026-12-25
+
+### [FEATURE]
+
+- The left bar holds open sessions, the tools and the hosts you pinned; Local Vault, Recent and Groups are gone from it (#785)
+- Hosts has a search box at every window size, and can rename and remove groups; a renamed group keeps its shared settings (#785)
+
+### [INTERNAL]
+
+- Check a packaged release and an upgrade to it on a disposable Mac before it is drafted (#781)
+
 ## 0.6.0 — 2026-12-25
 
 ### [FEATURE]
