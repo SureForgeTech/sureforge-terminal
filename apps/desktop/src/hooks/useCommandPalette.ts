@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isPrimaryShortcut } from "../lib/shortcuts";
+import { isPrimaryShortcut, isTerminalKeyboardTarget } from "../lib/shortcuts";
 import { useAppStore } from "../store/app-store";
 
 export function useCommandPalette() {
@@ -8,6 +8,12 @@ export function useCommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // #726: a terminal that has the keyboard keeps it. The palette would
+      // take the focus away from what the person is typing in.
+      if (isTerminalKeyboardTarget(event.target)) {
+        return;
+      }
+
       if (isPrimaryShortcut(event, "k")) {
         event.preventDefault();
         openCommandPalette();
