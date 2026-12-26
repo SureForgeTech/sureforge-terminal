@@ -237,6 +237,13 @@ test("an OpenCode conversation from Agent sessions keeps its terminal, stream, i
     "\x15",
   ]);
 
+  // Ctrl+F is a control byte for the session. The app's own find shortcut on a
+  // Mac is \u2318F, so the byte goes to the terminal and no search box opens.
+  await input.press("Control+f");
+  await expect.poll(() => bridge.inputBytes.at(-1)).toBe("\x06");
+  await expect(page.getByRole("textbox", { name: "Find in terminal scrollback" })).toHaveCount(0);
+  await expect(input).toBeFocused();
+
   // A paste that could run by itself is shown first, then arrives byte for
   // byte. The terminal writes a pasted line break as a carriage return, and
   // the accented characters are unchanged.
@@ -250,13 +257,32 @@ test("an OpenCode conversation from Agent sessions keeps its terminal, stream, i
   await expect.poll(() => bridge.inputBytes.at(-1)).toBe("echo café\rligne déjà vue");
   await expect(input).toBeFocused();
 
-  // The app's own shortcuts do not take the keyboard from the terminal.
+  // The app's own shortcuts. The section shortcut leaves a focused terminal
+  // alone: the terminal holds the keyboard, and the app takes a shortcut only
+  // from a target it does not own.
   const bytesBeforeShortcuts = bridge.inputBytes.length;
   await input.press("Meta+1");
   await expect(page).toHaveURL(/\/sessions/);
   await expect(input).toBeFocused();
+
+  // ⌘K opens the command palette, even from a focused terminal, and the
+  // keystroke itself reaches no session: ⌘K is not a key a terminal program
+  // receives.
   await input.press("Meta+k");
-  await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
-  await expect(input).toBeFocused();
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette).toBeVisible();
   expect(bridge.inputBytes.length).toBe(bytesBeforeShortcuts);
+
+  // Escape closes the palette. The keyboard does not come back to the
+  // terminal on its own: the palette's search box took it and closing the
+  // palette does not hand it back. The app is not changed here — giving the
+  // keyboard back is a separate improvement — so the test clicks the
+  // terminal, the way a person would, and types in the same terminal again.
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await expect(input).not.toBeFocused();
+  await page.locator(".xterm-screen").click();
+  await expect(input).toBeFocused();
+  await input.press("z");
+  await expect.poll(() => bridge.inputBytes.at(-1)).toBe("z");
 });
