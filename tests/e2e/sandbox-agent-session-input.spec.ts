@@ -238,7 +238,7 @@ test("an OpenCode conversation from Agent sessions keeps its terminal, stream, i
   ]);
 
   // Ctrl+F is a control byte for the session. The app's own find shortcut on a
-  // Mac is \u2318F, so the byte goes to the terminal and no search box opens.
+  // Mac is ⌘F, so the byte goes to the terminal and no search box opens.
   await input.press("Control+f");
   await expect.poll(() => bridge.inputBytes.at(-1)).toBe("\x06");
   await expect(page.getByRole("textbox", { name: "Find in terminal scrollback" })).toHaveCount(0);
