@@ -57,23 +57,16 @@ function describeOpen(request: Extract<AppControlRequest, { kind: "open" }>): Pe
     reportRequest("Another app asked to open an unknown target. Nothing was opened.");
     return { status: "unknown-target" };
   }
-  const { tabs, panes } = useSessionsStore.getState();
-  const existingTab = tabs.find((tab) => tab.hostId === target.host.id);
-  const hasLiveTab =
-    existingTab !== undefined &&
-    existingTab.paneIds.some((paneId) => {
-      const state = panes[paneId]?.connectionState;
-      return state === "connected" || state === "connecting";
-    });
   const fields: AppControlDisplayField[] = [
     { label: "Label", value: escapeForDisplay(target.label) },
     { label: "Address", value: escapeForDisplay(target.address) },
     { label: "Protocol", value: escapeForDisplay(target.protocol) },
   ];
   return {
-    actionSentence: hasLiveTab
-      ? "Allow opening a tab for this target? A connected tab is already open; Terminal will switch to it."
-      : "Allow opening a tab for this target? Opening the tab will start a connection.",
+    // #768: tabs can close or disconnect while the dialog is open, and the text
+    // under review never changes, so it says what happens in either case.
+    actionSentence:
+      "Allow opening this target? If a tab for it is open, Terminal will switch to that tab, and a disconnected session may reconnect. If not, Terminal will open a new tab and start a connection.",
     fields,
     run: async () => {
       if (!isEnabled()) {

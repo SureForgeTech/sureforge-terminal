@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackendHostConnection } from "../../lib/backend-contract";
 import { useConnectionSecretsStore } from "../../store/connection-secrets-store";
@@ -18,8 +18,42 @@ const secretMocks = vi.hoisted(() => ({
   ensure: vi.fn(async () => true),
 }));
 
+const openBackendSessionSocket = vi.fn();
+
 vi.mock("../../lib/api", () => ({
+  closeBackendSession: vi.fn(async () => undefined),
   createBackendSession: (host: BackendHostConnection) => createBackendSession(host),
+  getProtocolRuntimeStatus: vi.fn(async () => ({ available: true, message: "ready" })),
+  openBackendSessionSocket: (...args: unknown[]) => openBackendSessionSocket(...args),
+  resizeBackendSession: vi.fn(async () => undefined),
+}));
+// happy-dom has no canvas; everything else below the pane is the real module.
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    options = {};
+    parser = { registerOscHandler: () => ({ dispose: () => undefined }) };
+    attachCustomKeyEventHandler() {}
+    clearSelection() {}
+    dispose() {}
+    loadAddon() {}
+    onData() {
+      return { dispose: () => undefined };
+    }
+    onSelectionChange() {
+      return { dispose: () => undefined };
+    }
+    open() {}
+    write() {}
+    writeln() {}
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    dispose() {}
+    fit() {}
+  },
 }));
 vi.mock("../../lib/runtime-secrets", () => ({
   canRestoreSessionWithoutPrompt: async () => true,
@@ -27,6 +61,8 @@ vi.mock("../../lib/runtime-secrets", () => ({
 }));
 
 import { SessionRestoreManager } from "./SessionRestoreManager";
+import { MAX_RECONNECT_ATTEMPTS } from "./terminal-pane-native-session";
+import { useTerminalPaneSession } from "./use-terminal-pane-session";
 
 const now = "2026-11-07T00:00:00.000Z";
 
@@ -158,4 +194,107 @@ describe("SessionRestoreManager (#489)", () => {
     expect(connection?.jumpHost?.hostname).toBe("jump.internal");
     expect(connection?.jumpHost?.knownHostPublicKey).toBe("AAAAJUMPAPPROVED");
   });
+});
+
+/** The session behind one opened terminal, without the pane's own controls. */
+function OpenedPane({ paneId, paneHost }: { paneId: string; paneHost: HostRecord }) {
+  const opened = useSessionsStore((state) => state.panes[paneId]);
+  const { containerRef } = useTerminalPaneSession({
+    host: paneHost,
+    pane: opened,
+    resolvedTerminalPalette: {} as never,
+    terminalFontStack: "monospace",
+    terminalFontSize: 13,
+    visible: false,
+    onPasteRequest: () => undefined,
+    onLinkRequest: () => undefined,
+    commandJumpsRef: { current: null },
+  });
+  return <div ref={containerRef} />;
+}
+
+describe("a dropped session in an opened tab (#684)", () => {
+  afterEach(() => {
+    cleanup();
+    createBackendSession.mockReset();
+    createBackendSession.mockResolvedValue({ sessionId: "s-1" });
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** Drops a connected session whose host then stays away; counts the retries. */
+  async function countRetries(activeTabId: "dropped" | "other") {
+    // Only the retry timers: React's act finishes on a real setImmediate.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      }
+    );
+    const listeners = new Map<string, (event: { data?: string }) => void>();
+    openBackendSessionSocket.mockResolvedValue({
+      readyState: 1,
+      addEventListener: (type: string, listener: (event: { data?: string }) => void) =>
+        listeners.set(type, listener),
+      close: () => undefined,
+      sendInput: () => undefined,
+    });
+    createBackendSession.mockReset();
+    createBackendSession.mockResolvedValueOnce({ sessionId: "s-1" });
+    createBackendSession.mockRejectedValue(new Error("connect ECONNREFUSED"));
+
+    const droppedHost = host({ id: "dropped-host" });
+    useHostsStore.setState({ hosts: [droppedHost] });
+    useSessionsStore.setState({
+      tabs: [tab("dropped", "p-dropped", droppedHost.id), tab("other", "p-other", "none")],
+      panes: {
+        "p-dropped": { ...pane("p-dropped", droppedHost.id, false), connectionState: "connecting" },
+        "p-other": pane("p-other", "none", false),
+      },
+      activeTabId: "dropped",
+    });
+    render(
+      <>
+        <SessionRestoreManager />
+        <OpenedPane paneId="p-dropped" paneHost={droppedHost} />
+      </>
+    );
+    // React applies updates at the end of each act, so time moves in steps.
+    const advance = async (seconds: number) => {
+      for (let step = 0; step < seconds * 2; step += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(500);
+        });
+      }
+    };
+    await advance(1);
+    await act(async () => {
+      listeners.get("message")?.({ data: JSON.stringify({ type: "status", state: "connected" }) });
+      useSessionsStore.setState({ activeTabId });
+    });
+    expect(useSessionsStore.getState().panes["p-dropped"].connectionState).toBe("connected");
+    expect(createBackendSession).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      listeners.get("close")?.({});
+    });
+    await advance(120);
+    return {
+      retries: createBackendSession.mock.calls.length - 1,
+      pane: useSessionsStore.getState().panes["p-dropped"],
+    };
+  }
+
+  it.each(["dropped", "other"] as const)(
+    "stops after the same number of automatic tries with the %s tab in front",
+    async (activeTabId) => {
+      const { retries, pane: dropped } = await countRetries(activeTabId);
+      expect(retries).toBe(MAX_RECONNECT_ATTEMPTS);
+      expect(dropped.connectionState).toBe("disconnected");
+      expect(dropped.connectionError).toContain(`Giving up after ${MAX_RECONNECT_ATTEMPTS} attempts`);
+    }
+  );
 });

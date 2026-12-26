@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { createBackendSession } from "../../lib/api";
 import { buildBackendConnection } from "../../lib/connections";
 import { canRestoreSessionWithoutPrompt } from "../../lib/runtime-secrets";
+import { hasBroadcastSender } from "../../store/broadcast-store";
 import { useConnectionSecretsStore } from "../../store/connection-secrets-store";
 import { useHostsStore } from "../../store/hosts-store";
 import { useKnownHostsStore } from "../../store/known-hosts-store";
@@ -34,6 +35,10 @@ export function SessionRestoreManager() {
           pane.reconnectOnRestore &&
           pane.connectionState !== "error" &&
           !pane.backendSessionId &&
+          // #684: this restores tabs that have not been opened yet. A pane with
+          // a terminal retries by itself, up to MAX_RECONNECT_ATTEMPTS; a
+          // second connect from here would double that and undo its give-up.
+          !hasBroadcastSender(pane.id) &&
           tabs.some((tab) => tab.paneIds.includes(pane.id) && inactiveTabIds.has(tab.id))
       );
 

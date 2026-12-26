@@ -152,7 +152,7 @@ describe("app-control gate", () => {
 
     const request = openTab("terminal-workspace://v1/open?target=host-build");
     const pending = useAppControlStore.getState().pending;
-    expect(pending?.actionSentence).toContain("will start a connection");
+    expect(pending?.actionSentence).toContain("open a new tab and start a connection");
     expect(pending?.fields).toContainEqual({ label: "Address", value: "dev@build.example:22" });
     expect(launchHostSession).not.toHaveBeenCalled();
 
@@ -182,20 +182,64 @@ describe("app-control gate", () => {
     expect(launchHostSession).toHaveBeenCalledTimes(1);
   });
 
-  it("tells the person when an existing connected tab will just be focused", async () => {
-    useAppStore.setState({ appControlEnabled: true });
-    vi.mocked(launchHostSession).mockResolvedValue({ ok: true, tabId: "tab-logs" });
-    useSessionsStore.setState({
-      tabs: [makeTab("tab-logs", "Deploy logs")],
-      panes: { "pane-tab-logs": makePane("pane-tab-logs", host.id, "connected") },
+  describe("the text a person approves for open (#768)", () => {
+    const openUrl = "terminal-workspace://v1/open?target=host-build";
+    const switches = "If a tab for it is open, Terminal will switch to that tab";
+    const connects = "If not, Terminal will open a new tab and start a connection.";
+
+    beforeEach(() => {
+      useAppStore.setState({ appControlEnabled: true });
+      // What a launch does to the tabs once the host is trusted.
+      vi.mocked(launchHostSession).mockImplementation(async (target) => ({
+        ok: true,
+        tabId: useSessionsStore.getState().openSession(target),
+      }));
+      useSessionsStore.setState({
+        tabs: [makeTab("tab-logs", "Deploy logs"), makeTab("tab-other", "Other", "host-other")],
+        panes: {
+          "pane-tab-logs": makePane("pane-tab-logs"),
+          "pane-tab-other": makePane("pane-tab-other", "host-other"),
+        },
+        activeTabId: "tab-other",
+      });
     });
 
-    const request = openTab("terminal-workspace://v1/open?target=host-build");
-    expect(useAppControlStore.getState().pending?.actionSentence).toContain(
-      "A connected tab is already open"
+    it("holds when the target's last live tab closes while the dialog is open", async () => {
+      const request = openTab(openUrl);
+      const sentence = useAppControlStore.getState().pending?.actionSentence;
+      useSessionsStore.getState().closeTab("tab-logs");
+      // The text under review does not change, so it must already say this.
+      expect(useAppControlStore.getState().pending?.actionSentence).toBe(sentence);
+      expect(sentence).toContain(connects);
+
+      useAppControlStore.getState().approvePendingRequest();
+      await expect(request).resolves.toEqual({ status: "performed" });
+      const { tabs, panes, activeTabId } = useSessionsStore.getState();
+      const opened = tabs.find((tab) => tab.hostId === host.id);
+      expect(opened?.id).not.toBe("tab-logs");
+      expect(activeTabId).toBe(opened?.id);
+      expect(panes[opened!.activePaneId]?.connectionState).toBe("connecting");
+    });
+
+    it.each(["before the request", "while the dialog is open"])(
+      "holds when the target's tab disconnected %s",
+      async (when) => {
+        const disconnect = () =>
+          useSessionsStore.getState().setPaneState("pane-tab-logs", "disconnected");
+        if (when === "before the request") disconnect();
+        const request = openTab(openUrl);
+        if (when === "while the dialog is open") disconnect();
+        const sentence = useAppControlStore.getState().pending?.actionSentence;
+        expect(sentence).toContain(switches);
+        expect(sentence).toContain("a disconnected session may reconnect");
+
+        useAppControlStore.getState().approvePendingRequest();
+        await expect(request).resolves.toEqual({ status: "performed" });
+        const { tabs, activeTabId } = useSessionsStore.getState();
+        expect(tabs.map((tab) => tab.id)).toEqual(["tab-logs", "tab-other"]);
+        expect(activeTabId).toBe("tab-logs");
+      }
     );
-    useAppControlStore.getState().cancelPendingRequest();
-    await expect(request).resolves.toEqual({ status: "cancelled" });
   });
 
   it("allows focus to select and navigate, and reports a tab that disappeared before Allow", async () => {

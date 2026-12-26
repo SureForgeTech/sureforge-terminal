@@ -79,6 +79,9 @@ stays the authority.
 - A request opens a confirmation dialog in Terminal (the existing Modal
   pattern) that names the request in plain words, shows the raw request, and
   offers **Allow** and **Cancel**. Closing it counts as Cancel.
+- A request is used up when Terminal receives it. One that was allowed,
+  cancelled or ignored, or was still on screen when the window reloaded, is not
+  shown again after the reload; the other app can send it again.
 - Allow performs exactly the named action once. There is no "remember this
   caller" in the first version, because there is no verified caller to
   remember.
@@ -99,8 +102,10 @@ stays the authority.
    fixed Sandbox targets, resolved against the local inventory. An unknown
    target is reported as unknown and opens nothing. The confirmation shows the
    resolved identity (label, `user@host:port`, protocol) - never just an opaque
-   id - and says whether opening will start a connection, because opening a
-   session tab does connect.
+   id - and says when opening will start a connection, because opening a
+   new session tab does connect. Tabs can close or disconnect while the dialog
+   is open, so its fixed text covers both cases: switching to an open tab, and
+   opening a new one.
 2. **Focus an existing tab.** Only a tab id that exists in the current
    workspace; the confirmation names the tab's title and its host identity
    (label, `user@host:port`), never just an id. If it is gone, the request

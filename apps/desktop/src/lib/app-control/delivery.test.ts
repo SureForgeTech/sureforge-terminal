@@ -151,6 +151,34 @@ describe("app-control delivery", () => {
     receiver.stop();
   });
 
+  it("empties the native inbox after a live event and delivers anything else in it (#768)", async () => {
+    const fake = fakeSource();
+    const receiver = createAppControlReceiver(fake.source);
+    await receiver.start();
+    fake.queue({ id: 1, url: "terminal-workspace://v1/focus?tab=tab-a" });
+    fake.queue({ id: 2, url: "terminal-workspace://v1/open?target=host-a" });
+    fake.emit({ id: 1, url: "terminal-workspace://v1/focus?tab=tab-a" });
+
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalledTimes(1));
+    expect(focusTab).toHaveBeenCalledTimes(1);
+    await expect(fake.source.drain()).resolves.toEqual([]);
+    receiver.stop();
+  });
+
+  it("keeps working when the native inbox cannot be emptied", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fake = fakeSource();
+    const receiver = createAppControlReceiver(fake.source);
+    await receiver.start();
+    fake.source.drain = vi.fn(async () => Promise.reject(new Error("no native shell")));
+    fake.emit({ id: 1, url: "terminal-workspace://v1/focus?tab=tab-a" });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    fake.emit({ id: 2, url: "terminal-workspace://v1/focus?tab=tab-a" });
+
+    expect(focusTab).toHaveBeenCalledTimes(2);
+    receiver.stop();
+  });
+
   it("does not subscribe twice when start is called twice", async () => {
     const fake = fakeSource();
     const receiver = createAppControlReceiver(fake.source);

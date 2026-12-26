@@ -5555,7 +5555,8 @@ fn forward_app_control_url<R: Runtime>(app: &AppHandle<R>, raw: String) {
     }
 }
 
-/// #765: the renderer drains URLs that arrived before its listener was ready.
+/// #765: the renderer drains URLs that arrived before its listener was ready,
+/// and again after each live event, so a reload does not replay them (#768).
 #[tauri::command]
 fn terminal_workspace_drain_app_control_urls(
     inbox: State<'_, AppControlInbox>,
@@ -5588,7 +5589,8 @@ fn main() {
         // pair can both pass, and the /tmp socket is per-identifier, not
         // per-user), so the migration keeps its own atomic publish (#358) and
         // LaunchServices keeps serialising bundle launches. argv/cwd are
-        // ignored on purpose — the app has no file/URL open handling yet.
+        // ignored on purpose: the plugin's deep-link feature forwards an
+        // opened `terminal-workspace://` URL (#765), and the app opens no files.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();

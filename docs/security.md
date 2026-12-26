@@ -55,9 +55,8 @@ This list was made by reading the code, not by watching network traffic.
   session in the active tab, and Telnet, Mosh and no-authentication SSH sessions, do it when their
   tab is first shown; an SSH session in the active tab also does it if another tab becomes active
   first. They connect only to hosts the person saved, including any jump hosts.
-- After a drop, a session that had connected retries the same host automatically. A session in the
-  active tab makes up to five attempts in a row; an SSH session in a background tab can make more.
-  Sandbox tabs are not retried.
+- After a drop, a session that had connected retries the same host automatically, up to five attempts
+  in a row, whether or not its tab is in front. Sandbox tabs are not retried.
 - Links, such as the Help menu item or a link in terminal output, are used only when a person selects
   them. Offline mode does not block them. A link in terminal output shows its full address and asks
   before it opens in the default browser, and only `http` and `https` addresses can be opened.
