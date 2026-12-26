@@ -5,6 +5,10 @@
 // targets or decides whether an action may run; the gate inside the channel
 // owns those decisions, and the only way past it is approving the exact
 // request that is currently shown.
+//
+// Internal to app-control: only the gate may present a request or set a notice,
+// and only the dialog may approve one. The capability test
+// (tests/integration/app-control-capability.integration.test.ts) enforces it.
 
 import { create } from "zustand";
 
