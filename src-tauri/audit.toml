@@ -47,6 +47,16 @@ ignore = [
   # RE-EVALUATE WHEN: Tauri upgrades gtk-rs/glib >= 0.20.0, a Linux target
   # is added, or `cargo tree` stops reporting glib as unbuilt.
   "RUSTSEC-2024-0429",
+
+  # zbus 5.19.0 — a message with an unknown header field stops the reader, which
+  # cuts a program off from D-Bus. Linux-only: tauri-plugin-single-instance uses
+  # it for its Linux target; this app ships macOS-only and does not compile it.
+  # Verified with `cargo tree --locked -i zbus` reporting nothing for both macOS
+  # targets on 2026-12-27; native-audit.sh fails if zbus enters either build.
+  # The fix is in zbus 6.9.0; the plugin's newest release (2.5.5) still needs 5.
+  # RE-EVALUATE WHEN: the plugin releases a version on zbus >= 6.9.0 (take it
+  # and remove this entry), or a Linux target is added.
+  "RUSTSEC-2026-0724",
 ]
 # Note: cargo audit also reports gtk-rs GTK3 bindings (atk/gdk/gtk/…) as
 # "unmaintained". Those are Linux-only deps Tauri links for its Linux target;

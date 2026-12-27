@@ -54,7 +54,7 @@ it("applies exceptions only after checking both macOS dependency graphs", () => 
   expect(result.calls).toEqual([
     "tree --locked --edges normal,build --target aarch64-apple-darwin --prefix none --format {p}",
     "tree --locked --edges normal,build --target x86_64-apple-darwin --prefix none --format {p}",
-    "audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0235 --ignore RUSTSEC-2024-0429",
+    "audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0235 --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2026-0724",
   ]);
 }, 30_000);
 
@@ -62,6 +62,8 @@ it.each([
   ["rsa", "aarch64-apple-darwin"],
   ["rkyv", "x86_64-apple-darwin"],
   ["chrono", "x86_64-apple-darwin"],
+  ["zbus", "aarch64-apple-darwin"],
+  ["zbus", "x86_64-apple-darwin"],
 ])("refuses to audit when %s enters the %s build", (name, target) => {
   const result = runAudit(name, 0, target);
   expect(result.status).toBe(1);

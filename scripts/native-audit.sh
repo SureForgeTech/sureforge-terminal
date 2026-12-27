@@ -37,6 +37,7 @@ IGNORE_IDS=(
   RUSTSEC-2023-0071 # rsa — optional MySQL backend only; must remain unbuilt
   RUSTSEC-2026-0235 # rkyv — lockfile-only, never compiled into this app
   RUSTSEC-2024-0429 # glib — Linux-only GTK3 binding, never compiled on macOS
+  RUSTSEC-2026-0724 # zbus — Linux-only D-Bus client, never compiled on macOS
 )
 
 # Two sources of truth for one list is how the previous claim went stale, so a
@@ -56,7 +57,7 @@ fi
 # Scorecard can see optional and non-macOS packages in Cargo.lock. The audit
 # exceptions and advisory triage are valid only while these crates stay outside
 # the normal/build graph for both shipped targets.
-LOCKFILE_ONLY_PACKAGES=(chrono glib proc-macro-error rkyv rsa zbus_names zvariant zvariant_derive)
+LOCKFILE_ONLY_PACKAGES=(chrono glib proc-macro-error rkyv rsa zbus zbus_names zvariant zvariant_derive)
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   if ! dependency_tree="$(cargo tree --locked --edges normal,build --target "$target" --prefix none --format '{p}')"; then
     echo "[native-audit] Could not verify the dependency graph for $target." >&2
