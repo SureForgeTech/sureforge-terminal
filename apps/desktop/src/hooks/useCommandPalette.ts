@@ -4,7 +4,7 @@ import { useAppStore } from "../store/app-store";
 
 export function useCommandPalette() {
   const openCommandPalette = useAppStore((state) => state.openCommandPalette);
-  const closeCommandPalette = useAppStore((state) => state.closeCommandPalette);
+  const dismissCommandPalette = useAppStore((state) => state.dismissCommandPalette);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -15,7 +15,11 @@ export function useCommandPalette() {
       }
 
       if (event.key === "Escape") {
-        closeCommandPalette();
+        // #726: Escape dismisses the palette without choosing anything, so
+        // the keyboard goes back to the terminal that had it. The store
+        // ignores this while the palette is closed, so Escape keeps its
+        // meaning everywhere else.
+        dismissCommandPalette();
       }
     };
 
@@ -24,5 +28,5 @@ export function useCommandPalette() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [closeCommandPalette, openCommandPalette]);
+  }, [dismissCommandPalette, openCommandPalette]);
 }
