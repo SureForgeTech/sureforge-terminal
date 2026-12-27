@@ -1,1 +1,0 @@
-- [FIX] A dropped session in a background tab stops after five automatic tries, like one in the tab in front (#784)

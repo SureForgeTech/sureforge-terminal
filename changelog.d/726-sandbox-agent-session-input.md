@@ -1,1 +1,0 @@
-- [INTERNAL] Cover one OpenCode conversation opened through Agent sessions in the browser: the terminal and its stream survive another page, output sent while away appears, a resize carries the new size, and arrows, control keys and paste arrive byte for byte (#726)

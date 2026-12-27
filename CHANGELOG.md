@@ -27,6 +27,22 @@ a dated version section at release time.
 
 - None.
 
+## 0.6.2 — 2026-12-27
+
+### [FIX]
+
+- Closing the command palette without choosing anything gives the keyboard back to the terminal that had it, so the next keys typed reach the shell (#726)
+- Requests from other apps are not asked again after a reload, and the prompt says exactly what opening a target will do (#783)
+- A dropped session in a background tab stops after five automatic tries, like one in the tab in front (#784)
+
+### [INTERNAL]
+
+- Cover one OpenCode conversation opened through Agent sessions in the browser: the terminal and its stream survive another page, output sent while away appears, a resize carries the new size, and arrows, control keys and paste arrive byte for byte (#726)
+
+### [SECURITY]
+
+- The dependency check accepts one advisory about zbus, a Linux-only part that the Mac app does not contain, and fails if zbus ever enters a Mac build (#789)
+
 ## 0.6.1 — 2026-12-25
 
 ### [FEATURE]

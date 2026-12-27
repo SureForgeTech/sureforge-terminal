@@ -1,1 +1,0 @@
-- [FIX] Closing the command palette without choosing anything gives the keyboard back to the terminal that had it, so the next keys typed reach the shell (#726)
