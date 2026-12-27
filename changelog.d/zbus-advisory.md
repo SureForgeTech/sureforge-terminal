@@ -1,1 +1,1 @@
-- [SECURITY] The dependency check accepts one advisory about zbus, a Linux-only part that the Mac app does not contain, and fails if zbus ever enters a Mac build (#PRN)
+- [SECURITY] The dependency check accepts one advisory about zbus, a Linux-only part that the Mac app does not contain, and fails if zbus ever enters a Mac build (#789)
