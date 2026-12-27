@@ -1,1 +1,0 @@
-- [FIX] Requests from other apps are not asked again after a reload, and the prompt says exactly what opening a target will do (#783)
