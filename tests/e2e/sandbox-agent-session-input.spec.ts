@@ -273,15 +273,12 @@ test("an OpenCode conversation from Agent sessions keeps its terminal, stream, i
   await expect(palette).toBeVisible();
   expect(bridge.inputBytes.length).toBe(bytesBeforeShortcuts);
 
-  // Escape closes the palette. The keyboard does not come back to the
-  // terminal on its own: the palette's search box took it and closing the
-  // palette does not hand it back. The app is not changed here — giving the
-  // keyboard back is a separate improvement — so the test clicks the
-  // terminal, the way a person would, and types in the same terminal again.
+  // Escape closes the palette, and the keyboard goes back to the terminal
+  // that had it: the palette's search box took it, and a palette that
+  // closes without a choice hands it back. The next key typed reaches the
+  // session, with no click in between.
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);
-  await expect(input).not.toBeFocused();
-  await page.locator(".xterm-screen").click();
   await expect(input).toBeFocused();
   await input.press("z");
   await expect.poll(() => bridge.inputBytes.at(-1)).toBe("z");

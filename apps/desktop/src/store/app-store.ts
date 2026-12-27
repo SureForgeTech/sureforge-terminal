@@ -1,4 +1,5 @@
 import { restorePanelWidth, SESSION_DETAILS_WIDTH, SIDEBAR_WIDTH } from "../lib/panel-widths";
+import { forgetPaletteOpener, rememberPaletteOpener } from "../lib/palette-focus";
 import { demoWorkspace } from "../lib/demo-workspace";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
@@ -101,6 +102,13 @@ interface AppState {
   setHostSearch: (search: string) => void;
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
+  /**
+   * #726: closes the palette because the person dismissed it — Escape, or a
+   * click outside — and keeps the remembered opener, so the keyboard can go
+   * back where it came from. A palette closed by a choice keeps today's
+   * behaviour: the new place takes the keyboard.
+   */
+  dismissCommandPalette: () => void;
   openCheatsheet: () => void;
   closeCheatsheet: () => void;
   setWorkspaceDensity: (density: WorkspaceDensity) => void;
@@ -287,7 +295,7 @@ function hasOpenModal(): boolean {
 
 export const useAppStore = create<AppState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       hostSearch: "",
       commandPaletteOpen: false,
       cheatsheetOpen: false,
@@ -324,9 +332,24 @@ export const useAppStore = create<AppState>()(
       dismissedUpdateVersion: null,
       setHostSearch: (hostSearch) => set({ hostSearch }),
       openCommandPalette: () => {
-        if (!hasOpenModal()) set({ commandPaletteOpen: true });
+        // #726: the palette takes the keyboard for its search field, so the
+        // element that has it now is remembered — the terminal pane that had
+        // it, or whatever else the palette was opened from.
+        if (hasOpenModal()) return;
+        rememberPaletteOpener();
+        set({ commandPaletteOpen: true });
       },
-      closeCommandPalette: () => set({ commandPaletteOpen: false }),
+      closeCommandPalette: () => {
+        forgetPaletteOpener();
+        set({ commandPaletteOpen: false });
+      },
+      dismissCommandPalette: () => {
+        // #726: a dismissal keeps the remembered opener, so the focus hook
+        // can give the keyboard back once the palette is gone. A palette
+        // closed by a choice forgets it: the new place takes the keyboard.
+        if (!get().commandPaletteOpen) return;
+        set({ commandPaletteOpen: false });
+      },
       openCheatsheet: () => {
         if (!hasOpenModal()) set({ cheatsheetOpen: true });
       },

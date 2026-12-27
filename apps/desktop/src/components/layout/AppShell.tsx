@@ -5,6 +5,7 @@ import { useAppShellTheme } from "../../hooks/useAppShellTheme";
 import { useAppControlRequests } from "../../hooks/useAppControlRequests";
 import { useAutoUpdateCheck } from "../../hooks/useAutoUpdateCheck";
 import { useCommandPalette } from "../../hooks/useCommandPalette";
+import { useCommandPaletteFocus } from "../../hooks/useCommandPaletteFocus";
 import { useDisconnectNotifications } from "../../hooks/useDisconnectNotifications";
 import { useDockBadgeSync } from "../../hooks/useDockBadgeSync";
 import { useSandboxAttention } from "../../hooks/useSandboxAttention";
@@ -69,6 +70,9 @@ export function AppShell({ renderSessions }: AppShellProps) {
   const terminalFocus = useAppStore((state) => state.terminalFocus);
   const setTerminalFocus = useAppStore((state) => state.setTerminalFocus);
   useCommandPalette();
+  // #726: a palette that closes without a choice gives the keyboard back to
+  // where it came from.
+  useCommandPaletteFocus();
   useKeyboardCheatsheet();
   const { pendingCount, firstPendingTab } = useDockBadgeSync();
   useDisconnectNotifications();

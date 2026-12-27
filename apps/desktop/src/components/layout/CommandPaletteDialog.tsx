@@ -40,7 +40,7 @@ export function CommandPaletteDialog({
   const hosts = useHostsStore((state) => state.hosts);
   const sessionPanes = useSessionsStore((state) => state.panes);
   const activeSessionTabId = useSessionsStore((state) => state.activeTabId);
-  const closeCommandPalette = useAppStore((state) => state.closeCommandPalette);
+  const dismissCommandPalette = useAppStore((state) => state.dismissCommandPalette);
   const sectionShortcutsEnabled = useAppStore((state) => state.sectionShortcutsEnabled);
 
   return (
@@ -52,7 +52,9 @@ export function CommandPaletteDialog({
             className="absolute inset-0"
             onClick={() => {
               setPaletteQuery("");
-              closeCommandPalette();
+              // #726: a click outside dismisses the palette without choosing
+              // anything, so the keyboard goes back where it came from.
+              dismissCommandPalette();
             }}
           />
           <div
