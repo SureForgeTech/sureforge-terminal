@@ -1,0 +1,1 @@
+- [SECURITY] The Rust dependency audit passes again: zbus and zvariant move to their patched 5.19.2 and 5.15.2, keeping the tokio 1.55.0 update (#792)
