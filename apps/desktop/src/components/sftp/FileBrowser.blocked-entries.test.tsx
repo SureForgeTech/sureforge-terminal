@@ -53,7 +53,8 @@ it("offers no action on an entry the listing could not read, and says why", asyn
   const row = await screen.findByRole("button", { name: /two/ });
 
   fireEvent.click(row);
-  expect(await screen.findByText(/listing split this name across lines/)).toBeTruthy();
+  // The reason is shown twice: on the row and in the details line.
+  expect((await screen.findAllByText(/listing split this name across lines/)).length).toBeGreaterThan(0);
 
   for (const label of ["Delete", "Rename", "Download"]) {
     const button = screen.getByRole("button", { name: label }) as HTMLButtonElement;

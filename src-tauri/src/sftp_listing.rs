@@ -267,11 +267,7 @@ fn parse_row(target_path: &str, line: &str) -> Line {
 
     Line::Row(ListingRow {
         mode: mode.to_string(),
-        path: normalize_remote_path(&format!(
-            "{}/{}",
-            target_path.trim_end_matches('/'),
-            name
-        )),
+        path: normalize_remote_path(&format!("{}/{}", target_path.trim_end_matches('/'), name)),
         name,
         size,
         month: parts[5].to_string(),
@@ -406,10 +402,7 @@ mod tests {
         );
         assert_eq!(rows.len(), 2);
         for row in &rows {
-            assert_eq!(
-                row.blocked_reason.as_deref(),
-                Some(BLOCKED_DUPLICATE_PATH)
-            );
+            assert_eq!(row.blocked_reason.as_deref(), Some(BLOCKED_DUPLICATE_PATH));
         }
     }
 
