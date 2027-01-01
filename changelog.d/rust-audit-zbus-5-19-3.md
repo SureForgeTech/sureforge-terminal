@@ -1,0 +1,1 @@
+- [SECURITY] The Rust dependency audit passes again: zbus moves to its patched 5.19.3, which fixes RUSTSEC-2026-0752; zbus is used only on Linux and is not in the shipped macOS app (#793)
