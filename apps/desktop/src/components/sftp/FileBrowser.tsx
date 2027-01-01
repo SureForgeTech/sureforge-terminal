@@ -123,33 +123,33 @@ export function FileBrowser({ host }: FileBrowserProps) {
    * The listing, the selection and any open question — a delete
    * confirmation, a rename prompt — belong to the host they were opened
    * against. Without this, Delete, Rename and Download handed the PREVIOUS
-   * host's path to the NEW host's connection, and an answer that arrived
-   * late from the previous host was committed into the new host's view.
+   * host's path to the NEW host's connection.
    *
-   * The generation counts the host switches: a load that was started under
-   * an earlier generation commits nothing.
+   * The reset happens while rendering, not in an effect: this is the state
+   * adjusting React asks for when a prop changes, and an effect would let a
+   * frame of the previous host's listing reach the screen.
    */
-  const hostGenerationRef = useRef(0);
-  useEffect(() => {
-    hostGenerationRef.current += 1;
+  const [previousHostId, setPreviousHostId] = useState(host.id);
+  if (previousHostId !== host.id) {
+    setPreviousHostId(host.id);
     setEntries([]);
     setSelectedEntry(undefined);
     setDeleteTarget(undefined);
     setDraftAction(null);
     setBrowserLocked(false);
     setErrorMessage(undefined);
-  }, [host.id]);
+  }
 
   const loadDirectory = useCallback(async (targetPath: string, interactive = false) => {
     // Claimed before any await, so a second navigation supersedes this one even
     // if it starts while this is still resolving credentials.
     const token = loadGuardRef.current.begin();
-    const hostGeneration = hostGenerationRef.current;
+    const requestHostId = host.id;
     // Current means: this is still the newest request, AND the host has not
     // changed under it. An answer from the previous host is not the answer
     // for the host now on screen.
     const isCurrent = () =>
-      loadGuardRef.current.isCurrent(token) && hostGenerationRef.current === hostGeneration;
+      loadGuardRef.current.isCurrent(token) && activeHostRef.current === requestHostId;
     setLoading(true);
     setErrorMessage(undefined);
 

@@ -259,12 +259,7 @@ export function createSftpOperations({ withSftp }) {
       // reports why it cannot be created.
     }
 
-    let stats = null;
-    try {
-      stats = await statRemote(sftp, effectivePath);
-    } catch {
-      stats = null;
-    }
+    const stats = await statRemote(sftp, effectivePath).catch(() => null);
 
     return {
       effectivePath,
