@@ -422,6 +422,134 @@ describe("local config", () => {
     expect(useAppStore.getState().lastAppliedSnapshotId).toBe("snapshot-next");
   });
 
+  it("keeps a locally deleted record deleted when a merge bundle still carries it", () => {
+    useAppStore.getState().setVaultId("vault-current");
+    useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+    // The host was deleted on this device after the bundle's copy was last
+    // edited, leaving a local tombstone the merge must honor.
+    useHostsStore.setState({ ...baseHostState, hosts: [] });
+    useVaultSyncStore.getState().markDeleted("hosts", "host-x", "2026-03-29T12:00:00.000Z");
+
+    const bundle: LocalConfigBundle = {
+      app: "terminal-workspace",
+      version: 6,
+      identities: [],
+      exportedAt: "2026-03-29T13:00:00.000Z",
+      vault: {
+        schema: "local-first-vault",
+        vaultId: "vault-current",
+        sourceDeviceId: "device-remote",
+        snapshotId: "snapshot-next",
+        baseSnapshotId: "snapshot-current",
+      },
+      deletions: {
+        hosts: [],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      },
+      hosts: [
+        {
+          id: "host-x",
+          label: "Deleted locally",
+          protocol: "ssh",
+          hostname: "10.0.0.10",
+          username: "ops",
+          port: 22,
+          authMethod: "privateKey",
+          privateKeyPath: "/tmp/id_x",
+          group: "Ops",
+          tags: [],
+          note: "",
+          favorite: false,
+          keyLabel: "Key X",
+          hostKeyPolicy: "allowUnknown",
+          agentForwarding: false,
+          environment: {},
+          sftpRoot: "/srv",
+          snippetCount: 0,
+          forwardingCount: 0,
+          createdAt: "2026-03-29T10:00:00.000Z",
+          updatedAt: "2026-03-29T10:30:00.000Z", // older than the local tombstone
+        },
+      ],
+      keys: [],
+      snippets: [],
+      knownHosts: [],
+    };
+
+    const summary = applyImportedLocalConfigBundle(bundle, { mode: "merge" });
+
+    expect(useHostsStore.getState().hosts).toEqual([]);
+    // The tombstone survives so the deletion keeps propagating.
+    expect(useVaultSyncStore.getState().deletions.hosts.map((entry) => entry.id)).toContain("host-x");
+    expect(summary.hostCount).toBe(0);
+    expect(summary.mergePlan?.hosts).toMatchObject({ added: 0, removed: 1 });
+  });
+
+  it("resurrects a locally deleted record when the imported copy is newer than the deletion", () => {
+    useAppStore.getState().setVaultId("vault-current");
+    useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+    useHostsStore.setState({ ...baseHostState, hosts: [] });
+    useVaultSyncStore.getState().markDeleted("hosts", "host-x", "2026-03-29T12:00:00.000Z");
+
+    const bundle: LocalConfigBundle = {
+      app: "terminal-workspace",
+      version: 6,
+      identities: [],
+      exportedAt: "2026-03-29T13:00:00.000Z",
+      vault: {
+        schema: "local-first-vault",
+        vaultId: "vault-current",
+        sourceDeviceId: "device-remote",
+        snapshotId: "snapshot-next",
+        baseSnapshotId: "snapshot-current",
+      },
+      deletions: {
+        hosts: [],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      },
+      hosts: [
+        {
+          id: "host-x",
+          label: "Edited remotely after deletion",
+          protocol: "ssh",
+          hostname: "10.0.0.10",
+          username: "ops",
+          port: 22,
+          authMethod: "privateKey",
+          privateKeyPath: "/tmp/id_x",
+          group: "Ops",
+          tags: [],
+          note: "",
+          favorite: false,
+          keyLabel: "Key X",
+          hostKeyPolicy: "allowUnknown",
+          agentForwarding: false,
+          environment: {},
+          sftpRoot: "/srv",
+          snippetCount: 0,
+          forwardingCount: 0,
+          createdAt: "2026-03-29T10:00:00.000Z",
+          updatedAt: "2026-03-29T12:30:00.000Z", // newer than the local tombstone
+        },
+      ],
+      keys: [],
+      snippets: [],
+      knownHosts: [],
+    };
+
+    const summary = applyImportedLocalConfigBundle(bundle, { mode: "merge" });
+
+    expect(useHostsStore.getState().hosts.map((host) => host.id)).toEqual(["host-x"]);
+    expect(summary.hostCount).toBe(1);
+    expect(summary.mergePlan?.hosts).toMatchObject({ added: 0, updated: 1 });
+  });
+
   it("allows same-vault merge conflicts to resolve toward local or imported records", () => {
     useAppStore.getState().setVaultId("vault-current");
     useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");

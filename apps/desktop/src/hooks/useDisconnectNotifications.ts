@@ -45,7 +45,11 @@ export function useDisconnectNotifications() {
         continue; // first time we've seen this pane
       }
       const justDisconnected =
-        (prior === "connected" || prior === "connecting") &&
+        // Only a pane that was actually connected counts as a drop. The
+        // auto-reconnect loop cycles a pane through connecting → error up to
+        // MAX_RECONNECT_ATTEMPTS times after a single drop, and each of those
+        // transitions would otherwise fire its own notification.
+        prior === "connected" &&
         (pane.connectionState === "disconnected" || pane.connectionState === "error");
       if (!justDisconnected) {
         continue;

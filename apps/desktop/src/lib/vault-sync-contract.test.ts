@@ -430,6 +430,55 @@ describe("vault sync contract", () => {
     expect(() => parseVaultSyncTrustPolicy(emptyKeyId)).toThrow(/Vault sync trust policy is invalid/);
   });
 
+  it("compares mixed-precision timestamps as instants, not strings", async () => {
+    // Hand-typed policy bounds may be whole-second ("...:00Z") while the
+    // envelope export time carries milliseconds; lexicographic comparison
+    // sorts ".450Z" before "Z" and misjudges both sides of each bound.
+    const envelope = await buildVaultSyncEnvelope(baseBundle, {
+      algorithm: "AES-256-GCM",
+      keyId: "wrap-key-1",
+      nonce: "nonce-value",
+      ciphertext: "ciphertext-value",
+      authTag: "auth-tag-value",
+    });
+    const fractionalEnvelope: VaultSyncEnvelope = {
+      ...envelope,
+      header: { ...envelope.header, exportedAt: "2026-04-01T00:00:00.450Z" },
+    };
+    const wholeSecondKey = {
+      keyId: "wrap-key-1",
+      algorithm: "AES-256-GCM" as const,
+      validFrom: "2026-04-01T00:00:00Z",
+      rotateAfter: null,
+      retireAfter: null,
+      allowedVaultIds: null,
+      replacementKeyIds: [],
+    };
+    const policy = {
+      schema: "terminal-workspace-sync-trust" as const,
+      version: 1,
+      allowUnknownKeys: false,
+      trustedKeys: [wholeSecondKey],
+    };
+
+    // 0.45 s after validFrom: valid, not "not_yet_valid".
+    expect(evaluateVaultSyncEnvelopeTrust(fractionalEnvelope, policy)).toMatchObject({
+      accepted: true,
+      status: "active",
+    });
+
+    // 0.45 s after retireAfter: retired, not valid.
+    expect(
+      evaluateVaultSyncEnvelopeTrust(fractionalEnvelope, {
+        ...policy,
+        trustedKeys: [{ ...wholeSecondKey, retireAfter: "2026-04-01T00:00:00Z" }],
+      })
+    ).toMatchObject({
+      accepted: false,
+      status: "retired",
+    });
+  });
+
   it("rejects retired, unknown, and vault-mismatched keys", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",

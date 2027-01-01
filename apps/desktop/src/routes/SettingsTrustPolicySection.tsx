@@ -1,5 +1,9 @@
 import { useRef, useState } from "react";
-import { parseVaultSyncTrustPolicy, type VaultSyncTrustedKey } from "../lib/vault-sync-contract";
+import {
+  normalizeVaultSyncTimestamp,
+  parseVaultSyncTrustPolicy,
+  type VaultSyncTrustedKey,
+} from "../lib/vault-sync-contract";
 import { cn, splitCommaList } from "../lib/utils";
 import { useVaultSyncTrustStore } from "../store/vault-sync-trust-store";
 import { errorMessageFromUnknown } from "../lib/error-message";
@@ -81,23 +85,40 @@ export function SettingsTrustPolicySection({
 
   const submitTrustedKey = () => {
     const keyId = trustedKeyDraft.keyId.trim();
-    const validFrom = trustedKeyDraft.validFrom.trim();
-    const rotateAfter = trustedKeyDraft.rotateAfter.trim();
-    const retireAfter = trustedKeyDraft.retireAfter.trim();
 
-    if (!keyId || !validFrom) {
+    if (!keyId || !trustedKeyDraft.validFrom.trim()) {
       setStatusMessage(undefined);
       setErrorMessage("Trusted sync keys require a key ID and valid-from timestamp.");
       return;
     }
 
-    if (rotateAfter && rotateAfter < validFrom) {
+    let validFrom: string;
+    let rotateAfter: string | null;
+    let retireAfter: string | null;
+    try {
+      // normalizeVaultSyncTimestamp canonicalizes the text to the strict
+      // form the trust-policy importer accepts and rejects unparseable
+      // input, so the store never persists a policy that fails to re-import.
+      validFrom = normalizeVaultSyncTimestamp(trustedKeyDraft.validFrom);
+      rotateAfter = trustedKeyDraft.rotateAfter.trim()
+        ? normalizeVaultSyncTimestamp(trustedKeyDraft.rotateAfter)
+        : null;
+      retireAfter = trustedKeyDraft.retireAfter.trim()
+        ? normalizeVaultSyncTimestamp(trustedKeyDraft.retireAfter)
+        : null;
+    } catch (error) {
+      setStatusMessage(undefined);
+      setErrorMessage(errorMessageFromUnknown(error));
+      return;
+    }
+
+    if (rotateAfter && Date.parse(rotateAfter) < Date.parse(validFrom)) {
       setStatusMessage(undefined);
       setErrorMessage("Rotation cannot start before the key becomes valid.");
       return;
     }
 
-    if (retireAfter && retireAfter < validFrom) {
+    if (retireAfter && Date.parse(retireAfter) < Date.parse(validFrom)) {
       setStatusMessage(undefined);
       setErrorMessage("Retirement cannot happen before the key becomes valid.");
       return;
@@ -107,8 +128,8 @@ export function SettingsTrustPolicySection({
       keyId,
       algorithm: "AES-256-GCM",
       validFrom,
-      rotateAfter: rotateAfter || null,
-      retireAfter: retireAfter || null,
+      rotateAfter,
+      retireAfter,
       allowedVaultIds: splitCommaList(trustedKeyDraft.allowedVaultIds).length
         ? splitCommaList(trustedKeyDraft.allowedVaultIds)
         : null,

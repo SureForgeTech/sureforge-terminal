@@ -403,6 +403,22 @@ function getImportedVaultMetadata(importedBundle: ImportedLocalConfigBundle): Lo
   return null;
 }
 
+function unionDeletionEntries(
+  localEntries: VaultDeletionEntry[],
+  importedEntries: VaultDeletionEntry[]
+): VaultDeletionEntry[] {
+  const byId = new Map<string, VaultDeletionEntry>();
+
+  for (const entry of [...localEntries, ...importedEntries]) {
+    const existing = byId.get(entry.id);
+    if (!existing || Date.parse(entry.deletedAt) > Date.parse(existing.deletedAt)) {
+      byId.set(entry.id, entry);
+    }
+  }
+
+  return [...byId.values()];
+}
+
 function mergeDeletionEntries(
   localEntries: VaultDeletionEntry[],
   importedEntries: VaultDeletionEntry[],
@@ -480,7 +496,38 @@ function mergeCollection<T extends { id: string; updatedAt: string }>(
     const importedRecord = importedById.get(id);
     const deletion = deletionById.get(id);
 
-    if (deletion && !importedRecord) {
+    if (deletion) {
+      // A tombstone is a write event at deletedAt. Callers merge the local
+      // tombstones into `deletions`, so when the imported bundle still
+      // carries the record, the newer of (importedRecord.updatedAt,
+      // deletion.deletedAt) wins — only an imported edit newer than the
+      // deletion may resurrect a locally deleted record.
+      if (importedRecord) {
+        if (importedRecord.updatedAt < deletion.deletedAt) {
+          section.removed += 1;
+          continue;
+        }
+
+        if (importedRecord.updatedAt > deletion.deletedAt) {
+          mergedRecords.push(importedRecord);
+          section.updated += 1;
+          continue;
+        }
+
+        section.conflicts += 1;
+        section.conflictingIds.push(id);
+
+        if (conflictResolution === "prefer-imported") {
+          mergedRecords.push(importedRecord);
+          continue;
+        }
+
+        if (localRecord) {
+          mergedRecords.push(localRecord);
+        }
+        continue;
+      }
+
       if (!localRecord) {
         continue;
       }
@@ -564,11 +611,12 @@ function buildMergePlan(
   importedCollections: PreparedLocalConfigCollections,
   importedDeletions: PreparedLocalConfigDeletions
 ): LocalConfigMergePlan {
+  const localDeletions = useVaultSyncStore.getState().deletions;
   const mergedHosts = mergeCollection(
     localCollections.hosts,
     importedCollections.hosts,
     sortHostCollection,
-    importedDeletions.hosts
+    unionDeletionEntries(localDeletions.hosts, importedDeletions.hosts)
   );
   const mergedHostIds = new Set(mergedHosts.records.map((host) => host.id));
   const normalizedLocalKeys = sortKeys(
@@ -599,25 +647,25 @@ function buildMergePlan(
     normalizedLocalKeys,
     normalizedImportedKeys,
     sortKeys,
-    importedDeletions.keys
+    unionDeletionEntries(localDeletions.keys, importedDeletions.keys)
   );
   const mergedSnippets = mergeCollection(
     normalizedLocalSnippets,
     normalizedImportedSnippets,
     sortSnippets,
-    importedDeletions.snippets
+    unionDeletionEntries(localDeletions.snippets, importedDeletions.snippets)
   );
   const mergedKnownHosts = mergeCollection(
     localCollections.knownHosts,
     importedCollections.knownHosts,
     sortKnownHosts,
-    importedDeletions.knownHosts
+    unionDeletionEntries(localDeletions.knownHosts, importedDeletions.knownHosts)
   );
   const mergedIdentities = mergeCollection(
     localCollections.identities,
     importedCollections.identities,
     sortIdentities,
-    importedDeletions.identities
+    unionDeletionEntries(localDeletions.identities, importedDeletions.identities)
   );
   const hasConflicts =
     mergedHosts.section.conflicts > 0 ||
@@ -643,11 +691,15 @@ function mergePreparedCollections(
   importedDeletions: PreparedLocalConfigDeletions,
   conflictResolution: "block" | "keep-local" | "prefer-imported" = "block"
 ) {
+  // Local tombstones participate in the merge: a record deleted on this
+  // device must not come back just because the imported bundle was exported
+  // before the deletion happened.
+  const localDeletions = useVaultSyncStore.getState().deletions;
   const mergedHosts = mergeCollection(
     localCollections.hosts,
     importedCollections.hosts,
     sortHostCollection,
-    importedDeletions.hosts,
+    unionDeletionEntries(localDeletions.hosts, importedDeletions.hosts),
     conflictResolution
   );
   const mergedHostIds = new Set(mergedHosts.records.map((host) => host.id));
@@ -665,7 +717,7 @@ function mergePreparedCollections(
       }))
     ),
     sortKeys,
-    importedDeletions.keys,
+    unionDeletionEntries(localDeletions.keys, importedDeletions.keys),
     conflictResolution
   );
   const mergedSnippets = mergeCollection(
@@ -682,21 +734,21 @@ function mergePreparedCollections(
       }))
     ),
     sortSnippets,
-    importedDeletions.snippets,
+    unionDeletionEntries(localDeletions.snippets, importedDeletions.snippets),
     conflictResolution
   );
   const mergedKnownHosts = mergeCollection(
     localCollections.knownHosts,
     importedCollections.knownHosts,
     sortKnownHosts,
-    importedDeletions.knownHosts,
+    unionDeletionEntries(localDeletions.knownHosts, importedDeletions.knownHosts),
     conflictResolution
   );
   const mergedIdentities = mergeCollection(
     localCollections.identities,
     importedCollections.identities,
     sortIdentities,
-    importedDeletions.identities,
+    unionDeletionEntries(localDeletions.identities, importedDeletions.identities),
     conflictResolution
   );
 

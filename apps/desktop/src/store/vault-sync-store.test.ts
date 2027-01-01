@@ -4,6 +4,7 @@ import {
   compactDeletionMap,
   useVaultSyncStore,
   VAULT_TOMBSTONE_MAX_ENTRIES_PER_KIND,
+  VAULT_TOMBSTONE_MAX_FUTURE_SKEW_MS,
   VAULT_TOMBSTONE_RETENTION_DAYS,
 } from "./vault-sync-store";
 
@@ -57,6 +58,23 @@ describe("vault sync tombstones", () => {
 
     expect(compacted).toHaveLength(VAULT_TOMBSTONE_MAX_ENTRIES_PER_KIND);
     expect(compacted[0]?.id).toBe("host-0");
+  });
+
+  it("drops tombstones dated beyond the clock-skew tolerance", () => {
+    const now = Date.parse("2026-04-04T17:30:00.000Z");
+    const futureDeletedAt = new Date(now + VAULT_TOMBSTONE_MAX_FUTURE_SKEW_MS * 2).toISOString();
+    // A skewed (or crafted) future tombstone would otherwise be kept until
+    // the wall clock catches up and would win every merge for its id in the
+    // meantime.
+    const compacted = compactDeletionEntries(
+      [
+        { id: "host-future", deletedAt: futureDeletedAt },
+        { id: "host-live", deletedAt: "2026-04-04T17:00:00.000Z" },
+      ],
+      now
+    );
+
+    expect(compacted).toEqual([{ id: "host-live", deletedAt: "2026-04-04T17:00:00.000Z" }]);
   });
 
   it("applies compaction when replacing persisted tombstones", () => {

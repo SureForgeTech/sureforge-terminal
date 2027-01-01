@@ -14,6 +14,10 @@ const createBackendSession = vi.fn<(host: BackendHostConnection) => Promise<{ se
   async () => ({ sessionId: "s-1" })
 );
 
+const closeSessionMock = vi.hoisted(() => ({
+  close: vi.fn(async (_sessionId: string) => undefined),
+}));
+
 const secretMocks = vi.hoisted(() => ({
   ensure: vi.fn(async () => true),
 }));
@@ -59,6 +63,10 @@ vi.mock("../../lib/runtime-secrets", () => ({
   canRestoreSessionWithoutPrompt: async () => true,
   ensureRuntimeSecrets: secretMocks.ensure,
 }));
+vi.mock("../../lib/backend-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/backend-runtime")>();
+  return { ...actual, closeSession: (sessionId: string) => closeSessionMock.close(sessionId) };
+});
 
 import { SessionRestoreManager } from "./SessionRestoreManager";
 import { MAX_RECONNECT_ATTEMPTS } from "./terminal-pane-native-session";
@@ -193,6 +201,54 @@ describe("SessionRestoreManager (#489)", () => {
     // host fell back to its stale pin on restore.
     expect(connection?.jumpHost?.hostname).toBe("jump.internal");
     expect(connection?.jumpHost?.knownHostPublicKey).toBe("AAAAJUMPAPPROVED");
+  });
+});
+
+describe("SessionRestoreManager (close during restore)", () => {
+  afterEach(() => {
+    cleanup();
+    closeSessionMock.close.mockClear();
+  });
+
+  it("closes the backend session when its tab is closed mid-connect", async () => {
+    let resolveConnect!: (value: { sessionId: string }) => void;
+    const pendingConnect = new Promise<{ sessionId: string }>((resolve) => {
+      resolveConnect = resolve;
+    });
+    createBackendSession.mockImplementationOnce(() => pendingConnect);
+
+    useHostsStore.setState({ hosts: [host({ id: "h" })] });
+    useSessionsStore.setState({
+      tabs: [tab("tab-active", "p-active", "h"), tab("tab-bg", "p-bg", "h")],
+      panes: {
+        "p-active": pane("p-active", "h", false),
+        "p-bg": pane("p-bg", "h", true),
+      },
+      activeTabId: "tab-active",
+    });
+
+    render(<SessionRestoreManager />);
+
+    await waitFor(() => expect(createBackendSession).toHaveBeenCalledTimes(1));
+    // Connect still in flight: the pane has no backendSessionId yet, so
+    // closing the tab has nothing to reap.
+
+    act(() => {
+      useSessionsStore.getState().closeTab("tab-bg");
+    });
+
+    await act(async () => {
+      resolveConnect({ sessionId: "s-1" });
+      await pendingConnect;
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The pane is gone; the in-flight backend session must be closed instead
+    // of leaking on the remote host.
+    expect(closeSessionMock.close).toHaveBeenCalledWith("s-1");
+    expect(useSessionsStore.getState().panes["p-bg"]).toBeUndefined();
   });
 });
 
