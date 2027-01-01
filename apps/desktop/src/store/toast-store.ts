@@ -27,12 +27,34 @@ interface ToastState {
 const dismissTimers = new Map<number, ReturnType<typeof setTimeout>>();
 let nextToastId = 1;
 
+/**
+ * How many toasts without an action are kept on screen.
+ *
+ * #186: the stack used to keep the last two toasts and the new one, so the
+ * oldest was dropped without a word — and an Undo toast was dropped like any
+ * other, taking the Undo button with it while the deletion could still be
+ * undone. A toast that carries an action is now kept until its own timer
+ * dismisses it, and only the plain toasts are capped.
+ */
+const MAX_PLAIN_TOASTS = 3;
+
 export const useToastStore = create<ToastState>()((set, get) => ({
   toasts: [],
 
   pushToast: (toast) => {
     const id = nextToastId++;
-    set((state) => ({ toasts: [...state.toasts.slice(-2), { ...toast, id }] }));
+    set((state) => {
+      const next = [...state.toasts, { ...toast, id }];
+      const plain = next.filter((entry) => !entry.action);
+      const excess = plain.length - MAX_PLAIN_TOASTS;
+      if (excess <= 0) {
+        return { toasts: next };
+      }
+
+      // The oldest plain toasts go; a toast with an action stays.
+      const dropped = new Set(plain.slice(0, excess).map((entry) => entry.id));
+      return { toasts: next.filter((entry) => !dropped.has(entry.id)) };
+    });
 
     dismissTimers.set(
       id,

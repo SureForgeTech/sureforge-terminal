@@ -50,6 +50,23 @@ function joinRemotePath(basePath: string, childName: string) {
   return basePath === "/" ? `/${normalizedChild}` : `${basePath.replace(/\/+$/, "")}/${normalizedChild}`;
 }
 
+/**
+ * The path an uploaded file is written to.
+ *
+ * #186: a file name may carry spaces that matter — "  report.txt" is a
+ * different name from "report.txt" — and trimming it wrote the file under a
+ * name the user never chose, silently replacing whatever was there. Only a
+ * leading slash is stripped; the name is used as the user wrote it.
+ */
+function joinUploadPath(basePath: string, fileName: string) {
+  const child = fileName.replace(/^\/+/, "");
+  if (!child) {
+    return basePath;
+  }
+
+  return basePath === "/" ? `/${child}` : `${basePath.replace(/\/+$/, "")}/${child}`;
+}
+
 function promptLabels(mode: DraftActionMode) {
   if (mode === "folder") {
     return {
@@ -101,10 +118,38 @@ export function FileBrowser({ host }: FileBrowserProps) {
     return () => { activeHostRef.current = undefined; };
   }, [host.id]);
 
+  /*
+   * #186: a host switch invalidates everything chosen on the previous host.
+   * The listing, the selection and any open question — a delete
+   * confirmation, a rename prompt — belong to the host they were opened
+   * against. Without this, Delete, Rename and Download handed the PREVIOUS
+   * host's path to the NEW host's connection, and an answer that arrived
+   * late from the previous host was committed into the new host's view.
+   *
+   * The generation counts the host switches: a load that was started under
+   * an earlier generation commits nothing.
+   */
+  const hostGenerationRef = useRef(0);
+  useEffect(() => {
+    hostGenerationRef.current += 1;
+    setEntries([]);
+    setSelectedEntry(undefined);
+    setDeleteTarget(undefined);
+    setDraftAction(null);
+    setBrowserLocked(false);
+    setErrorMessage(undefined);
+  }, [host.id]);
+
   const loadDirectory = useCallback(async (targetPath: string, interactive = false) => {
     // Claimed before any await, so a second navigation supersedes this one even
     // if it starts while this is still resolving credentials.
     const token = loadGuardRef.current.begin();
+    const hostGeneration = hostGenerationRef.current;
+    // Current means: this is still the newest request, AND the host has not
+    // changed under it. An answer from the previous host is not the answer
+    // for the host now on screen.
+    const isCurrent = () =>
+      loadGuardRef.current.isCurrent(token) && hostGenerationRef.current === hostGeneration;
     setLoading(true);
     setErrorMessage(undefined);
 
@@ -112,7 +157,7 @@ export function FileBrowser({ host }: FileBrowserProps) {
       const readyForConnection = await ensureRuntimeSecrets(host, "Browse remote files", {
         interactive,
       });
-      if (!loadGuardRef.current.isCurrent(token)) {
+      if (!isCurrent()) {
         return;
       }
       if (!readyForConnection) {
@@ -125,8 +170,10 @@ export function FileBrowser({ host }: FileBrowserProps) {
       setBrowserLocked(false);
       const result = await listRemoteDirectory(buildBackendConnection(host, knownHosts), targetPath);
       // The check that actually closes the bug: a superseded load commits
-      // nothing — not the path, not the entries, not the selection.
-      if (!loadGuardRef.current.isCurrent(token)) {
+      // nothing — not the path, not the entries, not the selection. A load
+      // that belongs to a host that is no longer on screen commits nothing
+      // either.
+      if (!isCurrent()) {
         return;
       }
       rememberRemotePath(host.id, result.path);
@@ -135,15 +182,18 @@ export function FileBrowser({ host }: FileBrowserProps) {
         current ? result.entries.find((entry) => entry.path === current.path) : undefined
       );
     } catch (error) {
-      if (!loadGuardRef.current.isCurrent(token)) {
+      if (!isCurrent()) {
         return;
       }
       setErrorMessage(formatBackendFailure(error));
       setEntries([]);
+      // The selection belonged to the listing that failed: keeping it would
+      // leave an entry on screen that the host no longer reports.
+      setSelectedEntry(undefined);
     } finally {
       // Also guarded: a stale load clearing `loading` would hide the spinner
       // for the request that is still genuinely in flight.
-      if (loadGuardRef.current.isCurrent(token)) {
+      if (isCurrent()) {
         setLoading(false);
       }
     }
@@ -284,7 +334,9 @@ export function FileBrowser({ host }: FileBrowserProps) {
   };
 
   const handleUpload = async (file: File) => {
-    const remotePath = joinRemotePath(currentPath, file.name);
+    // The name is used as the user wrote it: a trimmed name would write the
+    // file under a name the queue never showed.
+    const remotePath = joinUploadPath(currentPath, file.name);
 
     try {
       const readyForConnection = await ensureRuntimeSecrets(host, "Upload file");

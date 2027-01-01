@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { Client } from "ssh2";
 import {
   buildInteractiveShellCommand,
@@ -417,11 +418,23 @@ export function createSshSessionManager({
             state: "connected",
           });
 
+          /*
+           * #186: a channel is an octet stream, not a message stream. ssh2
+           * pushes one Buffer per SSH_MSG_CHANNEL_DATA packet, so the bytes of
+           * one character routinely straddle two packets. Decoding each
+           * packet on its own turned the split bytes into U+FFFD, and the
+           * corruption grew with the volume of output. The decoder holds the
+           * partial character until the rest of it arrives.
+           */
+          const decoder = new StringDecoder("utf8");
           stream.on("data", (chunk) => {
-            broadcast(session, {
-              type: "data",
-              data: chunk.toString("utf8"),
-            });
+            const text = decoder.write(chunk);
+            if (text) {
+              broadcast(session, {
+                type: "data",
+                data: text,
+              });
+            }
           });
 
           // A write to a stream the server has closed raises an error on the
@@ -458,6 +471,17 @@ export function createSshSessionManager({
           });
 
           stream.on("close", async () => {
+            // #186: whatever the last packet left half-written is flushed
+            // before the session goes, so a character cut short by the close
+            // is not silently dropped.
+            const tail = decoder.end();
+            if (tail) {
+              broadcast(session, {
+                type: "data",
+                data: tail,
+              });
+            }
+
             // M09 / #91: closeForwardsForSession used to run concurrently
             // with sessions.delete(session.id), which let forward
             // onConnection handlers reference a deleted sessionId and

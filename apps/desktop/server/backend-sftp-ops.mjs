@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { posix as posixPath } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
@@ -6,7 +7,7 @@ import {
   SFTP_UPLOAD_TIMEOUT_MS,
 } from "./backend-deadline.mjs";
 import { resolveRemotePath, sanitizeFilename } from "./backend-paths.mjs";
-import { sftpOperationFailure } from "./backend-sftp-failure.mjs";
+import { SftpOperationError, sftpOperationFailure } from "./backend-sftp-failure.mjs";
 
 // How long the listing waits for a link's target before giving up on it.
 const LINK_TARGET_TIMEOUT_MS = 2_000;
@@ -14,6 +15,36 @@ const LINK_TARGET_TIMEOUT_MS = 2_000;
 const FILE_TYPE_MASK = 0o170000;
 const DIRECTORY_TYPE = 0o040000;
 const LINK_TYPE = 0o120000;
+
+// The permission bits of a file: the set-user-ID, set-group-ID and sticky
+// bits travel with the file being replaced, not only the read/write bits.
+const PERMISSION_BITS = 0o7777;
+
+/**
+ * Whether the server offers OpenSSH's posix-rename extension.
+ *
+ * A plain SFTP rename fails on many servers when the destination exists, so
+ * the upload needs the extension that replaces a file atomically. ssh2 keeps
+ * the extensions the server advertised; where it does not, the extended
+ * request is attempted and refused, and the plain rename is used instead.
+ */
+function serverOffersPosixRename(sftp) {
+  const advertised = sftp?._extensions?.["posix-rename@openssh.com"];
+  if (typeof advertised === "string") {
+    return advertised === "1";
+  }
+
+  return typeof sftp?.ext_openssh_rename === "function";
+}
+
+/**
+ * Whether a failure means the server does not implement the extension, as
+ * opposed to a rename that was attempted and failed.
+ */
+function isMissingPosixRename(error) {
+  const message = typeof error?.message === "string" ? error.message : "";
+  return message.includes("does not support this extended request");
+}
 
 export function isDirectory(attrs, longname = "") {
   if (typeof attrs?.mode === "number") {
@@ -206,6 +237,167 @@ export function createSftpOperations({ withSftp }) {
     });
   }
 
+  /**
+   * What the upload writes to, and what it replaces.
+   *
+   * A destination reached through a symbolic link is written THROUGH the
+   * link: the link stays a link and the file behind it is replaced. The
+   * upload never turns a symbolic link into a regular file.
+   *
+   * The permissions of the file being replaced are reported, so the
+   * replacement can keep them.
+   */
+  async function describeUploadDestination(sftp, targetPath) {
+    let effectivePath = targetPath;
+    try {
+      const resolved = await realpathRemote(sftp, targetPath);
+      if (resolved && resolved !== targetPath) {
+        effectivePath = resolved;
+      }
+    } catch {
+      // A destination that is not there cannot be resolved. The open below
+      // reports why it cannot be created.
+    }
+
+    let stats = null;
+    try {
+      stats = await statRemote(sftp, effectivePath);
+    } catch {
+      stats = null;
+    }
+
+    return {
+      effectivePath,
+      exists: Boolean(stats),
+      mode: typeof stats?.mode === "number" ? stats.mode & PERMISSION_BITS : undefined,
+    };
+  }
+
+  /**
+   * The name the upload writes to before it replaces the destination.
+   *
+   * It sits in the same directory, so the rename that follows is on the same
+   * filesystem and cannot half succeed. The dot keeps it out of a listing,
+   * the random suffix means two uploads never choose the same name, and the
+   * file is created with O_EXCL, so a name that did exist is never
+   * overwritten.
+   */
+  function temporaryUploadPath(effectivePath) {
+    const directory = posixPath.dirname(effectivePath);
+    const base = posixPath.basename(effectivePath);
+    return posixPath.join(directory, `.${base}.${randomUUID()}.upload-tmp`);
+  }
+
+  /** Remove a file, best effort: the reason the upload failed matters more. */
+  async function removeRemoteFile(sftp, pathname) {
+    try {
+      await new Promise((resolve) => {
+        sftp.unlink(pathname, () => resolve());
+      });
+    } catch {
+      // Nothing was written to the file, and the failure that matters is
+      // already being reported.
+    }
+  }
+
+  async function chmodRemoteFile(sftp, pathname, mode) {
+    await new Promise((resolve, reject) => {
+      sftp.chmod(pathname, mode, (error) => {
+        if (error) {
+          reject(sftpOperationFailure(error));
+          return;
+        }
+
+        resolve();
+      });
+    });
+  }
+
+  async function realpathRemote(sftp, pathname) {
+    return new Promise((resolve, reject) => {
+      sftp.realpath(pathname, (error, resolved) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(resolved);
+      });
+    });
+  }
+
+  async function statRemote(sftp, pathname) {
+    return new Promise((resolve, reject) => {
+      sftp.stat(pathname, (error, stats) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(stats);
+      });
+    });
+  }
+
+  /**
+   * Put the temporary file over the destination.
+   *
+   * A plain SFTP rename fails on many servers when the destination exists,
+   * so the OpenSSH posix-rename extension is used where the server offers
+   * it: it replaces the destination atomically, so the previous file is only
+   * gone once the new one is in place.
+   *
+   * The destination is NEVER deleted first. Deleting it would lose the file
+   * even when the rename then failed.
+   */
+  async function replaceRemoteFile(sftp, tempPath, targetPath, destinationExists) {
+    if (serverOffersPosixRename(sftp)) {
+      try {
+        await new Promise((resolve, reject) => {
+          sftp.ext_openssh_rename(tempPath, targetPath, (error) => {
+            if (error) {
+              reject(sftpOperationFailure(error));
+              return;
+            }
+
+            resolve();
+          });
+        });
+        return;
+      } catch (error) {
+        // ssh2 refuses the extended request when the server did not
+        // advertise it. Any other failure is a real failure and is reported.
+        if (!isMissingPosixRename(error)) {
+          throw error;
+        }
+      }
+    }
+
+    try {
+      await new Promise((resolve, reject) => {
+        sftp.rename(tempPath, targetPath, (error) => {
+          if (error) {
+            reject(sftpOperationFailure(error));
+            return;
+          }
+
+          resolve();
+        });
+      });
+    } catch (error) {
+      if (destinationExists) {
+        // The server's plain rename cannot replace an existing file. The
+        // previous file is still there, and that is what the user is told.
+        throw new SftpOperationError(
+          "That server cannot replace an existing file over SFTP, so the upload was not applied and the previous file is unchanged.",
+          { statusCode: 501, cause: error }
+        );
+      }
+
+      throw error;
+    }
+  }
+
   async function uploadRemoteFile(host, pathname, contentsBase64) {
     // #182: a TOTAL budget, not idle — sftp.write's single callback exposes no
     // incremental progress to reset against. Sized for the request cap in
@@ -213,8 +405,19 @@ export function createSftpOperations({ withSftp }) {
     return withSftp(host, { timeoutMs: SFTP_UPLOAD_TIMEOUT_MS }, async ({ sftp, onTimeout }) => {
       const targetPath = resolveRemotePath(host.sftpRoot ?? "/", pathname);
       const buffer = Buffer.from(contentsBase64, "base64");
+
+      // #186: the destination is never opened for writing. A plain "w"
+      // truncates the file it is about to replace, so an upload that failed
+      // half way left an empty file where the old one had been. The upload
+      // writes a temporary file beside the destination and puts it in place
+      // only after every byte is on the server.
+      const destination = await describeUploadDestination(sftp, targetPath);
+      const tempPath = temporaryUploadPath(destination.effectivePath);
+
       const handle = await new Promise((resolve, reject) => {
-        sftp.open(targetPath, "w", (error, nextHandle) => {
+        // "wx" creates the file and refuses an existing one, so the
+        // temporary name cannot collide with anything on the server.
+        sftp.open(tempPath, "wx", (error, nextHandle) => {
           if (error) {
             reject(sftpOperationFailure(error));
             return;
@@ -270,10 +473,32 @@ export function createSftpOperations({ withSftp }) {
       });
 
       if (writeError) {
+        // The upload failed: the temporary file goes, and the file it would
+        // have replaced is untouched.
+        await removeRemoteFile(sftp, tempPath);
         throw writeError;
       }
       if (closeError) {
+        await removeRemoteFile(sftp, tempPath);
         throw sftpOperationFailure(closeError);
+      }
+
+      // The file being replaced keeps its permissions: the temporary file
+      // takes them over before it takes the destination's place.
+      if (destination.mode !== undefined) {
+        try {
+          await chmodRemoteFile(sftp, tempPath, destination.mode);
+        } catch (error) {
+          await removeRemoteFile(sftp, tempPath);
+          throw error;
+        }
+      }
+
+      try {
+        await replaceRemoteFile(sftp, tempPath, destination.effectivePath, destination.exists);
+      } catch (error) {
+        await removeRemoteFile(sftp, tempPath);
+        throw error;
       }
 
       return targetPath;

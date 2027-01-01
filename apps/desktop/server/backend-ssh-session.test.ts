@@ -226,6 +226,38 @@ describe("backend ssh session lifecycle", () => {
     expect(stream.written).toEqual(["ls -l\r", "whoami\r"]);
   });
 
+  it("decodes a UTF-8 character that straddles two SSH packets", async () => {
+    // #186: a channel is an octet stream, not a message stream. ssh2 pushes
+    // one Buffer per SSH_MSG_CHANNEL_DATA packet, so the bytes of one
+    // character routinely straddle two packets, and decoding each packet on
+    // its own turned them into replacement characters.
+    const frames: Array<{ type: string; data?: string }> = [];
+    const { manager } = await makeManager({
+      broadcast: (_session: unknown, message: { type: string; data?: string }) => {
+        frames.push(message);
+      },
+    });
+    await manager.createSshSession(host());
+
+    const client = await waitForClientWithListener("ready");
+    client.emit("ready");
+
+    const stream = new FakeStream();
+    await waitFor(() => client.shellCallback !== undefined);
+    client.shellCallback?.(undefined, stream);
+
+    // U+2500 BOX DRAWINGS LIGHT HORIZONTAL is E2 94 80.
+    stream.emit("data", Buffer.from([0xe2, 0x94]));
+    stream.emit("data", Buffer.from([0x80]));
+
+    const text = frames
+      .filter((frame) => frame.type === "data")
+      .map((frame) => frame.data ?? "")
+      .join("");
+
+    expect(text).toBe("\u2500");
+  });
+
   it("applies a window size that arrived before the shell opened", async () => {
     const { manager } = await makeManager();
     const session = await manager.createSshSession(host());

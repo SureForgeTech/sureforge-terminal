@@ -185,6 +185,23 @@ export function createForwardOperations({ sessions, forwards }) {
       });
     });
 
+    // #186: the session may have been retired while the listener was
+    // binding. The check at the top of this function happened before that
+    // await, so a forward registered now would belong to a session that no
+    // longer exists: its local port would stay bound for the life of the
+    // backend process, and the API would keep reporting a forward for a dead
+    // session. The session is checked again here, and the listener is closed
+    // when it is gone.
+    if (!sessions.get(sessionId)) {
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+      });
+      throw new InvalidForwardRequestError(
+        "That session is no longer open, so the forward cannot be created.",
+        404
+      );
+    }
+
     const address = server.address();
     const boundPort = typeof address === "object" && address ? address.port : localPort;
     const forward = {
@@ -248,6 +265,22 @@ export function createForwardOperations({ sessions, forwards }) {
         // Registered here, not after the await: a connection the server sends
         // right behind its bind reply must already find this forward.
         forward.remotePort = boundPort ?? remotePort;
+
+        // #186: the session may have been retired while the remote bind was
+        // in flight. A forward registered for a session that no longer
+        // exists stays bound on the server for the life of the backend
+        // process, so the bind is cancelled and the forward refused.
+        if (!sessions.get(sessionId)) {
+          session.client.unforwardIn(remoteHost, forward.remotePort, () => {});
+          reject(
+            new InvalidForwardRequestError(
+              "That session is no longer open, so the forward cannot be created.",
+              404
+            )
+          );
+          return;
+        }
+
         forwards.set(forward.id, forward);
         resolve();
       });
