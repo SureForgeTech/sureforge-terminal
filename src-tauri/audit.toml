@@ -57,6 +57,21 @@ ignore = [
   # RE-EVALUATE WHEN: the plugin releases a version on zbus >= 6.9.0 (take it
   # and remove this entry), or a Linux target is added.
   "RUSTSEC-2026-0724",
+
+  # zbus 5.19.2 — a D-Bus service that locks its object tree while waiting for
+  # an interface can deadlock against a method that registers or unregisters
+  # objects, stopping the service answering calls (local DoS, MEDIUM 5.5,
+  # issued 2027-01-01). Same standing as RUSTSEC-2026-0724 above: Linux-only
+  # D-Bus client used by tauri-plugin-single-instance's Linux target; this app
+  # ships macOS-only and does not compile it, and native-audit.sh fails if
+  # zbus enters either shipped target's graph. The app is a D-Bus client, not
+  # a service, so the deadlock path does not apply even where zbus is built.
+  # Verified (as 0724) with `cargo tree --locked -i zbus` reporting nothing for
+  # both macOS targets on 2026-12-27; the graph check runs on every audit.
+  # The fix is in zbus 5.19.3 / >= 6.12.0.
+  # RE-EVALUATE WHEN: zbus moves to >= 5.19.3 in Cargo.lock (take the bump and
+  # remove this entry), or a Linux target is added.
+  "RUSTSEC-2026-0752",
 ]
 # Note: cargo audit also reports gtk-rs GTK3 bindings (atk/gdk/gtk/…) as
 # "unmaintained". Those are Linux-only deps Tauri links for its Linux target;
