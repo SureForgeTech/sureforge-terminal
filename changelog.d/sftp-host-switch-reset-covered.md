@@ -1,0 +1,1 @@
+- [INTERNAL] The SFTP browser's host-switch reset is covered by a test, so a listing, a selection or an open question from the previous host cannot come back (#794)

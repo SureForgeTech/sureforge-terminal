@@ -14,6 +14,7 @@ import {
 import { createForwardOperations } from "./backend-forwards.mjs";
 import { envWithLegacyAlias } from "./env-aliases.mjs";
 import { basename, dirname, join, normalize, posix as posixPath } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -485,14 +486,21 @@ async function runRemoteCommand(target, command, setStage) {
 
             let stdout = "";
             let stderr = "";
+            // #186: the output of a remote command is an octet stream, so a
+            // multi-byte character can straddle two packets. Decoding each
+            // packet on its own turned the split bytes into U+FFFD.
+            const stdoutDecoder = new StringDecoder("utf8");
+            const stderrDecoder = new StringDecoder("utf8");
 
             stream.on("data", (chunk) => {
-              stdout += chunk.toString("utf8");
+              stdout += stdoutDecoder.write(chunk);
             });
             stream.stderr.on("data", (chunk) => {
-              stderr += chunk.toString("utf8");
+              stderr += stderrDecoder.write(chunk);
             });
             stream.on("close", (code) => {
+              stdout += stdoutDecoder.end();
+              stderr += stderrDecoder.end();
               resolve({
                 targetId: target.id,
                 label: target.label,

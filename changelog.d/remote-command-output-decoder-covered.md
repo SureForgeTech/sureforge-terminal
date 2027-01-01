@@ -1,0 +1,1 @@
+- [INTERNAL] The remote-command output decoder is covered by a test, so a character split across two packets is no longer left unguarded (#794)

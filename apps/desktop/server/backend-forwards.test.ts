@@ -6,6 +6,7 @@ import { createServer as createNetServer } from "node:net";
 import {
   createForwardOperations,
   ForwardPortInUseError,
+  InvalidForwardRequestError,
   validateForwardPorts,
 } from "./backend-forwards.mjs";
 
@@ -15,10 +16,9 @@ function setup() {
     forwardIn: vi.fn((_host, port, callback) => callback(null, port || 42000)),
   });
   const forwards = new Map();
-  const operations = createForwardOperations({
-    sessions: new Map([["test-session", { id: "test-session", client }]]), forwards,
-  });
-  return { ...operations, client, forwards };
+  const sessions = new Map([["test-session", { id: "test-session", client }]]);
+  const operations = createForwardOperations({ sessions, forwards });
+  return { ...operations, client, forwards, sessions };
 }
 
 const request = {
@@ -113,5 +113,64 @@ describe("browser forwards", () => {
         expect(() => validateForwardPorts({ ...ports, [field]: value })).toThrow("port must be");
       }
     }
+  });
+
+  it("refuses a local forward whose session ended while it was starting", async () => {
+    // #186: the session check happened before the listener was bound, so a
+    // forward registered afterwards belonged to a session that no longer
+    // existed: its local port stayed bound for the life of the backend
+    // process, and the API kept reporting a forward for a dead session.
+    const blocker = createNetServer();
+    const port = await new Promise<number>((resolve) => {
+      blocker.listen(0, "127.0.0.1", () => {
+        const address = blocker.address();
+        resolve(typeof address === "object" && address ? address.port : 0);
+      });
+    });
+    await new Promise((resolve) => blocker.close(resolve));
+
+    const ops = setup();
+    const pending = ops.createLocalForward({ ...request, localPort: port });
+
+    // The session ends while the local listener is still binding.
+    ops.sessions.delete("test-session");
+    await ops.closeForwardsForSession("test-session");
+
+    const failure = await pending.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(InvalidForwardRequestError);
+    expect(ops.forwards.size).toBe(0);
+
+    // The listener was released, so the port is free again.
+    const rebound = createNetServer();
+    await new Promise<void>((resolve, reject) => {
+      rebound.once("error", reject);
+      rebound.listen(port, "127.0.0.1", () => resolve());
+    });
+    await new Promise((resolve) => rebound.close(resolve));
+  });
+
+  it("refuses a remote forward whose session ended while it was binding", async () => {
+    const client = Object.assign(new EventEmitter(), {
+      forwardOut: vi.fn(),
+      forwardIn: vi.fn((_host: string, _port: number, callback: (error: Error | undefined, bound?: number) => void) => {
+        setTimeout(() => callback(undefined, 42000), 0);
+      }),
+      unforwardIn: vi.fn((_host: string, _port: number, callback: (error?: Error) => void) => callback(undefined)),
+    });
+    const sessions = new Map([["test-session", { id: "test-session", client }]]);
+    const forwards = new Map();
+    const ops = createForwardOperations({ sessions, forwards });
+
+    const pending = ops.createRemoteForward({ ...request, localPort: 1234 });
+
+    // The session ends while the remote bind is still in flight.
+    sessions.delete("test-session");
+    await ops.closeForwardsForSession("test-session");
+
+    const failure = await pending.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(InvalidForwardRequestError);
+    expect(forwards.size).toBe(0);
+    // The remote bind was cancelled rather than left on the server.
+    expect(client.unforwardIn).toHaveBeenCalled();
   });
 });

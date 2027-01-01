@@ -138,9 +138,14 @@ export const useTransfersStore = create<TransfersState>()(
               : item
           ),
         })),
+      // #186: "Clear done" removed the completed transfers and left every
+      // failed one behind, so a list of failures could not be emptied. Both
+      // are terminal: a failed transfer is done, and it goes too.
       clearCompleted: () =>
         set((state) => ({
-          queue: state.queue.filter((item) => item.status !== "completed"),
+          queue: state.queue.filter(
+            (item) => item.status !== "completed" && item.status !== "failed"
+          ),
         })),
     }),
     {

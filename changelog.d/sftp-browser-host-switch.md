@@ -1,0 +1,1 @@
+- [FIX] The SFTP browser drops the previous host's listing, selection and open questions when the remote host changes, so a path is never run against another host (#794)
