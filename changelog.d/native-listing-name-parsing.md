@@ -1,0 +1,1 @@
+- [SECURITY] The native file browser no longer acts on a file the listing could not name: an entry whose name the listing text cannot describe faithfully is listed with the reason and offered no action (#796)
