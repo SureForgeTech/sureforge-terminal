@@ -1,0 +1,1 @@
+- [FIX] The browser backend's key routes now answer with the reason a key operation failed — a key that already exists, a path that is not there — instead of "Internal server error." (#797)

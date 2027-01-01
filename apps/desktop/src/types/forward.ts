@@ -7,4 +7,9 @@ export interface PortForwardRecord {
   remoteHost: string;
   remotePort: number;
   createdAt: string;
+  /**
+   * True when a local forward is published beyond this machine, so the panel
+   * can say so instead of showing a forward that quietly listens on the LAN.
+   */
+  exposedToNetwork: boolean;
 }

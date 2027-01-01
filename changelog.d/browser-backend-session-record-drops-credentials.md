@@ -1,0 +1,1 @@
+- [SECURITY] The browser backend's session record no longer keeps the plaintext SSH password and passphrase (#797)

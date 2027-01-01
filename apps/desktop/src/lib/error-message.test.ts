@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   backendErrorMessageFromBody,
+  backendKeyFailureFromBody,
   errorMessageFromUnknown,
   UNKNOWN_ERROR_MESSAGE,
 } from "./error-message";
@@ -26,6 +27,26 @@ describe("errorMessageFromUnknown", () => {
       expect(errorMessageFromUnknown(value)).toBe(UNKNOWN_ERROR_MESSAGE);
     }
     expect(errorMessageFromUnknown({ reason: "x" }, "Custom fallback.")).toBe("Custom fallback.");
+  });
+});
+
+describe("backendKeyFailureFromBody", () => {
+  it("reads the reason a key failure carries", () => {
+    // The browser backend answers a key problem with the reason the renderer
+    // needs, the same shape the native shell sends. Without it every key
+    // problem reads as "Internal server error.".
+    expect(
+      backendKeyFailureFromBody(
+        '{"error":"A key already exists at /tmp/key.","reason":"path-already-exists","path":"/tmp/key"}'
+      )
+    ).toEqual({ reason: "path-already-exists", path: "/tmp/key" });
+  });
+
+  it("ignores a body with no reason, or with a reason this app does not know", () => {
+    expect(backendKeyFailureFromBody('{"error":"Internal server error."}')).toBeUndefined();
+    expect(backendKeyFailureFromBody('{"reason":"invented-reason"}')).toBeUndefined();
+    expect(backendKeyFailureFromBody("not json")).toBeUndefined();
+    expect(backendKeyFailureFromBody("")).toBeUndefined();
   });
 });
 

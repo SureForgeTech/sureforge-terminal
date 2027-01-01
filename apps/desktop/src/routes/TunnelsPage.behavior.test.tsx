@@ -66,7 +66,7 @@ it("preselects a single session, creates a forward, refreshes the list and resto
     panes: { [pane.id]: pane },
   });
   vi.mocked(createLocalForward).mockImplementation(async (request) => {
-    const forward = { ...request, id: "forward-a", createdAt: "2026-12-22T00:00:00.000Z" };
+    const forward = { ...request, id: "forward-a", createdAt: "2026-12-22T00:00:00.000Z", exposedToNetwork: false };
     vi.mocked(listLocalForwards).mockImplementation(async (sessionId) => ({
       forwards: sessionId === request.sessionId ? [forward] : [],
     }));
@@ -109,6 +109,7 @@ it("refreshes Tunnels after stopping a forward inside the modal", async () => {
     remoteHost: "127.0.0.1",
     remotePort: 5432,
     createdAt: "2026-12-22T00:00:00.000Z",
+    exposedToNetwork: false,
   };
   const forwards = [existing];
   useHostsStore.setState({ hosts: [host] });
@@ -157,7 +158,7 @@ it("identifies split panes and same-name tabs by tab and pane position", async (
     },
   });
   vi.mocked(createLocalForward).mockImplementation(async (request) => {
-    const forward = { ...request, id: "forward-b", createdAt: "2026-12-22T00:00:00.000Z" };
+    const forward = { ...request, id: "forward-b", createdAt: "2026-12-22T00:00:00.000Z", exposedToNetwork: false };
     vi.mocked(listLocalForwards).mockImplementation(async (sessionId) => ({
       forwards: sessionId === request.sessionId ? [forward] : [],
     }));

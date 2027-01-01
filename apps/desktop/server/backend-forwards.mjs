@@ -44,7 +44,50 @@ export class ForwardPortInUseError extends Error {
  * The code is Node's own, so the wording never has to be read.
  */
 export function isAddressInUseError(error) {
-  return error?.code === "EADDRINUSE";
+   return error?.code === "EADDRINUSE";
+ }
+
+/**
+ * The host a local forward binds to when the request does not name one.
+ *
+ * An empty bind host used to reach `server.listen(port, "")`, and Node binds
+ * that on every interface: the forwarded service — often a database or an
+ * admin port on the remote host — was published on the office and home LAN
+ * with nothing in the UI to say so. An empty field means "loopback", the way
+ * `ssh -L` reads it.
+ */
+export const DEFAULT_LOCAL_BIND_HOST = "127.0.0.1";
+
+/**
+ * Whether a bind host names this machine only.
+ *
+ * `localhost` and the whole 127.0.0.0/8 range are loopback; `::1` is the
+ * IPv6 loopback. Everything else — a wildcard, a LAN address, another
+ * machine's name — publishes the forward to whoever can route to it.
+ */
+function isLoopbackBindHost(host) {
+  const normalized = host.toLowerCase().replace(/^\[|\]$/g, "");
+  if (normalized === "localhost" || normalized === "::1") {
+    return true;
+  }
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized);
+}
+
+/**
+ * The host a local forward binds to, and whether that bind reaches beyond
+ * this machine.
+ *
+ * A bind host that names a wider audience is honoured — the user asked for it
+ * on purpose — but it is reported back as `exposedToNetwork`, so the caller
+ * can say so where the user can see it instead of publishing a service in
+ * silence.
+ */
+export function resolveLocalBindHost(localHost) {
+  const requested = typeof localHost === "string" ? localHost.trim() : "";
+  if (!requested) {
+    return { host: DEFAULT_LOCAL_BIND_HOST, exposedToNetwork: false };
+  }
+  return { host: requested, exposedToNetwork: !isLoopbackBindHost(requested) };
 }
 
 export function validateForwardPorts({ direction, localPort, remotePort }) {
@@ -71,6 +114,10 @@ export function createForwardOperations({ sessions, forwards }) {
       remoteHost: forward.remoteHost,
       remotePort: forward.remotePort,
       createdAt: forward.createdAt,
+      // True when the local listener is published beyond this machine, so the
+      // client can say so where the user can see it. A remote forward binds
+      // on the server, not here, so it is never exposed this way.
+      exposedToNetwork: forward.exposedToNetwork === true,
     };
   }
 
@@ -128,6 +175,9 @@ export function createForwardOperations({ sessions, forwards }) {
 
   async function createLocalForward({ localHost, localPort, remoteHost, remotePort, sessionId }) {
     validateForwardPorts({ direction: "local", localPort, remotePort });
+    // An empty bind host used to bind every interface. It means "loopback",
+    // and a bind that reaches further is reported so it can be shown.
+    const { host: bindHost, exposedToNetwork } = resolveLocalBindHost(localHost);
     const session = sessions.get(sessionId);
     if (!session) {
       throw new InvalidForwardRequestError(
@@ -179,7 +229,7 @@ export function createForwardOperations({ sessions, forwards }) {
         );
       };
       server.once("error", onError);
-      server.listen(localPort, localHost, () => {
+      server.listen(localPort, bindHost, () => {
         server.off("error", onError);
         resolve();
       });
@@ -208,8 +258,12 @@ export function createForwardOperations({ sessions, forwards }) {
       id: randomUUID(),
       direction: "local",
       sessionId,
-      localHost,
+      // The host the listener actually bound to, so the record names the
+      // address the service is published on rather than the empty string the
+      // request happened to carry.
+      localHost: bindHost,
       localPort: boundPort,
+      exposedToNetwork,
       remoteHost,
       remotePort,
       createdAt: new Date().toISOString(),

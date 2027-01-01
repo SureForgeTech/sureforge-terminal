@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createLocalForward, deleteLocalForward, listLocalForwards } from "../../lib/api";
 import type { PortForwardRecord } from "../../types/forward";
 import { errorMessageFromUnknown } from "../../lib/error-message";
+import { describeLocalBindHost } from "../../lib/forward-bind-host";
 
 interface PortForwardPanelProps {
   sessionId?: string;
@@ -44,6 +45,12 @@ export function PortForwardPanel({ sessionId, disabled = false, onChange }: Port
     // eslint-disable-next-line react-hooks/set-state-in-effect -- backend fetch, not derived state
     void loadForwards();
   }, [loadForwards]);
+
+  // The bind host the backend will use: an empty field means loopback,
+  // and a host that is not this machine is published to the network — so it
+  // is said out loud while the user can still change it.
+  const bindHost = describeLocalBindHost(localHost);
+  const warnsAboutBindHost = direction === "local" && bindHost.exposedToNetwork;
 
   const createForward = async () => {
     if (!sessionId) {
@@ -145,6 +152,12 @@ export function PortForwardPanel({ sessionId, disabled = false, onChange }: Port
         />
       </div>
 
+      {warnsAboutBindHost ? (
+        <p role="status" className="mt-2 text-[11px] text-amber-200/90">
+          {`This forward will listen on ${bindHost.host}, so everything that can reach this machine can reach the forwarded service.`}
+        </p>
+      ) : null}
+
       <button
         type="button"
         disabled={busy || disabled || !sessionId}
@@ -180,6 +193,14 @@ export function PortForwardPanel({ sessionId, disabled = false, onChange }: Port
               <span className="rounded-full border border-slate-700 bg-slate-900/70 px-2 py-1 text-[10px] uppercase tracking-[0.16em] text-slate-300">
                 {forward.direction}
               </span>
+              {forward.exposedToNetwork ? (
+                <span
+                  role="status"
+                  className="rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-1 text-[10px] uppercase tracking-[0.16em] text-amber-100"
+                >
+                  Exposed to the network
+                </span>
+              ) : null}
               <button
                 type="button"
                 onClick={() => void stopForward(forward.id)}

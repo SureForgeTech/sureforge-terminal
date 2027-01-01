@@ -1,1 +1,0 @@
-- [INTERNAL] Browser-backend audit 255: three reproduced defects in the Node backend's port forwarding, key handling and session secret handling are recorded in the pull request; no source code changed (#797)

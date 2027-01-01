@@ -53,6 +53,35 @@ export const SHELL_OPEN_TIMEOUT_MS = 30_000;
  */
 export const JUMP_FORWARD_TIMEOUT_MS = 30_000;
 
+/**
+ * The host record a session keeps, without the credentials.
+ *
+ * The session record used to hold the host object exactly as the request
+ * body carried it, so the plaintext password and passphrase stayed on the
+ * heap for as long as the tab was open — and for the retention window after a
+ * failed connection. The scrub in createConnectConfig clears the copy the
+ * connection was built with; the record was a second copy that nothing
+ * cleared.
+ *
+ * Nothing reads the credentials back: the session connects once, and the
+ * record is kept for the session's identity. So they are removed rather than
+ * kept in a form that only looks safe.
+ *
+ * The jump host is scrubbed as well — it carries its own credentials.
+ */
+export function scrubHostCredentials(host) {
+  if (!host || typeof host !== "object") {
+    return host;
+  }
+  const scrubbed = { ...host };
+  delete scrubbed.password;
+  delete scrubbed.passphrase;
+  if (host.jumpHost) {
+    scrubbed.jumpHost = scrubHostCredentials(host.jumpHost);
+  }
+  return scrubbed;
+}
+
 export function createSshSessionManager({
   sessions,
   getHostKeyStore,
@@ -299,7 +328,10 @@ export function createSshSessionManager({
   async function createSshSession(host) {
     const session = {
       id: randomUUID(),
-      host,
+      // The record keeps the host without its credentials: the password and
+      // the passphrase were copied verbatim out of the request body, and
+      // nothing read them back.
+      host: scrubHostCredentials(host),
       client: new Client(),
       jumpClient: null,
       stream: null,

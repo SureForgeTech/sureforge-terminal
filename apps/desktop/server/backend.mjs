@@ -53,6 +53,11 @@ import {
 } from "./backend-buffers.mjs";
 import { readBoundedRegularFile, writeNewPrivateFile } from "./backend-files.mjs";
 import {
+  classifyKeyFailure,
+  KeyOperationFailure,
+  projectKeyOperationFailure,
+} from "./backend-key-failure.mjs";
+import {
   createHostKeyStore,
   scanHostKeys,
   resolveAppDataDirectory,
@@ -309,11 +314,43 @@ const {
   sendRemoteFile,
 } = createSftpOperations({ withSftp });
 
+/**
+ * Answer a key route's failure with the reason the renderer needs.
+ *
+ * The key routes do not go through respondError: every failure the user can
+ * act on has a reason that apps/desktop/src/lib/backend-failure-messages.ts
+ * turns into a sentence, while respondError rebuilds anything it does not
+ * recognise as "Internal server error." — which is what the Keys page showed
+ * for every key problem in browser mode.
+ */
+function respondKeyFailure(response, error, path, operation) {
+  const failure = classifyKeyFailure(error, { operation, path });
+  sendJson(response, failure.statusCode, {
+    error: failure.message,
+    ...projectKeyOperationFailure(failure),
+  });
+}
+
 async function inspectKey(pathname) {
   const resolvedPath = expandHome(pathname);
-  await stat(resolvedPath);
+  try {
+    await stat(resolvedPath);
+  } catch (error) {
+    // The path the user typed is the only thing worth reporting: "no such
+    // file" is what they have to fix.
+    throw classifyKeyFailure(error, { operation: "inspect", path: resolvedPath });
+  }
 
-  const { stdout } = await execFileAsync("/usr/bin/ssh-keygen", ["-lf", resolvedPath]);
+  let stdout;
+  try {
+    ({ stdout } = await execFileAsync("/usr/bin/ssh-keygen", ["-lf", resolvedPath]));
+  } catch {
+    // ssh-keygen's own wording is not relayed; the reason is.
+    throw new KeyOperationFailure("ssh-keygen-failed", {
+      path: resolvedPath,
+      operation: "inspect",
+    });
+  }
   const summary = stdout.trim();
   const match = summary.match(/^(\d+)\s+(\S+)\s+(.+?)\s+\(([^)]+)\)$/);
 
@@ -336,13 +373,25 @@ async function inspectKey(pathname) {
 }
 
 async function generateKeyPair({ comment, passphrase, path, type }) {
+  if (!path || typeof path !== "string" || path.trim().length === 0) {
+    throw new KeyOperationFailure("path-required");
+  }
+  if (!["ed25519", "ecdsa", "rsa"].includes(type)) {
+    throw new KeyOperationFailure("unsupported-key-type");
+  }
   const resolvedPath = expandHome(path);
 
-  await mkdir(dirname(resolvedPath), { recursive: true });
+  try {
+    await mkdir(dirname(resolvedPath), { recursive: true });
+  } catch (error) {
+    throw classifyKeyFailure(error, { operation: "generate", path: resolvedPath });
+  }
 
   try {
     await stat(resolvedPath);
-    throw new Error("Target private key path already exists");
+    // The key is already there: the user has to delete it or choose another
+    // path, so the refusal says so instead of "Internal server error.".
+    throw new KeyOperationFailure("path-already-exists", { path: resolvedPath });
   } catch (error) {
     if (error?.code !== "ENOENT") {
       throw error;
@@ -361,7 +410,15 @@ async function generateKeyPair({ comment, passphrase, path, type }) {
 
   if (passphraseValue.length === 0) {
     // Empty passphrase — `-N ""` in argv leaks nothing.
-    await execFileAsync("/usr/bin/ssh-keygen", [...baseArgs, "-N", ""]);
+    try {
+      await execFileAsync("/usr/bin/ssh-keygen", [...baseArgs, "-N", ""]);
+    } catch {
+      // ssh-keygen's own wording is not relayed; the reason is.
+      throw new KeyOperationFailure("ssh-keygen-failed", {
+        path: resolvedPath,
+        operation: "generate",
+      });
+    }
     return inspectKey(resolvedPath);
   }
 
@@ -397,6 +454,12 @@ async function generateKeyPair({ comment, passphrase, path, type }) {
         // is set. Any non-empty value suffices; the shim ignores it.
         DISPLAY: ":0",
       },
+    }).catch(() => {
+      // ssh-keygen's own wording is not relayed; the reason is.
+      throw new KeyOperationFailure("ssh-keygen-failed", {
+        path: resolvedPath,
+        operation: "generate",
+      });
     });
   } finally {
     // Best-effort scrub: overwrite with zeros, then unlink, then drop
@@ -433,19 +496,33 @@ async function generateKeyPair({ comment, passphrase, path, type }) {
  */
 async function importPrivateKeyFromBody({ path, body }) {
   if (!path || typeof path !== "string") {
-    throw new Error("A destination path is required.");
+    throw new KeyOperationFailure("path-required");
   }
   if (!body || typeof body !== "string" || body.trim().length === 0) {
-    throw new Error("A key body is required.");
+    throw new KeyOperationFailure("key-body-required");
+  }
+  if (!path.trim()) {
+    throw new KeyOperationFailure("path-required");
   }
   const resolvedPath = expandHome(path);
-  await mkdir(dirname(resolvedPath), { recursive: true });
+  try {
+    await mkdir(dirname(resolvedPath), { recursive: true });
+  } catch (error) {
+    throw classifyKeyFailure(error, { operation: "import", path: resolvedPath });
+  }
   // Normalize line endings + ensure a trailing newline (some keys
   // arrive without one and ssh-keygen rejects them).
   const normalized = body.replace(/\r\n?/g, "\n").replace(/\n*$/, "\n");
   // Exclusive create: refuses an existing key atomically instead of a stat()
   // pre-check that a key created in between would slip past and be overwritten.
-  await writeNewPrivateFile(resolvedPath, normalized);
+  try {
+    await writeNewPrivateFile(resolvedPath, normalized);
+  } catch (error) {
+    // The exclusive create refuses a path that is already taken, and any other
+    // write failure is reported as one — with the reason, not the library's
+    // wording.
+    throw classifyKeyFailure(error, { operation: "import", path: resolvedPath });
+  }
   return inspectKey(resolvedPath);
 }
 
@@ -613,24 +690,28 @@ const routes = new Map([
   [
     "POST /api/backend/keys/inspect",
     async (request, response) => {
+      let path;
       try {
         const body = await readJson(request);
+        path = body?.path;
         const result = await inspectKey(body.path);
         sendJson(response, 200, result);
       } catch (error) {
-        respondError(response, error);
+        respondKeyFailure(response, error, path, "inspect");
       }
     },
   ],
   [
     "POST /api/backend/keys/generate",
     async (request, response) => {
+      let path;
       try {
         const body = await readJson(request);
+        path = body?.path;
         const result = await generateKeyPair(body);
         sendJson(response, 200, result);
       } catch (error) {
-        respondError(response, error);
+        respondKeyFailure(response, error, path, "generate");
       }
     },
   ],
@@ -639,12 +720,14 @@ const routes = new Map([
     async (request, response) => {
       // T13: write pasted key body to disk with 0600 perms, then run
       // the same inspect path generateKeyPair uses on success.
+      let path;
       try {
         const body = await readJson(request);
+        path = body?.path;
         const result = await importPrivateKeyFromBody(body);
         sendJson(response, 200, result);
       } catch (error) {
-        respondError(response, error);
+        respondKeyFailure(response, error, path, "import");
       }
     },
   ],

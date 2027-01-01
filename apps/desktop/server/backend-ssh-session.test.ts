@@ -205,6 +205,44 @@ describe("backend ssh session lifecycle", () => {
     return { manager, sessions, failures };
   }
 
+  it("keeps no plaintext password in the session record", async () => {
+    // The session record used to hold the host object exactly as the request
+    // body carried it, so the password and the passphrase sat on the heap for
+    // the whole life of the tab. Nothing reads them back: the session
+    // connects once.
+    const { manager, sessions } = await makeManager();
+    const session = await manager.createSshSession(
+      host({ password: "not-a-real-password", passphrase: "not-a-real-passphrase" })
+    );
+
+    const stored = sessions.get(session.id);
+    expect(stored?.host.password).toBeUndefined();
+    expect(stored?.host.passphrase).toBeUndefined();
+    // The rest of the record is kept: it names the host the session is for.
+    expect(stored?.host.hostname).toBe("127.0.0.1");
+    expect(stored?.host.username).toBe("nobody");
+  });
+
+  it("scrubs the credentials of a jump host as well", async () => {
+    const { scrubHostCredentials } = await import("./backend-ssh-session.mjs");
+    const scrubbed = scrubHostCredentials({
+      hostname: "127.0.0.1",
+      password: "not-a-real-password",
+      passphrase: "not-a-real-passphrase",
+      jumpHost: {
+        hostname: "127.0.0.1",
+        password: "not-a-real-jump-password",
+        passphrase: "not-a-real-jump-passphrase",
+      },
+    });
+
+    expect(scrubbed.password).toBeUndefined();
+    expect(scrubbed.passphrase).toBeUndefined();
+    expect(scrubbed.jumpHost.password).toBeUndefined();
+    expect(scrubbed.jumpHost.passphrase).toBeUndefined();
+    expect(scrubbed.jumpHost.hostname).toBe("127.0.0.1");
+  });
+
   it("keeps input typed before the shell opened, and sends it once the shell is ready", async () => {
     const { manager } = await makeManager();
     const session = await manager.createSshSession(host());
