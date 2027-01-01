@@ -49,6 +49,7 @@ export function FileList({
               <button
                 key={entry.path}
                 type="button"
+                title={entry.actionBlockedReason ?? undefined}
                 onClick={() => onSelect(entry)}
                 onDoubleClick={() => onOpen(entry)}
                 className={`grid w-full grid-cols-[minmax(0,1.8fr)_92px_132px_72px] gap-3 border-b border-slate-900/80 px-3 py-2 text-left text-sm transition ${
@@ -61,6 +62,11 @@ export function FileList({
                   <span className="block truncate font-medium text-slate-100">
                     {entry.kind === "directory" ? "▸" : "·"} {entry.name}
                   </span>
+                  {entry.actionBlockedReason ? (
+                    <span className="block truncate text-[11px] text-amber-300">
+                      No action is offered on this entry: {entry.actionBlockedReason}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="text-xs text-slate-400">
                   {entry.kind === "directory" ? "Folder" : formatBytes(entry.size)}

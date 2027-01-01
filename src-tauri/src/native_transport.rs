@@ -108,25 +108,9 @@ fn validate_user_owned_key_path_against_roots(
     }
 }
 
-pub(crate) fn normalize_remote_path(pathname: &str) -> String {
-    let mut segments = Vec::new();
-
-    for segment in pathname.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                let _ = segments.pop();
-            }
-            _ => segments.push(segment),
-        }
-    }
-
-    if segments.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{}", segments.join("/"))
-    }
-}
+// The path rules live with the listing rules that use them: a row's path
+// is only meaningful next to the verdict on its name.
+pub(crate) use crate::sftp_listing::normalize_remote_path;
 
 pub(crate) fn resolve_remote_path(root_path: &str, pathname: &str) -> String {
     if pathname.trim().is_empty() {
@@ -1427,69 +1411,40 @@ pub(crate) fn parse_sftp_modified_at(month: &str, day: &str, time_or_year: &str)
     format_utc_timestamp(date.midnight().assume_utc()).ok()
 }
 
+/// Read the listing text of one directory into entries.
+///
+/// The listing is the OpenSSH sftp client's `ls -la` output, and it prints
+/// the name of an entry raw: a name can hold a newline, a control character
+/// or the ` -> ` that separates a link's name from its target. The listing
+/// rules decide, for each row, whether the text named the entry faithfully;
+/// a row it could not read is listed with the reason why no action can be
+/// offered on it, because an action built from a misread name lands on a
+/// different file.
 pub(crate) fn parse_sftp_directory_listing(
     target_path: &str,
     output: &str,
 ) -> Vec<RemoteFileEntry> {
-    let mut entries = output
-        .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            if trimmed.is_empty()
-                || trimmed.starts_with("Connected to ")
-                || trimmed.starts_with("Remote working directory:")
-            {
-                return None;
-            }
-
-            // Read only the eight metadata fields as whitespace-separated tokens.
-            // OpenSSH separates the timestamp and name with one space; everything
-            // after that separator belongs to the name, including whitespace.
-            let mut rest = line.trim_start();
-            let mut parts = Vec::with_capacity(8);
-            for _ in 0..8 {
-                let end = rest.find(char::is_whitespace)?;
-                parts.push(&rest[..end]);
-                rest = &rest[end..];
-                if parts.len() < 8 {
-                    rest = rest.trim_start();
-                }
-            }
-            let mode = parts[0];
-            let raw_name = &rest[rest.chars().next()?.len_utf8()..];
-            let raw_name = if mode.starts_with('l') {
-                raw_name.split(" -> ").next().unwrap_or(raw_name)
-            } else {
-                raw_name
-            };
-            let name = raw_name.rsplit('/').next().unwrap_or(raw_name).to_string();
-            if name.is_empty() || name == "." || name == ".." {
-                return None;
-            }
-
-            let size = parts[4].parse::<u64>().ok()?;
+    let mut entries = crate::sftp_listing::parse_listing(target_path, output)
+        .into_iter()
+        .map(|row| {
             // A link's own mode says it is a link, not what it points at, so
             // the kind is resolved by the caller from the target's mode.
-            let linked = mode.starts_with('l');
-            let kind = if mode.starts_with('d') {
+            let kind = if row.mode.starts_with('d') {
                 "directory"
             } else {
                 "file"
             };
 
-            Some(RemoteFileEntry {
+            RemoteFileEntry {
                 kind: kind.to_string(),
-                linked,
-                modified_at: parse_sftp_modified_at(parts[5], parts[6], parts[7]),
-                name: name.clone(),
-                path: normalize_remote_path(&format!(
-                    "{}/{}",
-                    target_path.trim_end_matches('/'),
-                    name
-                )),
-                permissions: symbolic_permissions_to_octal(mode),
-                size,
-            })
+                linked: row.linked,
+                modified_at: parse_sftp_modified_at(&row.month, &row.day, &row.time_or_year),
+                name: row.name,
+                path: row.path,
+                permissions: symbolic_permissions_to_octal(&row.mode),
+                size: row.size,
+                action_blocked_reason: row.blocked_reason,
+            }
         })
         .collect::<Vec<_>>();
 
@@ -2753,6 +2708,24 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert!(entries[0].linked);
         assert_eq!(entries[0].kind, "file");
+    }
+
+    #[test]
+    fn sftp_listing_marks_an_entry_the_listing_could_not_read() {
+        // The listing prints the name raw, so a newline in a name cuts the
+        // row in half. The row then names only the first part of the name,
+        // and that part can be a different file, so the entry is listed with
+        // the reason why no action can be offered on it.
+        let entries = parse_sftp_directory_listing(
+            "/files",
+            "-rw-r--r-- 1 test test 12 Jan  1 12:00 two\nlines\n",
+        );
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "two");
+        assert_eq!(
+            entries[0].action_blocked_reason.as_deref(),
+            Some(crate::sftp_listing::BLOCKED_SPLIT_NAME)
+        );
     }
 
     #[test]

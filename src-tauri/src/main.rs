@@ -45,6 +45,7 @@ mod native_host_keys;
 mod native_transport;
 mod persistence;
 mod sftp;
+mod sftp_listing;
 
 use crate::native_host_keys::{HostKeyVerdict, NativeHostKeyStore, SharedNativeHostKeyStore};
 
