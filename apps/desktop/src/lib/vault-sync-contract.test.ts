@@ -456,7 +456,7 @@ describe("vault sync contract", () => {
     };
     const policy = {
       schema: "terminal-workspace-sync-trust" as const,
-      version: 1,
+      version: 1 as const,
       allowUnknownKeys: false,
       trustedKeys: [wholeSecondKey],
     };

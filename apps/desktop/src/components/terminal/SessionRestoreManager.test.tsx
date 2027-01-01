@@ -15,7 +15,9 @@ const createBackendSession = vi.fn<(host: BackendHostConnection) => Promise<{ se
 );
 
 const closeSessionMock = vi.hoisted(() => ({
-  close: vi.fn(async (_sessionId: string) => undefined),
+  close: vi.fn(async (sessionId: string) => {
+    void sessionId;
+  }),
 }));
 
 const secretMocks = vi.hoisted(() => ({
