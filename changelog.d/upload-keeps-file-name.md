@@ -1,0 +1,1 @@
+- [FIX] An upload is written under the file name the user chose, spaces included, instead of a trimmed one (#794)

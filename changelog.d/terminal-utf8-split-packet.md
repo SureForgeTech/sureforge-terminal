@@ -1,0 +1,1 @@
+- [FIX] Terminal output is decoded per stream, so a UTF-8 character that straddles two SSH packets is no longer turned into replacement characters (#794)
