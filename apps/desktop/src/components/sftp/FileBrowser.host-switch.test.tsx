@@ -45,7 +45,7 @@ beforeEach(() => {
       entries: [{ name: "deploy.log", path: `${path}/deploy.log`, kind: "file" as const, size: 12 }],
     };
   });
-  vi.mocked(api.deleteRemoteEntry).mockResolvedValue({ ok: true, path: "/a/deploy.log" });
+  vi.mocked(api.deleteRemoteEntry).mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
