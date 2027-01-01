@@ -258,6 +258,43 @@ describe("backend ssh session lifecycle", () => {
     expect(text).toBe("\u2500");
   });
 
+  it("flushes a character the close cut short, instead of dropping it", async () => {
+    // #186: the decoder holds a partial character until the rest of it
+    // arrives. When the channel closes with a character half written, the
+    // flush turns what is left into the replacement character — the bytes
+    // are accounted for. Without the flush they are dropped silently, and
+    // the last thing the terminal showed is simply missing.
+    const frames: Array<{ type: string; data?: string }> = [];
+    const { manager } = await makeManager({
+      broadcast: (_session: unknown, message: { type: string; data?: string }) => {
+        frames.push(message);
+      },
+    });
+    await manager.createSshSession(host());
+
+    const client = await waitForClientWithListener("ready");
+    client.emit("ready");
+
+    const stream = new FakeStream();
+    await waitFor(() => client.shellCallback !== undefined);
+    client.shellCallback?.(undefined, stream);
+
+    // U+2500 BOX DRAWINGS LIGHT HORIZONTAL is E2 94 80. The first two bytes
+    // arrive; the third one never does.
+    stream.emit("data", Buffer.from([0xe2, 0x94]));
+
+    // The half-written character is held, not sent on its own.
+    expect(frames.filter((frame) => frame.type === "data")).toHaveLength(0);
+
+    stream.emit("close");
+
+    const text = frames
+      .filter((frame) => frame.type === "data")
+      .map((frame) => frame.data ?? "")
+      .join("");
+    expect(text).toBe("\uFFFD");
+  });
+
   it("applies a window size that arrived before the shell opened", async () => {
     const { manager } = await makeManager();
     const session = await manager.createSshSession(host());
