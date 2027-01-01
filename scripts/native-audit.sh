@@ -38,7 +38,6 @@ IGNORE_IDS=(
   RUSTSEC-2026-0235 # rkyv — lockfile-only, never compiled into this app
   RUSTSEC-2024-0429 # glib — Linux-only GTK3 binding, never compiled on macOS
   RUSTSEC-2026-0724 # zbus — Linux-only D-Bus client, never compiled on macOS
-  RUSTSEC-2026-0752 # zbus — Linux-only D-Bus client, never compiled on macOS
 )
 
 # Two sources of truth for one list is how the previous claim went stale, so a

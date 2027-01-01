@@ -1,1 +1,0 @@
-- [INTERNAL] Accept RUSTSEC-2026-0752 (zbus service deadlock) in the Rust advisory audit with the same standing as RUSTSEC-2026-0724: zbus is a Linux-only dependency that never enters the shipped macOS build (#793)
