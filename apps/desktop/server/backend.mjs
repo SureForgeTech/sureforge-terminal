@@ -332,6 +332,9 @@ function respondKeyFailure(response, error, path, operation) {
 }
 
 async function inspectKey(pathname) {
+  if (!pathname || typeof pathname !== "string" || pathname.trim().length === 0) {
+    throw new KeyOperationFailure("path-required");
+  }
   const resolvedPath = expandHome(pathname);
   try {
     await stat(resolvedPath);

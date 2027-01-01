@@ -58,27 +58,45 @@ const STATUS_BY_REASON = Object.freeze({
  * disclosed: no library wording, no stack, no other file names.
  */
 export function keyFailureMessage(reason, path, operation) {
+  // The path is named when the caller gave one. A request without a path has
+  // no path to name, and a sentence that says "at undefined" is worse than
+  // one that leaves it out.
   switch (reason) {
     case "path-required":
       return "A private key path is required.";
     case "key-body-required":
       return "A key body is required.";
+    case "unsupported-key-type":
+      return "Choose an ED25519, ECDSA, or RSA key type.";
     case "path-already-exists":
-      return `A key already exists at ${path}.`;
+      return path ? `A key already exists at ${path}.` : "A key already exists.";
     case "parent-directory-unavailable":
-      return `Could not create the parent directory for ${path}.`;
+      return path
+        ? `Could not create the parent directory for ${path}.`
+        : "Could not create the parent directory.";
     case "private-key-unreadable":
-      return `Could not read the private key at ${path}.`;
+      return path
+        ? `Could not read the private key at ${path}.`
+        : "Could not read the private key.";
     case "private-key-write-failed":
-      return `Could not write the private key at ${path}.`;
+      return path
+        ? `Could not write the private key at ${path}.`
+        : "Could not write the private key.";
     case "ssh-keygen-failed":
+      if (!path) {
+        return "ssh-keygen could not complete the private-key operation.";
+      }
       return operation === "generate"
         ? `ssh-keygen could not generate a private key at ${path}.`
         : `ssh-keygen could not inspect the private key at ${path}.`;
     case "invalid-key-metadata":
-      return `ssh-keygen returned invalid metadata for ${path}.`;
+      return path
+        ? `ssh-keygen returned invalid metadata for ${path}.`
+        : "ssh-keygen returned invalid metadata.";
     default:
-      return `The private-key operation failed for ${path}.`;
+      return path
+        ? `The private-key operation failed for ${path}.`
+        : "The private-key operation failed.";
   }
 }
 

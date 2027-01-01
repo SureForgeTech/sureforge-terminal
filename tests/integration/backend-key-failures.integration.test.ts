@@ -106,6 +106,16 @@ describe("browser backend key failures", () => {
     expect(result.body.path).toBe(path);
   });
 
+  it("asks for a key path when the inspection carries none", async () => {
+    // No path to name, so the sentence leaves the path out rather than
+    // saying "at undefined".
+    const result = await post("/api/backend/keys/inspect", {});
+
+    expect(result.status).toBe(400);
+    expect(result.body.error).not.toBe("Internal server error.");
+    expect(result.body.reason).toBe("path-required");
+  });
+
   it("asks for a key path when the request carries none", async () => {
     const result = await post("/api/backend/keys/generate", {
       comment: "test",
