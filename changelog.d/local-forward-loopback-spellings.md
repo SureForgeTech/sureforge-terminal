@@ -1,1 +1,0 @@
-- [FIX] A local port forward bound to an older spelling of a loopback address, such as 127.1 or 2130706433, is no longer reported as published to the network (#797)

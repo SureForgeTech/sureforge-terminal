@@ -1,1 +1,0 @@
-- [FIX] A single network drop now fires one disconnect notification instead of one per auto-reconnect attempt (#793)

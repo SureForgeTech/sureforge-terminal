@@ -1,1 +1,0 @@
-- [FIX] The browser backend's key routes now name an unsupported key type instead of answering "Internal server error." (#797)

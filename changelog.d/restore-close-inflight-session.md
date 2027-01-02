@@ -1,1 +1,0 @@
-- [FIX] Closing a tab while its background pane is still connecting now closes the in-flight backend session instead of leaking it on the remote host (#793)

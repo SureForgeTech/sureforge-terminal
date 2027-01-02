@@ -1,1 +1,0 @@
-- [FIX] A toast with an Undo action is no longer pushed off the stack by other toasts while its undo window is open (#794)

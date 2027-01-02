@@ -1,1 +1,0 @@
-- [FIX] Trusted sync key timestamps are normalized on save so a trust policy the app exported always re-imports cleanly (#793)

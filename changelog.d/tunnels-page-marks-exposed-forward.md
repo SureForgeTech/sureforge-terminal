@@ -1,1 +1,0 @@
-- [FIX] The Tunnels page now marks a port forward that is published beyond this machine, the way the port forward panel does (#797)

@@ -27,6 +27,75 @@ a dated version section at release time.
 
 - None.
 
+## 0.6.3 — 2027-01-02
+
+A patch release on top of 0.6.2. Nothing has to be reinstalled and no setting
+has to be migrated, but two things behave differently now.
+
+- In the browser backend, a local port forward whose bind host was left empty
+  used to be published on every network interface of the machine. It now binds
+  127.0.0.1, so it stays on this computer. If the forwarded service has to be
+  reached from another machine, type the bind host explicitly (0.0.0.0 for
+  every interface); the port forward panel warns while such a bind is being
+  typed and marks the forward "Exposed to the network".
+- Importing settings no longer deletes a newer local record. When an import
+  cannot decide between the local copy, the imported copy and a deletion, it
+  stops and reports a conflict instead of deleting the local record, and the
+  import dialog asks whether to keep the local copy or take the imported one.
+
+Everything else in this release is a fix that needs nothing from the person
+using it: a key failure now names its reason instead of "Internal server
+error", a forward whose session ended is released, an upload no longer
+destroys the file it replaces, and terminal output no longer turns a
+character split across two packets into replacement characters.
+
+### [FIX]
+
+- The browser backend's key routes now answer with the reason a key operation failed — a key that already exists, a path that is not there — instead of "Internal server error." (#797)
+- The browser backend's key routes now name an unsupported key type instead of answering "Internal server error." (#797)
+- A single network drop now fires one disconnect notification instead of one per auto-reconnect attempt (#793)
+- A port forward whose session ended while it was starting is refused, so no local port stays bound for a dead session (#794)
+- In the browser backend, a local port forward bound to a bracketed IPv6 address such as [::1] now binds that address instead of failing with "Internal server error." (#797)
+- A local port forward bound to an older spelling of a loopback address, such as 127.1 or 2130706433, is no longer reported as published to the network (#797)
+- Merge config imports now honor local tombstones, so a record deleted on this device is no longer resurrected by a bundle exported before the deletion (#793)
+- Importing settings no longer deletes a newer local record: a merge import keeps the local copy when it is newer than both the tombstone and the imported copy, and a tie or a missing timestamp is surfaced as a conflict instead of a silent deletion (#793)
+- Closing a tab while its background pane is still connecting now closes the in-flight backend session instead of leaking it on the remote host (#793)
+- The SFTP browser drops the previous host's listing, selection and open questions when the remote host changes, so a path is never run against another host (#794)
+- An upload that fails no longer destroys the remote file it was replacing: it is written to a temporary name and put in place only when every byte has arrived (#794)
+- Terminal output is decoded per stream, so a UTF-8 character that straddles two SSH packets is no longer turned into replacement characters (#794)
+- A toast with an Undo action is no longer pushed off the stack by other toasts while its undo window is open (#794)
+- The transfer queue's Clear done button now removes failed transfers as well as completed ones (#794)
+- In the browser backend, the Tunnels page now marks a port forward that is published beyond this machine, the way the port forward panel does (#797)
+- An upload is written under the file name the user chose, spaces included, instead of a trimmed one (#794)
+- Tombstone compaction drops entries dated beyond a 24-hour clock-skew tolerance instead of retaining them indefinitely (#793)
+- Vault-sync trust evaluates key-boundary timestamps as instants rather than lexicographically, so mixed-precision ISO forms compare correctly (#793)
+- Trusted sync key timestamps are normalized on save so a trust policy the app exported always re-imports cleanly (#793)
+
+### [INTERNAL]
+
+- The remote-command output decoder is covered by a test, so a character split across two packets is no longer left unguarded (#794)
+- The SFTP browser's host-switch reset is covered by a test, so a listing, a selection or an open question from the previous host cannot come back (#794)
+- The terminal output flush is covered by a test, so a character the close cut short is no longer dropped without a word (#794)
+
+### [SECURITY]
+
+- The browser backend's session record no longer keeps the plaintext SSH password and passphrase (#797)
+- In the browser backend, a local port forward with an empty bind host now binds to 127.0.0.1, so it stays on this computer, instead of every network interface; a bind that reaches further is still honoured and is now named in the port forward panel (#797)
+- The Rust dependency audit passes again: zvariant moves to its patched 5.15.2 and the tokio 1.55.0 update is kept (#792)
+- The Rust dependency audit passes again: zbus moves to its patched 5.19.3, which fixes RUSTSEC-2026-0752; zbus is used only on Linux and is not in the shipped macOS app (#795)
+
+### Known issues
+
+- The desktop app's file browser can still act on the wrong file when a remote
+  file name contains a line break. The listing parser splits the name at the
+  line break, so the browser shows only the part before it and a delete, a
+  rename or a download works on that truncated path instead of on the file.
+  This is known, and it is not fixed in 0.6.3.
+- An upload that is interrupted by the browser backend being killed can leave
+  its temporary file (".<name>.<id>.upload-tmp") in the remote directory.
+  Every failure the backend can observe removes it; a kill leaves it, and it
+  can be deleted by hand.
+
 ## 0.6.2 — 2026-12-27
 
 ### [FIX]

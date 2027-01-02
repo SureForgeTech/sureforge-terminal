@@ -1,1 +1,0 @@
-- [FIX] The transfer queue's Clear done button now removes failed transfers as well as completed ones (#794)
