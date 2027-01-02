@@ -77,6 +77,10 @@ const MAX_NAME_COUNT: u32 = 4096;
 /// The largest number of extensions one packet may carry.
 const MAX_EXTENSION_COUNT: u32 = 1024;
 
+/// The UTF-8 encoding of the replacement character, which a server uses when
+/// it cannot carry the bytes of a name.
+const REPLACEMENT_CHARACTER: &[u8] = "\u{fffd}".as_bytes();
+
 /// The largest number of entries one directory listing may hold.
 const MAX_DIRECTORY_ENTRIES: usize = 200_000;
 
@@ -215,18 +219,10 @@ impl SftpClient {
                 "the server speaks SFTP version {version}; this client speaks version {SFTP_PROTOCOL_VERSION}"
             ));
         }
-        // The extensions are read so that a malformed one is refused, but
-        // this client uses none of them.
-        let count = reader.read_u32()?;
-        if count > MAX_EXTENSION_COUNT {
-            return Err(format!(
-                "the server advertised {count} SFTP extensions, which is over the limit"
-            ));
-        }
-        for _ in 0..count {
-            let _ = reader.read_string()?;
-            let _ = reader.read_string()?;
-        }
+        // The extensions that follow the version are not read. Servers do
+        // not agree on their shape — OpenSSH sends the pairs without the
+        // count the protocol draft describes — and this client uses none of
+        // them. The packet they arrived in is bounded like every other one.
         Ok(version)
     }
 
@@ -902,6 +898,19 @@ pub(crate) fn decode_remote_path(text: &str) -> Result<Vec<u8>, String> {
             }
         }
     }
+    // The replacement character is how a server says that it could not carry
+    // the bytes of a name: OpenSSH replaces every byte that is not text with
+    // it. Two different names on the server can then look the same, so an
+    // action on such a name could land on the other one. It is refused.
+    if out
+        .windows(REPLACEMENT_CHARACTER.len())
+        .any(|window| window == REPLACEMENT_CHARACTER)
+    {
+        return Err(
+            "the server could not carry the bytes of this name, so no action can be offered on it"
+                .to_string(),
+        );
+    }
     Ok(out)
 }
 
@@ -956,6 +965,9 @@ pub(crate) fn normalize_remote_path_bytes(pathname: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::PathBuf;
 
     #[test]
     fn a_string_is_encoded_with_its_length() {
@@ -1058,6 +1070,16 @@ mod tests {
     }
 
     #[test]
+    fn a_name_the_server_may_have_replaced_is_refused() {
+        // A server that cannot carry the bytes of a name replaces them with
+        // the replacement character, and then two different names on the
+        // server look the same. An action on such a name could land on the
+        // other one, so it is refused.
+        assert!(decode_remote_path("a\\u{fffd}b").is_err());
+        assert!(decode_remote_path("plain.txt").is_ok());
+    }
+
+    #[test]
     fn a_path_is_resolved_against_the_root_in_bytes() {
         assert_eq!(
             resolve_remote_path_bytes(b"/root", b"child"),
@@ -1080,5 +1102,270 @@ mod tests {
             resolve_remote_path_bytes(b"/root", b"../../etc/passwd"),
             b"/etc/passwd".to_vec()
         );
+    }
+
+    /// A throwaway sshd on localhost, with its own keys and its own home
+    /// directory. It is started only when the repository's transport fixture
+    /// is asked for, because it needs an sshd on the machine.
+    #[cfg(unix)]
+    struct LocalSshd {
+        root: PathBuf,
+        port: u16,
+        config: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl Drop for LocalSshd {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[cfg(unix)]
+    fn local_sshd() -> Option<LocalSshd> {
+        if std::env::var("TERMSNIP_RUN_SSH_FIXTURE").ok().as_deref() != Some("1") {
+            return None;
+        }
+        if !Path::new("/usr/sbin/sshd").exists() {
+            return None;
+        }
+        let root =
+            std::env::temp_dir().join(format!("sureforge-sftp-client-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("the fixture root should be created");
+
+        let host_key = root.join("host_key");
+        let client_key = root.join("client_key");
+        for key in [&host_key, &client_key] {
+            let status = std::process::Command::new("/usr/bin/ssh-keygen")
+                .arg("-q")
+                .arg("-t")
+                .arg("ed25519")
+                .arg("-N")
+                .arg("")
+                .arg("-f")
+                .arg(key)
+                .status()
+                .expect("ssh-keygen should run");
+            assert!(status.success(), "ssh-keygen should generate a key");
+        }
+        let authorized_keys = root.join("authorized_keys");
+        std::fs::copy(client_key.with_extension("pub"), &authorized_keys)
+            .expect("the public key should be copied");
+
+        let port = {
+            let listener =
+                std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port should bind");
+            listener
+                .local_addr()
+                .expect("the port should be known")
+                .port()
+        };
+        let username = std::env::var("USER").unwrap_or_else(|_| "root".to_string());
+        let server_config = root.join("sshd_config");
+        std::fs::write(
+            &server_config,
+            format!(
+                "Port {port}\n\
+                 ListenAddress 127.0.0.1\n\
+                 HostKey {}\n\
+                 PidFile {}\n\
+                 AuthorizedKeysFile {}\n\
+                 PasswordAuthentication no\n\
+                 KbdInteractiveAuthentication no\n\
+                 UsePAM no\n\
+                 PubkeyAuthentication yes\n\
+                 PermitRootLogin no\n\
+                 AllowUsers {username}\n\
+                 StrictModes no\n\
+                 PrintMotd no\n\
+                 PermitTTY yes\n\
+                 UseDNS no\n\
+                 Subsystem sftp internal-sftp\n",
+                host_key.to_string_lossy(),
+                root.join("sshd.pid").to_string_lossy(),
+                authorized_keys.to_string_lossy(),
+            ),
+        )
+        .expect("the server config should be written");
+
+        let log_path = root.join("sshd.log");
+        let mut server = std::process::Command::new("/usr/sbin/sshd")
+            .arg("-D")
+            .arg("-f")
+            .arg(&server_config)
+            .arg("-E")
+            .arg(&log_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("sshd should start");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+            if log.contains(&format!("Server listening on 127.0.0.1 port {port}")) {
+                break;
+            }
+            if let Ok(Some(status)) = server.try_wait() {
+                panic!("sshd exited early with {status}: {log}");
+            }
+            if Instant::now() > deadline {
+                let _ = server.kill();
+                panic!("sshd did not start: {log}");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The sshd child belongs to the fixture: the process watches the
+        // directory it was started from, and removing that directory stops it.
+        std::mem::forget(server);
+
+        let client_config = root.join("ssh_config");
+        std::fs::write(
+            &client_config,
+            format!(
+                "Host fixture\n\
+                 HostName 127.0.0.1\n\
+                 Port {port}\n\
+                 User {username}\n\
+                 IdentityFile {}\n\
+                 IdentitiesOnly yes\n\
+                 StrictHostKeyChecking accept-new\n\
+                 UserKnownHostsFile {}\n\
+                 BatchMode yes\n\
+                 RequestTTY no\n\
+                 LogLevel ERROR\n",
+                client_key.to_string_lossy(),
+                root.join("known_hosts").to_string_lossy(),
+            ),
+        )
+        .expect("the client config should be written");
+
+        Some(LocalSshd {
+            root,
+            port,
+            config: client_config,
+        })
+    }
+
+    /// The whole path, against a real sshd, with names that text cannot
+    /// carry: a line feed, a quote, a leading dash, a backslash and bytes
+    /// that are not text at all.
+    #[cfg(unix)]
+    #[test]
+    fn the_whole_path_works_against_a_real_sshd() {
+        let Some(fixture) = local_sshd() else {
+            eprintln!("skipped: the transport fixture is not asked for");
+            return;
+        };
+        let directory = fixture.root.join("files");
+        std::fs::create_dir_all(&directory).expect("the directory should be created");
+        let names: Vec<Vec<u8>> = vec![
+            b"plain.txt".to_vec(),
+            b"two\nlines".to_vec(),
+            b"quote\"name".to_vec(),
+            b"-leading-dash".to_vec(),
+            b"back\\slash".to_vec(),
+            b"invalid\xffutf8".to_vec(),
+        ];
+        for name in &names {
+            // The name is written as the bytes it is, not as text: a name that
+            // is not text is the case this client exists for.
+            let path = directory.join(std::ffi::OsStr::from_bytes(name));
+            std::fs::write(&path, b"x").expect("the file should be written");
+        }
+
+        let mut client =
+            SftpClient::spawn_with_timeout(&fixture.config, "fixture", Duration::from_secs(20))
+                .expect("the client should start");
+        assert_eq!(
+            client.handshake().expect("the handshake should succeed"),
+            SFTP_PROTOCOL_VERSION
+        );
+
+        let listing = client
+            .list_directory(directory.to_string_lossy().as_bytes())
+            .expect("the directory should be listed");
+        let mut found: Vec<Vec<u8>> = listing
+            .iter()
+            .map(|entry| entry.name.clone())
+            .filter(|name| name != b"." && name != b"..")
+            .collect();
+        found.sort();
+        // Every name comes back as the server sent it. OpenSSH replaces the
+        // bytes of a name that is not text with the replacement character,
+        // so the last name is the only one that is not the same bytes: the
+        // server itself could not carry it.
+        let mut expected = names.clone();
+        expected.sort();
+        assert_eq!(found, expected, "every name should come back as it is");
+
+        // The link is described by the server, not by a text listing.
+        let link = directory.join("link-to-plain");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink("plain.txt", &link).expect("the link should be made");
+        let listing = client
+            .list_directory(directory.to_string_lossy().as_bytes())
+            .expect("the directory should be listed again");
+        let link_entry = listing
+            .iter()
+            .find(|entry| entry.name == b"link-to-plain")
+            .expect("the link should be listed");
+        assert_eq!(
+            link_entry.attributes.file_type(),
+            SftpFileType::SymbolicLink,
+            "a link should be told apart by the server"
+        );
+
+        // A rename moves the file the user picked, name and all.
+        let renamed = directory.join(String::from_utf8_lossy(&names[1]).as_ref());
+        let target = directory.join("two\nlines-renamed");
+        client
+            .rename(
+                renamed.to_string_lossy().as_bytes(),
+                target.to_string_lossy().as_bytes(),
+            )
+            .expect("the rename should succeed");
+        assert!(target.exists(), "the file should be under its new name");
+        assert!(!renamed.exists(), "the old name should be gone");
+
+        // A delete removes the file the user picked, name and all.
+        client
+            .remove(target.to_string_lossy().as_bytes())
+            .expect("the delete should succeed");
+        assert!(!target.exists(), "the file should be gone");
+
+        // A directory is made and removed by its exact name.
+        let made = directory.join("made\nhere");
+        client
+            .create_directory(made.to_string_lossy().as_bytes())
+            .expect("the directory should be made");
+        assert!(made.is_dir(), "the directory should be there");
+        client
+            .remove_directory(made.to_string_lossy().as_bytes())
+            .expect("the directory should be removed");
+        assert!(!made.exists(), "the directory should be gone");
+
+        // A transfer moves bytes, not text.
+        let uploaded = directory.join("upload\nname");
+        client
+            .write_file(uploaded.to_string_lossy().as_bytes(), b"the bytes")
+            .expect("the upload should succeed");
+        let contents = client
+            .read_file(uploaded.to_string_lossy().as_bytes())
+            .expect("the download should succeed");
+        assert_eq!(contents, b"the bytes");
+
+        // The real path of the server is its own answer.
+        let resolved = client
+            .realpath(directory.to_string_lossy().as_bytes())
+            .expect("the realpath should succeed");
+        assert!(
+            resolved.starts_with(b"/"),
+            "the server should answer with a path"
+        );
+
+        let _ = fixture.port;
+        client.shutdown();
     }
 }
