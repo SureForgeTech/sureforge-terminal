@@ -477,6 +477,41 @@ function buildAppliedDeletionMap(
   };
 }
 
+// Parse a write-event timestamp for merge ordering. Returns null when the
+// value is missing or unparseable, so the merge can refuse to order on it
+// instead of silently picking a winner.
+function parseMergeEventTime(value: unknown): number | null {
+  if (typeof value !== "string" || value.trim() === "") {
+    return null;
+  }
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : time;
+}
+
+type MergeWriteEventKind = "local" | "imported" | "deletion";
+
+// Decide which write event wins a contest between the local record, the
+// imported copy and the tombstone. The newest event wins. A tie at the top,
+// or any missing/unparseable timestamp, is reported as a conflict so a
+// record is never silently deleted or overwritten on incomplete ordering
+// information — the local record may be newer than both the tombstone and
+// the imported copy.
+function resolveMergeWriteContest(
+  events: { kind: MergeWriteEventKind; time: number | null }[]
+): { outcome: "win"; winner: MergeWriteEventKind } | { outcome: "conflict" } {
+  if (events.some((event) => event.time === null)) {
+    return { outcome: "conflict" };
+  }
+
+  const newestTime = Math.max(...events.map((event) => event.time as number));
+  const winners = events.filter((event) => event.time === newestTime);
+  if (winners.length !== 1) {
+    return { outcome: "conflict" };
+  }
+
+  return { outcome: "win", winner: winners[0].kind };
+}
+
 function mergeCollection<T extends { id: string; updatedAt: string }>(
   localRecords: T[],
   importedRecords: T[],
@@ -497,61 +532,55 @@ function mergeCollection<T extends { id: string; updatedAt: string }>(
     const deletion = deletionById.get(id);
 
     if (deletion) {
-      // A tombstone is a write event at deletedAt. Callers merge the local
-      // tombstones into `deletions`, so when the imported bundle still
-      // carries the record, the newer of (importedRecord.updatedAt,
-      // deletion.deletedAt) wins — only an imported edit newer than the
-      // deletion may resurrect a locally deleted record.
-      if (importedRecord) {
-        if (importedRecord.updatedAt < deletion.deletedAt) {
-          section.removed += 1;
-          continue;
-        }
+      // A tombstone is a write event at deletedAt, and it competes with the
+      // local edit and the imported copy: the newest of all three wins. A
+      // tie at the top — or any missing/unparseable timestamp — surfaces as
+      // a conflict, never a silent deletion, because the local record may
+      // be newer than both the tombstone and the imported copy.
+      const contest = resolveMergeWriteContest([
+        ...(localRecord
+          ? [{ kind: "local" as const, time: parseMergeEventTime(localRecord.updatedAt) }]
+          : []),
+        ...(importedRecord
+          ? [{ kind: "imported" as const, time: parseMergeEventTime(importedRecord.updatedAt) }]
+          : []),
+        { kind: "deletion", time: parseMergeEventTime(deletion.deletedAt) },
+      ]);
 
-        if (importedRecord.updatedAt > deletion.deletedAt) {
-          mergedRecords.push(importedRecord);
-          section.updated += 1;
-          continue;
-        }
-
-        section.conflicts += 1;
-        section.conflictingIds.push(id);
-
-        if (conflictResolution === "prefer-imported") {
-          mergedRecords.push(importedRecord);
-          continue;
-        }
-
-        if (localRecord) {
-          mergedRecords.push(localRecord);
-        }
-        continue;
-      }
-
-      if (!localRecord) {
-        continue;
-      }
-
-      if (localRecord.updatedAt < deletion.deletedAt) {
+      if (contest.outcome === "win" && contest.winner === "deletion") {
         section.removed += 1;
         continue;
       }
 
-      if (localRecord.updatedAt > deletion.deletedAt) {
+      if (contest.outcome === "win" && contest.winner === "imported" && importedRecord) {
+        mergedRecords.push(importedRecord);
+        section.updated += 1;
+        continue;
+      }
+
+      if (contest.outcome === "win" && contest.winner === "local" && localRecord) {
         mergedRecords.push(localRecord);
         section.retainedLocal += 1;
         continue;
       }
 
+      // Conflict: the tombstone tied with, or cannot be ordered against, a
+      // live record. Under "prefer-imported" the imported copy wins when the
+      // bundle carries one; otherwise the local record survives and the
+      // caller's block/prompt decides.
       section.conflicts += 1;
       section.conflictingIds.push(id);
 
       if (conflictResolution === "prefer-imported") {
-        section.removed += 1;
+        if (importedRecord) {
+          mergedRecords.push(importedRecord);
+        }
         continue;
       }
 
-      mergedRecords.push(localRecord);
+      if (localRecord) {
+        mergedRecords.push(localRecord);
+      }
       continue;
     }
 

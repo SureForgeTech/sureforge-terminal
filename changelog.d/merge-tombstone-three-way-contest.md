@@ -1,0 +1,1 @@
+- [FIX] A merge import no longer silently deletes a local record that is newer than both the tombstone and the imported copy; the newest of local, imported and deletion wins, and a tie or missing timestamp is surfaced as a conflict (#793)
