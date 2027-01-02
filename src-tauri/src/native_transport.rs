@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-use time::{format_description::well_known::Rfc3339, Date, Month, OffsetDateTime};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 /// Reject any private-key path the renderer hands us that escapes the user's
 /// home directory (or the small set of test/system roots we explicitly allow).
@@ -1632,13 +1632,6 @@ where
 /// uncancellably. The child is killed once this deadline passes (#173).
 const NATIVE_SNIPPET_COMMAND_TIMEOUT_MS: u64 = 60_000;
 
-/// How long a link's target may take to answer before the link is treated as a
-/// file. The browser runtime gives up on the same question after two seconds;
-/// the native probe has to start an ssh process as well, so it waits a little
-/// longer, but it must never wait as long as an interactive snippet does —
-/// a listing that holds links would otherwise hang for a minute per link.
-const NATIVE_LINK_TARGET_TIMEOUT_MS: u64 = 5_000;
-
 /// Poll cadence while waiting for a snippet child to exit or time out.
 const NATIVE_SNIPPET_POLL_INTERVAL_MS: u64 = 50;
 
@@ -1733,22 +1726,6 @@ fn run_native_ssh_command_typed(
     {
         TimedCommand::Completed(output) => Ok(output),
         TimedCommand::TimedOut => Err(NativeSnippetCommandFailure::TimedOut),
-    }
-}
-
-/// Whether the remote host says a path is a directory.
-///
-/// `test -d` follows the link, so the answer is the target's, and the answer
-/// is the command's exit status. A host that cannot answer — a link that
-/// points at nothing, a command that fails, a command that does not finish in
-/// time — leaves the path a file, as a failed stat does in the browser
-/// runtime.
-pub(crate) fn remote_path_is_directory(context: &NativeSshControlContext, path: &str) -> bool {
-    let probe = format!("test -d {}", shell_quote(path));
-    let timeout = Duration::from_millis(NATIVE_LINK_TARGET_TIMEOUT_MS);
-    match run_native_ssh_command_typed(context, &probe, timeout) {
-        Ok(output) => output.status.success(),
-        Err(_) => false,
     }
 }
 
@@ -2291,19 +2268,6 @@ mod tests {
         let mut remote = forward_request("remote", 443, 0);
         assign_local_forward_port(&mut remote).unwrap();
         assert_eq!(remote.remote_port, 0);
-    }
-
-    #[test]
-    fn the_link_probe_waits_far_less_than_a_snippet() {
-        // A listing resolves its links one after another, so a probe that
-        // waited as long as an interactive snippet would hold the listing for
-        // a minute per link. The two timeouts are compared as the durations
-        // the code builds, not as the constants, so the check is about the
-        // behaviour rather than a fact the compiler already knows.
-        let probe_timeout = Duration::from_millis(NATIVE_LINK_TARGET_TIMEOUT_MS);
-        let snippet_timeout = Duration::from_millis(NATIVE_SNIPPET_COMMAND_TIMEOUT_MS);
-        assert!(probe_timeout < snippet_timeout);
-        assert!(probe_timeout <= Duration::from_millis(10_000));
     }
 
     #[test]
