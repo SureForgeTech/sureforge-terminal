@@ -1,1 +1,0 @@
-- [FIX] Tombstone compaction drops entries dated beyond a 24-hour clock-skew tolerance instead of retaining them indefinitely (#793)

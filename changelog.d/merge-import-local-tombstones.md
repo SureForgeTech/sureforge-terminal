@@ -1,1 +1,0 @@
-- [FIX] Merge config imports now honor local tombstones, so a record deleted on this device is no longer resurrected by a bundle exported before the deletion (#793)

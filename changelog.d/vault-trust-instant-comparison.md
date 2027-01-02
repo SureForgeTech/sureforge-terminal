@@ -1,1 +1,0 @@
-- [FIX] Vault-sync trust evaluates key-boundary timestamps as instants rather than lexicographically, so mixed-precision ISO forms compare correctly (#793)

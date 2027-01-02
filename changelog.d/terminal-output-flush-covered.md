@@ -1,1 +1,0 @@
-- [INTERNAL] The terminal output flush is covered by a test, so a character the close cut short is no longer dropped without a word (#794)

@@ -1,1 +1,0 @@
-- [FIX] An upload that fails no longer destroys the remote file it was replacing: it is written to a temporary name and put in place only when every byte has arrived (#794)

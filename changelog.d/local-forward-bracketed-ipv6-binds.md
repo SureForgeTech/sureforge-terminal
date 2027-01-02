@@ -1,1 +1,0 @@
-- [FIX] A local port forward bound to a bracketed IPv6 address such as [::1] now binds that address instead of failing with "Internal server error." (#797)
