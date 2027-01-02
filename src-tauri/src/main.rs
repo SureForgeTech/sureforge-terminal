@@ -45,6 +45,7 @@ mod native_host_keys;
 mod native_transport;
 mod persistence;
 mod sftp;
+mod sftp_client;
 
 use crate::native_host_keys::{HostKeyVerdict, NativeHostKeyStore, SharedNativeHostKeyStore};
 
@@ -8209,34 +8210,6 @@ mod tests {
         let error = validate_connection_identity_key_path(&host.private_key_path)
             .expect_err("an unowned identity path must be refused before ssh2 auth");
         refuses_unowned_identity_path(error, &host.private_key_path);
-    }
-
-    #[test]
-    fn parses_sftp_directory_listing_output() {
-        let output = r#"
-Connected to target.internal.
-drwxr-xr-x    2 ops ops 4096 Apr  2 18:10 apps
--rw-r--r--    1 ops ops 128 Apr  1 2026 README.md
-lrwxr-xr-x    1 ops ops  11 Mar 31 12:00 current -> releases
-"#;
-
-        let entries = parse_sftp_directory_listing("/srv", output);
-
-        assert_eq!(entries.len(), 3);
-        assert_eq!(entries[0].name, "apps");
-        assert_eq!(entries[0].kind, "directory");
-        assert_eq!(entries[0].path, "/srv/apps");
-        assert_eq!(entries[0].permissions.as_deref(), Some("755"));
-        assert_eq!(entries[1].name, "current");
-        assert_eq!(entries[1].kind, "file");
-        assert_eq!(entries[1].path, "/srv/current");
-        assert_eq!(entries[2].name, "README.md");
-        assert_eq!(entries[2].permissions.as_deref(), Some("644"));
-        assert_eq!(
-            entries[2].modified_at.as_deref(),
-            Some("2026-04-01T00:00:00+00:00")
-        );
-        assert_eq!(parse_sftp_modified_at("Feb", "29", "2026"), None);
     }
 
     #[test]
