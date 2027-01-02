@@ -46,7 +46,11 @@ import {
   scanDemoKnownHost,
   uploadDemoRemoteFile,
 } from "./demo-backend";
-import { backendErrorCodeFromBody, backendErrorMessageFromBody } from "./error-message";
+import {
+  backendErrorCodeFromBody,
+  backendErrorMessageFromBody,
+  backendKeyFailureFromBody,
+} from "./error-message";
 
 export type {
   BackendHostConnection,
@@ -84,7 +88,23 @@ async function backendFetch<T>(path: string, init?: RequestInit) {
     // the native shell carries it (src-tauri/src/ipc_error.rs). The classifier
     // reads the code first, so a refused sign-in is not retried.
     const code = backendErrorCodeFromBody(body);
-    throw code ? Object.assign(new Error(message), { code }) : new Error(message);
+    // A failed key operation carries the reason beside the message, so the
+    // renderer can tell "the key exists" from "the path is wrong" from
+    // "ssh-keygen failed" instead of showing one sentence for all of them.
+    const keyFailure = backendKeyFailureFromBody(body);
+    const failure = new Error(message) as Error & {
+      code?: string;
+      reason?: string;
+      path?: string;
+      operation?: string;
+    };
+    if (code) {
+      failure.code = code;
+    }
+    if (keyFailure) {
+      Object.assign(failure, keyFailure);
+    }
+    throw failure;
   }
 
   return (await response.json()) as T;

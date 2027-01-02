@@ -44,7 +44,148 @@ export class ForwardPortInUseError extends Error {
  * The code is Node's own, so the wording never has to be read.
  */
 export function isAddressInUseError(error) {
-  return error?.code === "EADDRINUSE";
+   return error?.code === "EADDRINUSE";
+ }
+
+/**
+ * The host a local forward binds to when the request does not name one.
+ *
+ * An empty bind host used to reach `server.listen(port, "")`, and Node binds
+ * that on every interface: the forwarded service — often a database or an
+ * admin port on the remote host — was published on the office and home LAN
+ * with nothing in the UI to say so. An empty field means "loopback", the way
+ * `ssh -L` reads it.
+ */
+export const DEFAULT_LOCAL_BIND_HOST = "127.0.0.1";
+
+/**
+ * Whether a bind host names this machine only.
+ *
+ * `localhost` and the whole 127.0.0.0/8 range are loopback, `::1` is the IPv6
+ * loopback, and the older spellings of a loopback address are loopback too:
+ * the resolver accepts `127.1`, `2130706433` and `0177.0.0.1` for
+ * 127.0.0.1, `::ffff:127.0.0.1` for the IPv4 loopback in IPv6 dress and
+ * `0:0:0:0:0:0:0:1` for `::1`. A bind on one of those reaches nobody
+ * beyond this machine, so reporting it as an exposure would warn about a
+ * bind that is not open.
+ *
+ * Everything else — a wildcard, a LAN address, another machine's name —
+ * publishes the forward to whoever can route to it.
+ */
+export function isLoopbackBindHost(host) {
+  const normalized = host.trim().toLowerCase();
+  if (normalized === "localhost") {
+    return true;
+  }
+  const octets = numericIpv4Octets(normalized);
+  if (octets) {
+    return octets[0] === 127;
+  }
+  const ipv6 = canonicalIpv6(normalized);
+  if (!ipv6) {
+    return false;
+  }
+  if (ipv6 === "::1") {
+    return true;
+  }
+  // ::ffff:127.x.x.x — the IPv4 loopback in IPv6 dress.
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ipv6);
+  return mapped !== null && (Number.parseInt(mapped[1], 16) >>> 8) === 127;
+}
+
+/**
+ * The octets a numeric IPv4 host names, or null when it names no address.
+ *
+ * The resolver reads the older inet_aton spellings — `127.1`,
+ * `2130706433`, `0177.0.0.1` — so the rule reads them too: the first part
+ * is a byte, the last one takes the bytes that are left.
+ */
+function numericIpv4Octets(host) {
+  const parts = host.split(".");
+  if (parts.length < 1 || parts.length > 4) {
+    return null;
+  }
+  const values = [];
+  for (const part of parts) {
+    const value = numericIpv4Part(part);
+    if (value === null) {
+      return null;
+    }
+    values.push(value);
+  }
+  const last = values[values.length - 1];
+  const lastBytes = 5 - values.length;
+  if (last > 2 ** (lastBytes * 8) - 1) {
+    return null;
+  }
+  const octets = [];
+  for (const value of values.slice(0, -1)) {
+    if (value > 255) {
+      return null;
+    }
+    octets.push(value);
+  }
+  for (let shift = (lastBytes - 1) * 8; shift >= 0; shift -= 8) {
+    octets.push(Math.floor(last / 2 ** shift) & 255);
+  }
+  return octets;
+}
+
+/**
+ * One part of a numeric IPv4 host: hex, octal or decimal.
+ */
+function numericIpv4Part(part) {
+  if (/^0x[0-9a-f]+$/.test(part)) {
+    return Number.parseInt(part.slice(2), 16);
+  }
+  if (/^0[0-7]+$/.test(part)) {
+    return Number.parseInt(part.slice(1), 8);
+  }
+  if (/^\d+$/.test(part)) {
+    return Number(part);
+  }
+  return null;
+}
+
+/**
+ * The canonical spelling of an IPv6 literal, or null when the host is not
+ * one.
+ *
+ * The URL parser is used because it is the one spelling rule both sides of
+ * this decision agree on — the Node backend and the browser client — and it
+ * rewrites `0:0:0:0:0:0:0:1` as `::1` and `::ffff:127.0.0.1` as
+ * `::ffff:7f00:1`.
+ */
+function canonicalIpv6(host) {
+  const literal = host.startsWith("[") && host.endsWith("]") ? host : `[${host}]`;
+  try {
+    const { hostname } = new URL(`http://${literal}/`);
+    return hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The host a local forward binds to, and whether that bind reaches beyond
+ * this machine.
+ *
+ * A bind host that names a wider audience is honoured — the user asked for it
+ * on purpose — but it is reported back as `exposedToNetwork`, so the caller
+ * can say so where the user can see it instead of publishing a service in
+ * silence.
+ */
+export function resolveLocalBindHost(localHost) {
+  const requested = typeof localHost === "string" ? localHost.trim() : "";
+  if (!requested) {
+    return { host: DEFAULT_LOCAL_BIND_HOST, exposedToNetwork: false };
+  }
+  // The brackets around an IPv6 literal are a URL convention, not a name the
+  // resolver knows: `server.listen(port, "[::1]")` looks up the literal text
+  // and fails with a name that does not resolve, which reached the user as
+  // "Internal server error." The brackets come off before the listener binds.
+  const host = requested.replace(/^\[(.*)\]$/, "$1");
+  return { host, exposedToNetwork: !isLoopbackBindHost(host) };
 }
 
 export function validateForwardPorts({ direction, localPort, remotePort }) {
@@ -71,6 +212,10 @@ export function createForwardOperations({ sessions, forwards }) {
       remoteHost: forward.remoteHost,
       remotePort: forward.remotePort,
       createdAt: forward.createdAt,
+      // True when the local listener is published beyond this machine, so the
+      // client can say so where the user can see it. A remote forward binds
+      // on the server, not here, so it is never exposed this way.
+      exposedToNetwork: forward.exposedToNetwork === true,
     };
   }
 
@@ -128,6 +273,9 @@ export function createForwardOperations({ sessions, forwards }) {
 
   async function createLocalForward({ localHost, localPort, remoteHost, remotePort, sessionId }) {
     validateForwardPorts({ direction: "local", localPort, remotePort });
+    // An empty bind host used to bind every interface. It means "loopback",
+    // and a bind that reaches further is reported so it can be shown.
+    const { host: bindHost, exposedToNetwork } = resolveLocalBindHost(localHost);
     const session = sessions.get(sessionId);
     if (!session) {
       throw new InvalidForwardRequestError(
@@ -179,7 +327,7 @@ export function createForwardOperations({ sessions, forwards }) {
         );
       };
       server.once("error", onError);
-      server.listen(localPort, localHost, () => {
+      server.listen(localPort, bindHost, () => {
         server.off("error", onError);
         resolve();
       });
@@ -208,8 +356,12 @@ export function createForwardOperations({ sessions, forwards }) {
       id: randomUUID(),
       direction: "local",
       sessionId,
-      localHost,
+      // The host the listener actually bound to, so the record names the
+      // address the service is published on rather than the empty string the
+      // request happened to carry.
+      localHost: bindHost,
       localPort: boundPort,
+      exposedToNetwork,
       remoteHost,
       remotePort,
       createdAt: new Date().toISOString(),

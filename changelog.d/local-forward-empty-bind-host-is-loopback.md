@@ -1,0 +1,1 @@
+- [SECURITY] A local port forward with an empty bind host now binds to 127.0.0.1 instead of every network interface, and a bind that reaches further is named in the port forward panel (#797)

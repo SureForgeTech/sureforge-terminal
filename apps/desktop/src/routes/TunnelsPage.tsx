@@ -263,11 +263,21 @@ export function TunnelsPage() {
                 <span className="text-xs uppercase tracking-[0.16em] text-slate-400">
                   {forward.direction}
                 </span>
-                <span
-                  title={`${forward.localHost}:${forward.localPort}`}
-                  className="truncate font-mono text-[12px] text-slate-300"
-                >
-                  {forward.localHost}:{forward.localPort}
+                <span className="min-w-0">
+                  <span
+                    title={`${forward.localHost}:${forward.localPort}`}
+                    className="block truncate font-mono text-[12px] text-slate-300"
+                  >
+                    {forward.localHost}:{forward.localPort}
+                  </span>
+                  {forward.exposedToNetwork ? (
+                    <span
+                      role="status"
+                      className="mt-0.5 inline-block rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-amber-100"
+                    >
+                      Exposed to the network
+                    </span>
+                  ) : null}
                 </span>
                 <span
                   title={`${forward.remoteHost}:${forward.remotePort}`}

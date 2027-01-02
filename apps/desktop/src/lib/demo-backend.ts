@@ -4,6 +4,7 @@ import type { KeyGenerationType, KeyMetadata } from "../types/key";
 import type { RemoteFileEntry, RemoteEntryKind } from "../types/transfer";
 import type { CopyKeyToHostResponse } from "./backend-contract";
 import type { SshConfigGlobMatch } from "./ssh-config-include";
+import { describeLocalBindHost } from "./forward-bind-host";
 
 interface DemoDirectoryResponse {
   entries: RemoteFileEntry[];
@@ -571,6 +572,9 @@ export async function createDemoForward(payload: CreateForwardPayload) {
     id: crypto.randomUUID(),
     createdAt: demoTimestamps.today,
     ...payload,
+    exposedToNetwork:
+      payload.direction === "local" &&
+      describeLocalBindHost(payload.localHost).exposedToNetwork,
   };
 
   demoForwards = [record, ...demoForwards];

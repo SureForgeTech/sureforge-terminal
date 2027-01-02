@@ -70,6 +70,77 @@ export function backendErrorMessageFromBody(body: string, status: number): strin
  * Only a category this app knows is returned: anything else is ignored, so a
  * body cannot steer the retry policy with a code of its own.
  */
+/**
+ * The reasons a key failure may carry.
+ *
+ * They are the ones apps/desktop/src/lib/backend-failure-messages.ts turns into
+ * a sentence, so a reason outside this set is ignored rather than shown as an
+ * unknown failure.
+ */
+const KEY_FAILURE_REASONS = new Set([
+  "path-required",
+  "key-body-required",
+  "path-must-be-absolute",
+  "path-outside-allowed-roots",
+  "parent-directory-unavailable",
+  "path-already-exists",
+  "private-key-unreadable",
+  "private-key-write-failed",
+  "unsupported-key-type",
+  "passphrase-contains-newline",
+  "ssh-keygen-unavailable",
+  "ssh-keygen-failed",
+  "invalid-key-metadata",
+  "worker-failed",
+]);
+
+/**
+ * The typed key failure a backend body carries, when it carries one.
+ *
+ * The browser backend answers a key problem with the reason the renderer needs
+ * (`path-already-exists` and the rest) beside the message, the same shape the
+ * native shell sends. Without the reason every key problem reads as
+ * "Internal server error."; with it the renderer says "A key already exists
+ * at <path>." — and the user can tell the failures apart.
+ *
+ * Only a reason this app knows is returned, so a body cannot steer the
+ * renderer with a reason of its own.
+ */
+export interface BackendKeyFailure {
+  reason: string;
+  path?: string;
+  operation?: string;
+}
+
+export function backendKeyFailureFromBody(body: string): BackendKeyFailure | undefined {
+  if (!body) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (!parsed || typeof parsed !== "object" || !("reason" in parsed)) {
+      return undefined;
+    }
+    const reason = (parsed as { reason: unknown }).reason;
+    if (typeof reason !== "string" || !KEY_FAILURE_REASONS.has(reason)) {
+      return undefined;
+    }
+    const failure: BackendKeyFailure = { reason };
+    const path = (parsed as { path?: unknown }).path;
+    if (typeof path === "string") {
+      failure.path = path;
+    }
+    const operation = (parsed as { operation?: unknown }).operation;
+    if (typeof operation === "string") {
+      failure.operation = operation;
+    }
+    return failure;
+  } catch {
+    // Not JSON: there is no failure to read.
+  }
+  return undefined;
+}
+
 export function backendErrorCodeFromBody(body: string): SshErrorCategory | undefined {
   if (!body) {
     return undefined;
