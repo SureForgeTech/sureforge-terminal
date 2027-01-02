@@ -65,7 +65,11 @@ pub async fn terminal_workspace_sftp_list_directory(
         with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
             let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
             client.handshake()?;
-            let listing = client.list_directory(&target_path)?;
+            // The server says where the directory really is, so the listing is
+            // of the directory the path names and not of a path this side
+            // guessed at.
+            let real_path = client.realpath(&target_path)?;
+            let listing = client.list_directory(&real_path)?;
 
             let mut entries: Vec<RemoteFileEntry> = Vec::with_capacity(listing.len());
             for entry in listing {

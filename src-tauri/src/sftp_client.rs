@@ -430,7 +430,7 @@ impl SftpClient {
 
     /// The error text the server printed, if any. It never holds a secret:
     /// the client asks for nothing that the server would answer privately.
-    pub(crate) fn server_error(&self) -> Option<String> {
+    fn server_error(&self) -> Option<String> {
         let stderr = self.stderr.lock().ok()?;
         let text = String::from_utf8_lossy(&stderr).trim().to_string();
         if text.is_empty() {
@@ -609,23 +609,32 @@ impl SftpClient {
             Ok(Ok(chunk)) => {
                 if chunk.is_empty() {
                     self.kill_child();
-                    return Err("the SFTP session closed before the answer arrived".to_string());
+                    return Err(self.failure("the SFTP session closed before the answer arrived"));
                 }
                 self.buffer.extend_from_slice(&chunk);
                 Ok(())
             }
             Ok(Err(error)) => {
                 self.kill_child();
-                Err(format!("the SFTP session failed: {error}"))
+                Err(self.failure(&format!("the SFTP session failed: {error}")))
             }
             Err(RecvTimeoutError::Timeout) => {
                 self.kill_child();
-                Err("the SFTP session timed out".to_string())
+                Err(self.failure("the SFTP session timed out"))
             }
             Err(RecvTimeoutError::Disconnected) => {
                 self.kill_child();
-                Err("the SFTP session closed before the answer arrived".to_string())
+                Err(self.failure("the SFTP session closed before the answer arrived"))
             }
+        }
+    }
+
+    /// The message of a failure, with what the server said about it. The
+    /// server's text names the refusal, and it holds no credential.
+    fn failure(&self, message: &str) -> String {
+        match self.server_error() {
+            Some(server) => format!("{message}: {server}"),
+            None => message.to_string(),
         }
     }
 }
@@ -1110,13 +1119,17 @@ mod tests {
     #[cfg(unix)]
     struct LocalSshd {
         root: PathBuf,
-        port: u16,
         config: PathBuf,
+        server: Option<std::process::Child>,
     }
 
     #[cfg(unix)]
     impl Drop for LocalSshd {
         fn drop(&mut self) {
+            if let Some(mut server) = self.server.take() {
+                let _ = server.kill();
+                let _ = server.wait();
+            }
             let _ = std::fs::remove_dir_all(&self.root);
         }
     }
@@ -1216,10 +1229,6 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        // The sshd child belongs to the fixture: the process watches the
-        // directory it was started from, and removing that directory stops it.
-        std::mem::forget(server);
-
         let client_config = root.join("ssh_config");
         std::fs::write(
             &client_config,
@@ -1243,8 +1252,8 @@ mod tests {
 
         Some(LocalSshd {
             root,
-            port,
             config: client_config,
+            server: Some(server),
         })
     }
 
@@ -1365,7 +1374,6 @@ mod tests {
             "the server should answer with a path"
         );
 
-        let _ = fixture.port;
         client.shutdown();
     }
 }
