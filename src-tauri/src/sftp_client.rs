@@ -81,6 +81,12 @@ const MAX_EXTENSION_COUNT: u32 = 1024;
 /// it cannot carry the bytes of a name.
 const REPLACEMENT_CHARACTER: &[u8] = "\u{fffd}".as_bytes();
 
+/// The largest file this client will read into memory. The file browser
+/// reads a whole file into memory, so the bound is generous, but it is a
+/// bound: a server that keeps sending cannot make the client grow without
+/// end.
+const MAX_TRANSFER_SIZE: usize = 1024 * 1024 * 1024;
+
 /// The largest number of entries one directory listing may hold.
 const MAX_DIRECTORY_ENTRIES: usize = 200_000;
 
@@ -395,8 +401,10 @@ impl SftpClient {
                         if chunk.is_empty() {
                             break;
                         }
-                        if contents.len() + chunk.len() > MAX_PACKET_LENGTH * 16 {
-                            return Err("the file is larger than this client will read".to_string());
+                        if contents.len() + chunk.len() > MAX_TRANSFER_SIZE {
+                            return Err(format!(
+                                "the file is larger than the {MAX_TRANSFER_SIZE} bytes this client will read"
+                            ));
                         }
                         offset += chunk.len() as u64;
                         contents.extend_from_slice(chunk);
