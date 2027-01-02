@@ -1,0 +1,1 @@
+- [FIX] The native file browser reads remote directories over the SFTP protocol instead of parsing printed text, so an action lands on the file the listing named, even when the name holds a line feed, a quote or bytes that are not text (#799)

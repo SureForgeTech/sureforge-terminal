@@ -1,16 +1,58 @@
+use crate::sftp_client::{
+    decode_remote_path, escape_remote_name, resolve_remote_path_bytes, SftpClient, SftpFileType,
+};
 use crate::*;
+use time::OffsetDateTime;
 
-// A symlink's own mode says it is a link, not what it points at, so a
-// directory reached through one is listed as a file — and the file browser
-// then offers to download a directory it cannot read. The browser runtime
-// resolves the target with one stat per link; the native half asks the same
-// question, and only for the links in a listing, which are few. A link that
-// points at nothing stays a file: there is no target to read.
+// The native file browser reads a directory over the SFTP protocol itself.
+// It used to read the text the OpenSSH sftp client prints for `ls -la`, and
+// that text cannot describe every name: a name may hold a line feed, an
+// arrow, a quote or bytes that are not text, and a reader that splits the
+// text on whitespace named a different file than the one the user picked.
+// On the wire a name is a length-prefixed byte string, so the name the
+// server sends is the name the operation uses.
 //
-// The question is asked of the host itself: the OpenSSH sftp client has no
-// stat command, and its ls lists a directory's contents rather than one
-// path's attributes. `test -d` follows the link, so its answer is the
-// target's.
+// The client starts the system ssh in subsystem mode (`ssh -s <host> sftp`)
+// with the configuration file the native transport already wrote, so the
+// host, the key, the known-hosts file and the control socket are exactly the
+// ones the app already trusts.
+//
+// Names are bytes. A name that is not plain text is shown escaped, and the
+// escaped form is read back into the same bytes before it is used, so an
+// action lands on the file the listing named.
+
+/// The root of the host, in bytes.
+fn remote_root(host: &BackendHostConnection) -> Vec<u8> {
+    host.sftp_root.as_deref().unwrap_or("/").as_bytes().to_vec()
+}
+
+/// The bytes of a path the renderer asked for. The renderer sends the
+/// escaped form the listing showed, and the escape is read back here.
+fn remote_path(host: &BackendHostConnection, pathname: &str) -> Result<Vec<u8>, String> {
+    let requested = decode_remote_path(pathname)?;
+    Ok(resolve_remote_path_bytes(&remote_root(host), &requested))
+}
+
+/// The moment a server reported, in the form the rest of the app uses.
+fn remote_timestamp(seconds: u32) -> Option<String> {
+    let timestamp = OffsetDateTime::from_unix_timestamp(i64::from(seconds)).ok()?;
+    crate::native_transport::format_utc_timestamp(timestamp).ok()
+}
+
+/// The permission bits of an entry, in the octal form the listing shows.
+fn remote_permissions(permissions: Option<u32>) -> Option<String> {
+    permissions.map(|permissions| format!("{:o}", permissions & 0o7777))
+}
+
+/// The last segment of a path, for the name a download is offered under.
+fn remote_basename(path: &[u8]) -> String {
+    let name = path
+        .iter()
+        .rposition(|byte| *byte == b'/')
+        .map(|position| &path[position + 1..])
+        .unwrap_or(path);
+    String::from_utf8_lossy(name).into_owned()
+}
 
 #[tauri::command]
 pub async fn terminal_workspace_sftp_list_directory(
@@ -18,52 +60,66 @@ pub async fn terminal_workspace_sftp_list_directory(
 ) -> Result<SftpDirectoryResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_ssh_host(&request.host)?;
-        let target_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.path,
-        );
-        let output =
-            with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
-                run_sftp_batch_commands(
-                    &request.host,
-                    context,
-                    &[format!("@ls -la {}", escape_sftp_argument(&target_path))],
-                )
-            })?;
+        let target_path = remote_path(&request.host, &request.path)?;
 
-        let mut entries = parse_sftp_directory_listing(&target_path, &output);
-        let link_paths: Vec<String> = entries
-            .iter()
-            .filter(|entry| entry.linked)
-            .map(|entry| entry.path.clone())
-            .collect();
-        if !link_paths.is_empty() {
-            let directories = with_native_ssh_control_session(
-                &request.host,
-                &next_native_session_id(),
-                |context| {
-                    let mut hits: Vec<String> = Vec::new();
-                    for path in &link_paths {
-                        if remote_path_is_directory(context, path) {
-                            hits.push(path.clone());
+        with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
+            let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
+            client.handshake()?;
+            // The server says where the directory really is, so the listing is
+            // of the directory the path names and not of a path this side
+            // guessed at.
+            let real_path = client.realpath(&target_path)?;
+            let listing = client.list_directory(&real_path)?;
+
+            let mut entries: Vec<RemoteFileEntry> = Vec::with_capacity(listing.len());
+            for entry in listing {
+                if entry.name.is_empty()
+                    || entry.name.as_slice() == b"."
+                    || entry.name.as_slice() == b".."
+                {
+                    continue;
+                }
+
+                let mut full_path = target_path.clone();
+                if !full_path.ends_with(b"/") {
+                    full_path.push(b'/');
+                }
+                full_path.extend_from_slice(&entry.name);
+
+                let file_type = entry.attributes.file_type();
+                let linked = file_type == SftpFileType::SymbolicLink;
+                let mut kind = if file_type == SftpFileType::Directory {
+                    "directory"
+                } else {
+                    "file"
+                };
+                if linked {
+                    // A link says that it is a link. Whether it points at a
+                    // directory is a question for the server, and the answer
+                    // decides whether the browser may go into it.
+                    if let Ok(target) = client.stat(&full_path, true) {
+                        if target.file_type() == SftpFileType::Directory {
+                            kind = "directory";
                         }
                     }
-                    Ok(hits)
-                },
-            )?;
-            for entry in entries.iter_mut() {
-                if entry.linked && directories.contains(&entry.path) {
-                    entry.kind = "directory".to_string();
                 }
-            }
-            // A link that turned out to be a directory belongs with the
-            // directories, as it does in the browser runtime.
-            sort_sftp_entries(&mut entries);
-        }
 
-        Ok(SftpDirectoryResponse {
-            entries,
-            path: target_path,
+                entries.push(RemoteFileEntry {
+                    kind: kind.to_string(),
+                    linked,
+                    modified_at: entry.attributes.modified_at.and_then(remote_timestamp),
+                    name: escape_remote_name(&entry.name),
+                    path: escape_remote_name(&full_path),
+                    permissions: remote_permissions(entry.attributes.permissions),
+                    size: entry.attributes.size.unwrap_or(0),
+                });
+            }
+            sort_sftp_entries(&mut entries);
+
+            Ok(SftpDirectoryResponse {
+                entries,
+                path: escape_remote_name(&target_path),
+            })
         })
     })
     .await
@@ -76,19 +132,15 @@ pub async fn terminal_workspace_sftp_create_directory(
 ) -> Result<BackendPathResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_ssh_host(&request.host)?;
-        let target_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.path,
-        );
+        let target_path = remote_path(&request.host, &request.path)?;
+
         with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
-            run_sftp_batch_commands(
-                &request.host,
-                context,
-                &[format!("@mkdir {}", escape_sftp_argument(&target_path))],
-            )
-            .map(|_| BackendPathResponse {
+            let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
+            client.handshake()?;
+            client.create_directory(&target_path)?;
+            Ok(BackendPathResponse {
                 ok: true,
-                path: target_path.clone(),
+                path: escape_remote_name(&target_path),
             })
         })
     })
@@ -102,27 +154,16 @@ pub async fn terminal_workspace_sftp_rename_entry(
 ) -> Result<BackendPathResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_ssh_host(&request.host)?;
-        let source_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.current_path,
-        );
-        let target_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.next_path,
-        );
+        let source_path = remote_path(&request.host, &request.current_path)?;
+        let target_path = remote_path(&request.host, &request.next_path)?;
+
         with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
-            run_sftp_batch_commands(
-                &request.host,
-                context,
-                &[format!(
-                    "@rename {} {}",
-                    escape_sftp_argument(&source_path),
-                    escape_sftp_argument(&target_path)
-                )],
-            )
-            .map(|_| BackendPathResponse {
+            let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
+            client.handshake()?;
+            client.rename(&source_path, &target_path)?;
+            Ok(BackendPathResponse {
                 ok: true,
-                path: target_path.clone(),
+                path: escape_remote_name(&target_path),
             })
         })
     })
@@ -136,21 +177,17 @@ pub async fn terminal_workspace_sftp_delete_entry(
 ) -> Result<BackendBooleanResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_ssh_host(&request.host)?;
-        let target_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.path,
-        );
+        let target_path = remote_path(&request.host, &request.path)?;
+
         with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
-            run_sftp_batch_commands(
-                &request.host,
-                context,
-                &[format!(
-                    "@{} {}",
-                    if request.is_directory { "rmdir" } else { "rm" },
-                    escape_sftp_argument(&target_path)
-                )],
-            )
-            .map(|_| BackendBooleanResponse {
+            let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
+            client.handshake()?;
+            if request.is_directory {
+                client.remove_directory(&target_path)?;
+            } else {
+                client.remove(&target_path)?;
+            }
+            Ok(BackendBooleanResponse {
                 ok: true,
                 pending: None,
             })
@@ -166,30 +203,26 @@ pub async fn terminal_workspace_sftp_upload_file(
 ) -> Result<BackendPathResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_ssh_host(&request.host)?;
-        let target_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.path,
-        );
+        // The name the queue showed is the name the file is written under, so
+        // it is the path the renderer sent. The name travels with the request
+        // as well, and it is what the path falls back to.
+        let requested = if request.path.trim().is_empty() {
+            request.filename.as_str()
+        } else {
+            request.path.as_str()
+        };
+        let target_path = remote_path(&request.host, requested)?;
         let contents = BASE64_STANDARD
             .decode(request.contents_base64.as_bytes())
             .map_err(|error| error.to_string())?;
+
         with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
-            let upload_path = context
-                .session_dir
-                .join(format!("upload-{}", sanitize_filename(&request.filename)));
-            fs::write(&upload_path, &contents).map_err(|error| error.to_string())?;
-            run_sftp_batch_commands(
-                &request.host,
-                context,
-                &[format!(
-                    "@put {} {}",
-                    escape_sftp_argument(&upload_path.to_string_lossy()),
-                    escape_sftp_argument(&target_path)
-                )],
-            )
-            .map(|_| BackendPathResponse {
+            let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
+            client.handshake()?;
+            client.write_file(&target_path, &contents)?;
+            Ok(BackendPathResponse {
                 ok: true,
-                path: target_path.clone(),
+                path: escape_remote_name(&target_path),
             })
         })
     })
@@ -203,28 +236,13 @@ pub async fn terminal_workspace_sftp_download_file(
 ) -> Result<BackendBinaryResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_ssh_host(&request.host)?;
-        let target_path = resolve_remote_path(
-            request.host.sftp_root.as_deref().unwrap_or("/"),
-            &request.path,
-        );
+        let target_path = remote_path(&request.host, &request.path)?;
+
         with_native_ssh_control_session(&request.host, &next_native_session_id(), |context| {
-            let filename = sanitize_filename(
-                target_path
-                    .rsplit('/')
-                    .find(|segment| !segment.is_empty())
-                    .unwrap_or("download"),
-            );
-            let download_path = context.session_dir.join(format!("download-{filename}"));
-            run_sftp_batch_commands(
-                &request.host,
-                context,
-                &[format!(
-                    "@get {} {}",
-                    escape_sftp_argument(&target_path),
-                    escape_sftp_argument(&download_path.to_string_lossy())
-                )],
-            )?;
-            let bytes = fs::read(download_path).map_err(|error| error.to_string())?;
+            let mut client = SftpClient::spawn(&context.config_path, &context.target_alias)?;
+            client.handshake()?;
+            let bytes = client.read_file(&target_path)?;
+            let filename = sanitize_filename(&remote_basename(&target_path));
             Ok(BackendBinaryResponse {
                 base64_body: BASE64_STANDARD.encode(bytes),
                 content_disposition: Some(format!("attachment; filename=\"{filename}\"")),

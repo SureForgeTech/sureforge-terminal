@@ -21,9 +21,9 @@ use serde_json::Value;
 
 use crate::native_transport::{
     build_environment_export_prefix, build_exec_command, build_interactive_shell_command,
-    get_channel_environment, normalize_remote_path, resolve_remote_path, sanitize_filename,
-    shell_single_quote,
+    get_channel_environment, sanitize_filename, shell_single_quote,
 };
+use crate::sftp_client::{normalize_remote_path_bytes, resolve_remote_path_bytes};
 use crate::{glob_match, CopyKeyToHostFailure, RemoteCommandFailure, SshFailureStage};
 
 fn fixture() -> Value {
@@ -172,7 +172,7 @@ fn normalize_remote_path_matches_the_shared_corpus() {
     for case in cases(&fixture, "normalizeRemotePath") {
         let input = text(case, "input");
         assert_eq!(
-            normalize_remote_path(&input),
+            String::from_utf8_lossy(&normalize_remote_path_bytes(input.as_bytes())),
             text(case, "expected"),
             "normalize_remote_path({input:?}) — {}",
             text(case, "why")
@@ -187,7 +187,10 @@ fn resolve_remote_path_matches_the_shared_corpus() {
         let root = text(case, "root");
         let input = text(case, "input");
         assert_eq!(
-            resolve_remote_path(&root, &input),
+            String::from_utf8_lossy(&resolve_remote_path_bytes(
+                root.as_bytes(),
+                input.as_bytes()
+            )),
             text(case, "expected"),
             "resolve_remote_path({root:?}, {input:?}) — {}",
             text(case, "why")
