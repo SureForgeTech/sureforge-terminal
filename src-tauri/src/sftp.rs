@@ -73,7 +73,10 @@ pub async fn terminal_workspace_sftp_list_directory(
 
             let mut entries: Vec<RemoteFileEntry> = Vec::with_capacity(listing.len());
             for entry in listing {
-                if entry.name.is_empty() || entry.name == b"." || entry.name == b".." {
+                if entry.name.is_empty()
+                    || entry.name.as_slice() == b"."
+                    || entry.name.as_slice() == b".."
+                {
                     continue;
                 }
 
