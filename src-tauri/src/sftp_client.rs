@@ -735,10 +735,6 @@ impl<'a> PacketReader<'a> {
         Ok(bytes)
     }
 
-    fn read_u8(&mut self) -> Result<u8, String> {
-        Ok(self.read_bytes(1)?[0])
-    }
-
     fn read_u32(&mut self) -> Result<u32, String> {
         let bytes = self.read_bytes(4)?;
         Ok(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
