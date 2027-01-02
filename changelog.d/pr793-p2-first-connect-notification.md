@@ -1,0 +1,1 @@
+- [FIX] a background tab whose first connection attempt fails notifies once, and the retries stay quiet (#800)

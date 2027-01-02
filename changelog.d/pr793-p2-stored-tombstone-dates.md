@@ -1,0 +1,1 @@
+- [FIX] a stored tombstone dated outside the store's retention or clock-skew window no longer wins a merge contest (#800)

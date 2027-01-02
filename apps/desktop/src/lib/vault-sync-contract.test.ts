@@ -479,6 +479,74 @@ describe("vault sync contract", () => {
     });
   });
 
+  it("refuses dates it cannot read instead of accepting the envelope", async () => {
+    // Every bound below is compared with Date.parse, and NaN sorts before
+    // nothing and after nothing: each comparison silently came out false, so
+    // an unreadable date used to fall through to "active" and be accepted.
+    const envelope = await buildVaultSyncEnvelope(baseBundle, {
+      algorithm: "AES-256-GCM",
+      keyId: "wrap-key-1",
+      nonce: "nonce-value",
+      ciphertext: "ciphertext-value",
+      authTag: "auth-tag-value",
+    });
+    const trustedKey = {
+      keyId: "wrap-key-1",
+      algorithm: "AES-256-GCM" as const,
+      validFrom: "2026-04-01T00:00:00.000Z",
+      rotateAfter: null,
+      retireAfter: null,
+      allowedVaultIds: null,
+      replacementKeyIds: [],
+    };
+    const policy = {
+      schema: "terminal-workspace-sync-trust" as const,
+      version: 1 as const,
+      allowUnknownKeys: false,
+      trustedKeys: [trustedKey],
+    };
+
+    expect(
+      evaluateVaultSyncEnvelopeTrust(
+        { ...envelope, header: { ...envelope.header, exportedAt: "not-a-date" } },
+        policy
+      )
+    ).toMatchObject({ accepted: false, status: "invalid_timestamp" });
+
+    expect(
+      evaluateVaultSyncEnvelopeTrust(envelope, {
+        ...policy,
+        trustedKeys: [{ ...trustedKey, validFrom: "someday" }],
+      })
+    ).toMatchObject({ accepted: false, status: "invalid_timestamp" });
+
+    expect(
+      evaluateVaultSyncEnvelopeTrust(envelope, {
+        ...policy,
+        trustedKeys: [{ ...trustedKey, retireAfter: "eventually" }],
+      })
+    ).toMatchObject({ accepted: false, status: "invalid_timestamp" });
+
+    expect(
+      evaluateVaultSyncEnvelopeTrust(envelope, {
+        ...policy,
+        trustedKeys: [{ ...trustedKey, rotateAfter: "soon" }],
+      })
+    ).toMatchObject({ accepted: false, status: "invalid_timestamp" });
+
+    expect(evaluateVaultSyncEnvelopeTrust(envelope, policy, "whenever")).toMatchObject({
+      accepted: false,
+      status: "invalid_timestamp",
+    });
+
+    // The readable case is untouched: the same envelope with its own export
+    // time is still accepted.
+    expect(evaluateVaultSyncEnvelopeTrust(envelope, policy)).toMatchObject({
+      accepted: true,
+      status: "active",
+    });
+  });
+
   it("rejects retired, unknown, and vault-mismatched keys", async () => {
     const envelope = await buildVaultSyncEnvelope(baseBundle, {
       algorithm: "AES-256-GCM",
