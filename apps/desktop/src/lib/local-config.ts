@@ -11,6 +11,8 @@ import { useTransfersStore } from "../store/transfers-store";
 import {
   compactDeletionMap,
   useVaultSyncStore,
+  VAULT_TOMBSTONE_MAX_FUTURE_SKEW_MS,
+  VAULT_TOMBSTONE_RETENTION_DAYS,
   type VaultDeletionEntry,
   type VaultDeletionMap,
 } from "../store/vault-sync-store";
@@ -537,22 +539,41 @@ function mergeCollection<T extends { id: string; updatedAt: string }>(
       // tie at the top — or any missing/unparseable timestamp — surfaces as
       // a conflict, never a silent deletion, because the local record may
       // be newer than both the tombstone and the imported copy.
+      //
+      // A local copy and an imported copy that are byte-identical are one
+      // write event, not two: their agreement is not a disagreement, so an
+      // older tombstone must not be reported as a conflict against a record
+      // the merge would leave exactly as it is.
+      const identicalCopies =
+        localRecord !== undefined &&
+        importedRecord !== undefined &&
+        stableSerialize(localRecord) === stableSerialize(importedRecord);
       const contest = resolveMergeWriteContest([
         ...(localRecord
           ? [{ kind: "local" as const, time: parseMergeEventTime(localRecord.updatedAt) }]
           : []),
-        ...(importedRecord
+        ...(importedRecord && !identicalCopies
           ? [{ kind: "imported" as const, time: parseMergeEventTime(importedRecord.updatedAt) }]
           : []),
         { kind: "deletion", time: parseMergeEventTime(deletion.deletedAt) },
       ]);
 
       if (contest.outcome === "win" && contest.winner === "deletion") {
-        section.removed += 1;
+        // The store holding no record for this id means the deletion already
+        // happened: the tombstone only stops the bundle's copy from being
+        // added, so the preview must not claim a removal.
+        if (localRecord) {
+          section.removed += 1;
+        } else {
+          section.unchanged += 1;
+        }
         continue;
       }
 
       if (contest.outcome === "win" && contest.winner === "imported" && importedRecord) {
+        // identicalCopies never reaches here: with two identical copies the
+        // contest is one record event against the tombstone, so only "local"
+        // or "deletion" can win.
         mergedRecords.push(importedRecord);
         section.updated += 1;
         continue;
@@ -560,20 +581,27 @@ function mergeCollection<T extends { id: string; updatedAt: string }>(
 
       if (contest.outcome === "win" && contest.winner === "local" && localRecord) {
         mergedRecords.push(localRecord);
-        section.retainedLocal += 1;
+        if (identicalCopies) {
+          section.unchanged += 1;
+        } else {
+          section.retainedLocal += 1;
+        }
         continue;
       }
 
       // Conflict: the tombstone tied with, or cannot be ordered against, a
       // live record. Under "prefer-imported" the imported copy wins when the
-      // bundle carries one; otherwise the local record survives and the
-      // caller's block/prompt decides.
+      // bundle carries one; a bundle that carries no copy of the record has
+      // nothing to prefer, so the local record survives. Otherwise the local
+      // record survives and the caller's block/prompt decides.
       section.conflicts += 1;
       section.conflictingIds.push(id);
 
       if (conflictResolution === "prefer-imported") {
         if (importedRecord) {
           mergedRecords.push(importedRecord);
+        } else if (localRecord) {
+          mergedRecords.push(localRecord);
         }
         continue;
       }
@@ -635,12 +663,44 @@ function mergeCollection<T extends { id: string; updatedAt: string }>(
   };
 }
 
+// Stored tombstones reach a merge exactly as an older build left them on
+// disk: every write path compacts them, rehydration does not. Apply the
+// store's own date policy to the read — a date outside the retention window
+// or past the clock-skew tolerance is not evidence of a deletion, so it must
+// not win a contest for its id — but keep a date nothing can read, so it
+// still surfaces as a conflict instead of silently resurrecting a record.
+function readStoredDeletions(): VaultDeletionMap {
+  const stored = useVaultSyncStore.getState().deletions;
+  const now = Date.now();
+  const oldestAllowed = now - VAULT_TOMBSTONE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  const newestAllowed = now + VAULT_TOMBSTONE_MAX_FUTURE_SKEW_MS;
+  const dateChecked = (entries: VaultDeletionEntry[]) =>
+    entries.filter((entry) => {
+      const deletedAtMs = Date.parse(entry.deletedAt);
+      if (Number.isNaN(deletedAtMs)) {
+        return true;
+      }
+      return deletedAtMs >= oldestAllowed && deletedAtMs <= newestAllowed;
+    });
+
+  return {
+    hosts: dateChecked(stored.hosts),
+    keys: dateChecked(stored.keys),
+    snippets: dateChecked(stored.snippets),
+    knownHosts: dateChecked(stored.knownHosts),
+    identities: dateChecked(stored.identities),
+  };
+}
+
 function buildMergePlan(
   localCollections: PreparedLocalConfigCollections,
   importedCollections: PreparedLocalConfigCollections,
   importedDeletions: PreparedLocalConfigDeletions
 ): LocalConfigMergePlan {
-  const localDeletions = useVaultSyncStore.getState().deletions;
+  // Stored tombstones are date-checked before they are allowed to order a
+  // merge, so a far-future one an older build wrote cannot win every contest
+  // for its id. See readStoredDeletions.
+  const localDeletions = readStoredDeletions();
   const mergedHosts = mergeCollection(
     localCollections.hosts,
     importedCollections.hosts,
@@ -720,10 +780,12 @@ function mergePreparedCollections(
   importedDeletions: PreparedLocalConfigDeletions,
   conflictResolution: "block" | "keep-local" | "prefer-imported" = "block"
 ) {
-  // Local tombstones participate in the merge: a record deleted on this
+  // Stored tombstones participate in the merge: a record deleted on this
   // device must not come back just because the imported bundle was exported
-  // before the deletion happened.
-  const localDeletions = useVaultSyncStore.getState().deletions;
+  // before the deletion happened. They are date-checked on the way in, for
+  // the same reason buildMergePlan is: a stored tombstone an older build
+  // wrote outside the window the store allows is not evidence of a deletion.
+  const localDeletions = readStoredDeletions();
   const mergedHosts = mergeCollection(
     localCollections.hosts,
     importedCollections.hosts,

@@ -23,7 +23,10 @@ function sortTrustedKeys(keys: VaultSyncTrustedKey[]) {
   });
 }
 
-function normalizeTrustedKey(key: VaultSyncTrustedKey): VaultSyncTrustedKey {
+function normalizeTrustedKey(
+  key: VaultSyncTrustedKey,
+  normalizeTimestamp: (value: string) => string = normalizeVaultSyncTimestamp
+): VaultSyncTrustedKey {
   const normalizeOptionalIds = (ids: string[] | null) =>
     ids ? Array.from(new Set(ids.filter(Boolean))).sort((left, right) => left.localeCompare(right)) : null;
 
@@ -32,14 +35,33 @@ function normalizeTrustedKey(key: VaultSyncTrustedKey): VaultSyncTrustedKey {
     // Persist only the canonical form the trust-policy importer reads back:
     // a hand-typed "2026-04-01T00:00:00+00:00" or ".123456Z" would otherwise
     // be stored verbatim and rejected by parseVaultSyncTrustPolicy on import.
-    validFrom: normalizeVaultSyncTimestamp(key.validFrom),
-    rotateAfter: key.rotateAfter === null ? null : normalizeVaultSyncTimestamp(key.rotateAfter),
-    retireAfter: key.retireAfter === null ? null : normalizeVaultSyncTimestamp(key.retireAfter),
+    validFrom: normalizeTimestamp(key.validFrom),
+    rotateAfter: key.rotateAfter === null ? null : normalizeTimestamp(key.rotateAfter),
+    retireAfter: key.retireAfter === null ? null : normalizeTimestamp(key.retireAfter),
     allowedVaultIds: normalizeOptionalIds(key.allowedVaultIds),
     replacementKeyIds: Array.from(new Set(key.replacementKeyIds.filter(Boolean))).sort((left, right) =>
       left.localeCompare(right)
     ),
   };
+}
+
+// A stored date that cannot be read is kept exactly as it was stored.
+// Dropping the key would silently withdraw trust the user granted, and
+// evaluateVaultSyncEnvelopeTrust refuses unreadable dates on its own.
+function normalizeStoredTimestamp(value: string): string {
+  try {
+    return normalizeVaultSyncTimestamp(value);
+  } catch {
+    return value;
+  }
+}
+
+function normalizeStoredTrustedKey(key: VaultSyncTrustedKey): VaultSyncTrustedKey {
+  if (!key || typeof key !== "object" || typeof key.validFrom !== "string") {
+    return key;
+  }
+
+  return normalizeTrustedKey(key, normalizeStoredTimestamp);
 }
 
 function createEmptyTrustPolicy(): VaultSyncTrustPolicy {
@@ -95,7 +117,7 @@ export const useVaultSyncTrustStore = create<VaultSyncTrustState>()(
             schema: "terminal-workspace-sync-trust",
             version: 1,
             allowUnknownKeys: policy.allowUnknownKeys,
-            trustedKeys: sortTrustedKeys(policy.trustedKeys.map(normalizeTrustedKey)),
+            trustedKeys: sortTrustedKeys(policy.trustedKeys.map((key) => normalizeTrustedKey(key))),
           },
         }),
     }),
@@ -105,6 +127,33 @@ export const useVaultSyncTrustStore = create<VaultSyncTrustState>()(
       storage: createJSONStorage(() =>
         typeof window === "undefined" ? fallbackStorage : createMigratingLocalStorage()
       ),
+      // The loose-date clean-up used to run only on the way out (upsert and
+      // replace), so a policy an older build had already written kept its
+      // hand-typed timestamps for as long as it stayed on disk: the settings
+      // screen showed the loose form and an export of it could not be
+      // re-imported. Run the same clean-up on the way back in.
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<VaultSyncTrustState> | undefined;
+        if (!persisted?.policy || !Array.isArray(persisted.policy.trustedKeys)) {
+          return { ...currentState, ...persisted };
+        }
+
+        try {
+          return {
+            ...currentState,
+            ...persisted,
+            policy: {
+              ...persisted.policy,
+              trustedKeys: sortTrustedKeys(persisted.policy.trustedKeys.map(normalizeStoredTrustedKey)),
+            },
+          };
+        } catch {
+          // Persisted state that is not shaped like a policy loads the way it
+          // was stored rather than failing the store; nothing is normalized,
+          // and the evaluator refuses the dates it cannot read.
+          return { ...currentState, ...persisted };
+        }
+      },
       partialize: (state) => ({
         policy: state.policy,
       }),

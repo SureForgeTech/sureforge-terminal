@@ -84,4 +84,29 @@ describe("useDisconnectNotifications", () => {
     act(() => useSessionsStore.getState().setPaneState(pane.id, "disconnected", "interrupted again"));
     expect(fireNotification).toHaveBeenCalledTimes(2);
   });
+
+  it("notifies when a background tab's first connection attempt fails", () => {
+    const pane = createSessionPane(sampleHosts[0]);
+    const tab = createSessionTab(sampleHosts[0], pane);
+    // A new pane starts at "connecting" and never reaches "connected": in a
+    // tab the user is not looking at, this failure has no other reporter.
+    useSessionsStore.setState({
+      ...baseSessionState,
+      tabs: [tab],
+      activeTabId: "some-other-tab",
+      panes: { [pane.id]: { ...pane, connectionState: "connecting" } },
+    });
+
+    renderHook(() => useDisconnectNotifications());
+    expect(fireNotification).not.toHaveBeenCalled();
+
+    act(() => useSessionsStore.getState().setPaneState(pane.id, "error", "connect failed"));
+    expect(fireNotification).toHaveBeenCalledTimes(1);
+
+    // The retry loop cycles connecting -> error; that is still one failure
+    // streak, so it stays at one notice until the pane connects.
+    act(() => useSessionsStore.getState().setPaneState(pane.id, "connecting"));
+    act(() => useSessionsStore.getState().setPaneState(pane.id, "error", "connect failed"));
+    expect(fireNotification).toHaveBeenCalledTimes(1);
+  });
 });

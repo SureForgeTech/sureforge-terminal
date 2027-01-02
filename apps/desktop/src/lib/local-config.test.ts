@@ -491,7 +491,9 @@ describe("local config", () => {
     // The tombstone survives so the deletion keeps propagating.
     expect(useVaultSyncStore.getState().deletions.hosts.map((entry) => entry.id)).toContain("host-x");
     expect(summary.hostCount).toBe(0);
-    expect(summary.mergePlan?.hosts).toMatchObject({ added: 0, removed: 1 });
+    // The store already holds no record for host-x, so nothing is removed:
+    // the tombstone only keeps the bundle's copy from coming back.
+    expect(summary.mergePlan?.hosts).toMatchObject({ added: 0, removed: 0, unchanged: 1 });
   });
 
   it("resurrects a locally deleted record when the imported copy is newer than the deletion", () => {
@@ -1214,5 +1216,162 @@ describe("local config", () => {
         }
       }
     }
+
+    // Stored tombstones are read back exactly as an older build wrote them:
+    // every write path compacts, rehydration does not. A date past the
+    // clock-skew window is not evidence of a deletion, so it must not win a
+    // merge contest it cannot support.
+    it("ignores a stored tombstone dated beyond the clock-skew window", () => {
+      useAppStore.getState().setVaultId("vault-current");
+      useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+      setLocalRecord("hosts", makeHost(LOCAL_MARKER, "2026-03-29T10:00:00.000Z"));
+      const skewed: VaultDeletionMap = {
+        hosts: [{ id: RECORD_ID, deletedAt: "2099-01-01T00:00:00.000Z" }],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      };
+      useVaultSyncStore.setState({ deletions: skewed });
+
+      const summary = applyImportedLocalConfigBundle(
+        buildContestBundle("hosts", makeHost(IMPORTED_MARKER, "2026-03-29T10:30:00.000Z")),
+        { mode: "merge" }
+      );
+
+      expect(markerOf(readRecord("hosts"))).toBe(IMPORTED_MARKER);
+      expect(summary.mergePlan?.hosts).toMatchObject({
+        added: 0,
+        removed: 0,
+        updated: 1,
+        conflicts: 0,
+      });
+      expect(useVaultSyncStore.getState().deletions.hosts).toEqual([]);
+    });
+
+    // A bundle that carries no copy of the record has nothing to prefer.
+    // "prefer imported" resolves the records it does carry; it must not
+    // delete a local record it never mentions because a local tombstone
+    // cannot be ordered against it.
+    it("prefer-imported keeps a local record the bundle never mentions", () => {
+      const emptyBundle = () => ({
+        app: "terminal-workspace" as const,
+        version: 6 as const,
+        exportedAt: "2026-03-29T14:00:00.000Z",
+        vault: {
+          schema: "local-first-vault" as const,
+          vaultId: "vault-current",
+          sourceDeviceId: "device-remote",
+          snapshotId: "snapshot-next",
+          baseSnapshotId: "snapshot-current",
+        },
+        deletions: {
+          hosts: [],
+          keys: [],
+          snippets: [],
+          knownHosts: [],
+          identities: [],
+        } as VaultDeletionMap,
+        hosts: [],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      });
+      const leftoverTombstone = (deletedAt: string): VaultDeletionMap => ({
+        hosts: [{ id: RECORD_ID, deletedAt }],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      });
+
+      // A leftover tombstone that ties with the local edit.
+      useAppStore.getState().setVaultId("vault-current");
+      useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+      setLocalRecord("hosts", makeHost(LOCAL_MARKER, STAMP_TIMES.same));
+      useVaultSyncStore.setState({ deletions: leftoverTombstone(STAMP_TIMES.same) });
+
+      applyImportedLocalConfigBundle(emptyBundle(), {
+        mode: "merge",
+        conflictResolution: "prefer-imported",
+      });
+      expect(markerOf(readRecord("hosts"))).toBe(LOCAL_MARKER);
+
+      // The same contest with a local date nothing can read.
+      useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+      setLocalRecord("hosts", makeHost(LOCAL_MARKER, ""));
+      useVaultSyncStore.setState({ deletions: leftoverTombstone(STAMP_TIMES.same) });
+
+      applyImportedLocalConfigBundle(emptyBundle(), {
+        mode: "merge",
+        conflictResolution: "prefer-imported",
+      });
+      expect(markerOf(readRecord("hosts"))).toBe(LOCAL_MARKER);
+    });
+
+    // The preview must describe what the import would change, not what the
+    // tombstone says: a record the store no longer holds is not removed, and
+    // two byte-identical copies do not disagree with each other.
+    it("preview counts an already-deleted record as unchanged, not removed", () => {
+      useAppStore.getState().setVaultId("vault-current");
+      useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+      useHostsStore.setState({ ...baseHostState, hosts: [] });
+      useVaultSyncStore.setState({
+        deletions: {
+          hosts: [{ id: RECORD_ID, deletedAt: STAMP_TIMES.newer }],
+          keys: [],
+          snippets: [],
+          knownHosts: [],
+          identities: [],
+        },
+      });
+
+      const analysis = inspectImportedLocalConfigBundle(
+        buildContestBundle("hosts", makeHost(IMPORTED_MARKER, STAMP_TIMES.older))
+      );
+
+      expect(analysis.mergePlan?.hosts).toMatchObject({
+        added: 0,
+        removed: 0,
+        unchanged: 1,
+        conflicts: 0,
+      });
+    });
+
+    it("preview counts identical copies under an older tombstone as unchanged, not conflicted", () => {
+      // knownHosts, not hosts: the import path normalises host records on the
+      // way in and leaves the local ones alone, so two host copies that say
+      // the same thing still serialise differently. The trust collection is
+      // carried verbatim on both sides.
+      useAppStore.getState().setVaultId("vault-current");
+      useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+      const record = makeKnownHost(LOCAL_MARKER, STAMP_TIMES.same);
+      setLocalRecord("knownHosts", record);
+      useVaultSyncStore.setState({
+        deletions: {
+          hosts: [],
+          keys: [],
+          snippets: [],
+          knownHosts: [{ id: RECORD_ID, deletedAt: STAMP_TIMES.older }],
+          identities: [],
+        },
+      });
+
+      const analysis = inspectImportedLocalConfigBundle(
+        buildContestBundle("knownHosts", { ...record })
+      );
+
+      expect(analysis.mergePlan?.knownHosts).toMatchObject({
+        added: 0,
+        updated: 0,
+        removed: 0,
+        retainedLocal: 0,
+        unchanged: 1,
+        conflicts: 0,
+        conflictingIds: [],
+      });
+      expect(analysis.mergePlan?.hasConflicts).toBe(false);
+    });
   });
 });

@@ -102,6 +102,11 @@ export interface VaultSyncTrustPolicy {
 
 export interface VaultSyncTrustAnalysis {
   accepted: boolean;
+  /**
+   * `invalid_timestamp` means a date the decision was asked to order on
+   * could not be read. It is always `accepted: false`: an unreadable bound
+   * must never fall through to "active".
+   */
   status:
     | "active"
     | "rotating"
@@ -109,7 +114,8 @@ export interface VaultSyncTrustAnalysis {
     | "not_yet_valid"
     | "unknown"
     | "vault_mismatch"
-    | "algorithm_mismatch";
+    | "algorithm_mismatch"
+    | "invalid_timestamp";
   matchedKeyId: string | null;
   replacementKeyIds: string[];
   reason: string | null;
@@ -431,8 +437,34 @@ export function evaluateVaultSyncEnvelopeTrust(
   // ISO strings may mix whole-second and fractional-second forms, which
   // sort wrongly lexicographically (".450Z" < "Z"). Compare instants.
   const exportedAtMs = Date.parse(envelope.header.exportedAt);
+  const validFromMs = Date.parse(matchedKey.validFrom);
+  const retireAfterMs =
+    matchedKey.retireAfter === null ? null : Date.parse(matchedKey.retireAfter);
+  const rotateAfterMs =
+    matchedKey.rotateAfter === null ? null : Date.parse(matchedKey.rotateAfter);
+  const nowMs = Date.parse(now);
 
-  if (exportedAtMs < Date.parse(matchedKey.validFrom)) {
+  // A date this function cannot read makes every comparison below silently
+  // false — NaN sorts before nothing and after nothing — so an envelope with
+  // an unreadable export time or a trusted key with unreadable bounds would
+  // fall through to "active" and be accepted. Refuse instead.
+  if (
+    Number.isNaN(exportedAtMs) ||
+    Number.isNaN(validFromMs) ||
+    Number.isNaN(nowMs) ||
+    (retireAfterMs !== null && Number.isNaN(retireAfterMs)) ||
+    (rotateAfterMs !== null && Number.isNaN(rotateAfterMs))
+  ) {
+    return {
+      accepted: false,
+      status: "invalid_timestamp",
+      matchedKeyId: matchedKey.keyId,
+      replacementKeyIds: matchedKey.replacementKeyIds,
+      reason: "A trust-policy or envelope timestamp could not be read.",
+    };
+  }
+
+  if (exportedAtMs < validFromMs) {
     return {
       accepted: false,
       status: "not_yet_valid",
@@ -442,7 +474,7 @@ export function evaluateVaultSyncEnvelopeTrust(
     };
   }
 
-  if (matchedKey.retireAfter && exportedAtMs > Date.parse(matchedKey.retireAfter)) {
+  if (retireAfterMs !== null && exportedAtMs > retireAfterMs) {
     return {
       accepted: false,
       status: "retired",
@@ -452,7 +484,7 @@ export function evaluateVaultSyncEnvelopeTrust(
     };
   }
 
-  if (matchedKey.rotateAfter && Date.parse(now) >= Date.parse(matchedKey.rotateAfter)) {
+  if (rotateAfterMs !== null && nowMs >= rotateAfterMs) {
     return {
       accepted: true,
       status: "rotating",
