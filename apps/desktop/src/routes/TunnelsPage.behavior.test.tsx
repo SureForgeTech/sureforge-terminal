@@ -135,6 +135,39 @@ it("refreshes Tunnels after stopping a forward inside the modal", async () => {
   expect(deleteLocalForward).toHaveBeenCalledWith("forward-existing");
 });
 
+it("marks a forward that is published beyond this machine", async () => {
+  const [host] = sampleHosts;
+  const pane = connectedPane(host, "session-a");
+  useHostsStore.setState({ hosts: [host] });
+  useSessionsStore.setState({
+    tabs: [createSessionTab(host, pane)],
+    panes: { [pane.id]: pane },
+  });
+  vi.mocked(listLocalForwards).mockImplementation(async () => ({
+    forwards: [
+      {
+        id: "forward-exposed",
+        sessionId: "session-a",
+        direction: "local" as const,
+        localHost: "0.0.0.0",
+        localPort: 15432,
+        remoteHost: "127.0.0.1",
+        remotePort: 5432,
+        createdAt: "2026-12-22T00:00:00.000Z",
+        exposedToNetwork: true,
+      },
+    ],
+  }));
+
+  render(<MemoryRouter><TunnelsPage /></MemoryRouter>);
+
+  // The Tunnels page lists the same forwards as the port forward panel, so
+  // a forward that is published beyond this machine is marked here too.
+  const row = await screen.findByTestId("tunnel-row");
+  expect(within(row).getByText("Exposed to the network")).toBeTruthy();
+  expect(row.textContent).toContain("0.0.0.0:15432");
+});
+
 it("identifies split panes and same-name tabs by tab and pane position", async () => {
   const [firstHost, secondHost] = sampleHosts;
   const localHost = createLocalShellHostRecord();
