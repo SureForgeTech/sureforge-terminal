@@ -1,0 +1,1 @@
+- [FIX] vault-sync trust refuses a timestamp it cannot read instead of accepting the envelope (#800)

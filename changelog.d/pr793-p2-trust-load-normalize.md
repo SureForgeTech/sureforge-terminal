@@ -1,0 +1,1 @@
+- [FIX] a saved vault-sync trust policy has its timestamps canonicalized when it is read back, not only when it is saved (#800)

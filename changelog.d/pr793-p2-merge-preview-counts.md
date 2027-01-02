@@ -1,0 +1,1 @@
+- [FIX] the merge preview counts an already-deleted record as unchanged and stops calling identical copies a conflict (#800)
