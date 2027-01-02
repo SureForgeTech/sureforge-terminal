@@ -108,45 +108,6 @@ fn validate_user_owned_key_path_against_roots(
     }
 }
 
-pub(crate) fn normalize_remote_path(pathname: &str) -> String {
-    let mut segments = Vec::new();
-
-    for segment in pathname.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                let _ = segments.pop();
-            }
-            _ => segments.push(segment),
-        }
-    }
-
-    if segments.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{}", segments.join("/"))
-    }
-}
-
-pub(crate) fn resolve_remote_path(root_path: &str, pathname: &str) -> String {
-    if pathname.trim().is_empty() {
-        return normalize_remote_path(root_path);
-    }
-
-    if pathname.starts_with('/') {
-        return normalize_remote_path(pathname);
-    }
-
-    let base = root_path.trim_end_matches('/');
-    let combined = if base.is_empty() || base == "/" {
-        format!("/{pathname}")
-    } else {
-        format!("{base}/{pathname}")
-    };
-
-    normalize_remote_path(&combined)
-}
-
 pub(crate) fn sanitize_filename(value: &str) -> String {
     let sanitized = value
         .chars()

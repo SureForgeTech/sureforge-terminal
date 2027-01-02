@@ -7874,11 +7874,32 @@ mod tests {
 
     #[test]
     fn resolves_remote_paths_relative_to_the_sftp_root() {
-        assert_eq!(resolve_remote_path("/srv", "releases/../logs"), "/srv/logs");
-        assert_eq!(resolve_remote_path("/srv", "/var/tmp"), "/var/tmp");
-        assert_eq!(resolve_remote_path("/", "../../etc"), "/etc");
         assert_eq!(
-            resolve_remote_path("/srv/sftp", "uploads/../etc/passwd"),
+            String::from_utf8_lossy(&crate::sftp_client::resolve_remote_path_bytes(
+                b"/srv",
+                b"releases/../logs"
+            )),
+            "/srv/logs"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&crate::sftp_client::resolve_remote_path_bytes(
+                b"/srv",
+                b"/var/tmp"
+            )),
+            "/var/tmp"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&crate::sftp_client::resolve_remote_path_bytes(
+                b"/",
+                b"../../etc"
+            )),
+            "/etc"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&crate::sftp_client::resolve_remote_path_bytes(
+                b"/srv/sftp",
+                b"uploads/../etc/passwd"
+            )),
             "/srv/sftp/etc/passwd"
         );
     }
