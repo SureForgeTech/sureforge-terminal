@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { closeSession } from "../../lib/backend-runtime";
 import { createBackendSession } from "../../lib/api";
 import { buildBackendConnection } from "../../lib/connections";
 import { canRestoreSessionWithoutPrompt } from "../../lib/runtime-secrets";
@@ -76,6 +77,16 @@ export function SessionRestoreManager() {
             buildBackendConnection(host, knownHosts)
           )
             .then(({ sessionId }) => {
+              // The tab may have been closed while the connect was in
+              // flight; the pane is then gone and setPaneBackendSession
+              // would silently no-op, leaking the backend (SSH) session on
+              // the remote host. Close it instead.
+              if (!useSessionsStore.getState().panes[pane.id]) {
+                void closeSession(sessionId).catch(() => {
+                  // The session may already be gone; nothing else to clean up.
+                });
+                return;
+              }
               setPaneBackendSession(pane.id, sessionId);
             })
             .catch((error) => {

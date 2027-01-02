@@ -29,6 +29,11 @@ export interface VaultDeletionMap {
 export const VAULT_TOMBSTONE_RETENTION_DAYS = 90;
 export const VAULT_TOMBSTONE_MAX_ENTRIES_PER_KIND = 256;
 const VAULT_TOMBSTONE_RETENTION_MS = VAULT_TOMBSTONE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+// Tombstones from a clock-skewed or crafted bundle can be dated far in the
+// future; the retention cutoff only moves with the wall clock, so such an
+// entry would be kept indefinitely and would win every merge for its id.
+// Allow a generous skew window, drop anything beyond it.
+export const VAULT_TOMBSTONE_MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
 
 function sortDeletionEntries(entries: VaultDeletionEntry[]) {
   return [...entries].sort((left, right) => right.deletedAt.localeCompare(left.deletedAt));
@@ -47,7 +52,11 @@ export function compactDeletionEntries(
     }
 
     const deletedAtMs = Date.parse(entry.deletedAt);
-    if (Number.isNaN(deletedAtMs) || deletedAtMs < cutoff) {
+    if (
+      Number.isNaN(deletedAtMs) ||
+      deletedAtMs < cutoff ||
+      deletedAtMs > now + VAULT_TOMBSTONE_MAX_FUTURE_SKEW_MS
+    ) {
       continue;
     }
 

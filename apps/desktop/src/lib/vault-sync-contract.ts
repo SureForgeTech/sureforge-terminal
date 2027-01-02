@@ -175,6 +175,23 @@ function isTimestampString(value: unknown): value is string {
   );
 }
 
+/**
+ * Canonicalize a hand-typed or imported timestamp to the strict form
+ * isTimestampString accepts (millisecond-precision UTC). Throws when the
+ * text is not a real timestamp, so callers can persist only values their
+ * own importer will read back.
+ */
+export function normalizeVaultSyncTimestamp(value: string): string {
+  const trimmed = value.trim();
+  const parsedMs = Date.parse(trimmed);
+
+  if (!trimmed || Number.isNaN(parsedMs)) {
+    throw new Error(`Invalid vault sync timestamp: "${value}".`);
+  }
+
+  return new Date(parsedMs).toISOString();
+}
+
 function isTrustedKey(value: unknown): value is VaultSyncTrustedKey {
   return (
     isRecord(value) &&
@@ -411,7 +428,11 @@ export function evaluateVaultSyncEnvelopeTrust(
     };
   }
 
-  if (envelope.header.exportedAt < matchedKey.validFrom) {
+  // ISO strings may mix whole-second and fractional-second forms, which
+  // sort wrongly lexicographically (".450Z" < "Z"). Compare instants.
+  const exportedAtMs = Date.parse(envelope.header.exportedAt);
+
+  if (exportedAtMs < Date.parse(matchedKey.validFrom)) {
     return {
       accepted: false,
       status: "not_yet_valid",
@@ -421,7 +442,7 @@ export function evaluateVaultSyncEnvelopeTrust(
     };
   }
 
-  if (matchedKey.retireAfter && envelope.header.exportedAt > matchedKey.retireAfter) {
+  if (matchedKey.retireAfter && exportedAtMs > Date.parse(matchedKey.retireAfter)) {
     return {
       accepted: false,
       status: "retired",
@@ -431,7 +452,7 @@ export function evaluateVaultSyncEnvelopeTrust(
     };
   }
 
-  if (matchedKey.rotateAfter && now >= matchedKey.rotateAfter) {
+  if (matchedKey.rotateAfter && Date.parse(now) >= Date.parse(matchedKey.rotateAfter)) {
     return {
       accepted: true,
       status: "rotating",

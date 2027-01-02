@@ -1,4 +1,9 @@
 import { sampleHosts } from "../types/host";
+import type { HostRecord } from "../types/host";
+import type { IdentityRecord } from "../types/identity";
+import type { KeyRecord } from "../types/key";
+import type { KnownHostRecord } from "../types/known-host";
+import type { SnippetRecord } from "../types/snippet";
 import { useConnectionSecretPromptStore } from "../store/connection-secret-prompt-store";
 import { useConnectionSecretsStore, getHostConnectionSecrets, forgetCachedConnectionSecrets } from "../store/connection-secrets-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +24,7 @@ import { useTransfersStore } from "../store/transfers-store";
 import {
   useVaultSyncStore,
   VAULT_TOMBSTONE_RETENTION_DAYS,
+  type VaultDeletionMap,
 } from "../store/vault-sync-store";
 
 const baseHostState = useHostsStore.getState();
@@ -422,6 +428,134 @@ describe("local config", () => {
     expect(useAppStore.getState().lastAppliedSnapshotId).toBe("snapshot-next");
   });
 
+  it("keeps a locally deleted record deleted when a merge bundle still carries it", () => {
+    useAppStore.getState().setVaultId("vault-current");
+    useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+    // The host was deleted on this device after the bundle's copy was last
+    // edited, leaving a local tombstone the merge must honor.
+    useHostsStore.setState({ ...baseHostState, hosts: [] });
+    useVaultSyncStore.getState().markDeleted("hosts", "host-x", "2026-03-29T12:00:00.000Z");
+
+    const bundle: LocalConfigBundle = {
+      app: "terminal-workspace",
+      version: 6,
+      identities: [],
+      exportedAt: "2026-03-29T13:00:00.000Z",
+      vault: {
+        schema: "local-first-vault",
+        vaultId: "vault-current",
+        sourceDeviceId: "device-remote",
+        snapshotId: "snapshot-next",
+        baseSnapshotId: "snapshot-current",
+      },
+      deletions: {
+        hosts: [],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      },
+      hosts: [
+        {
+          id: "host-x",
+          label: "Deleted locally",
+          protocol: "ssh",
+          hostname: "10.0.0.10",
+          username: "ops",
+          port: 22,
+          authMethod: "privateKey",
+          privateKeyPath: "/tmp/id_x",
+          group: "Ops",
+          tags: [],
+          note: "",
+          favorite: false,
+          keyLabel: "Key X",
+          hostKeyPolicy: "allowUnknown",
+          agentForwarding: false,
+          environment: {},
+          sftpRoot: "/srv",
+          snippetCount: 0,
+          forwardingCount: 0,
+          createdAt: "2026-03-29T10:00:00.000Z",
+          updatedAt: "2026-03-29T10:30:00.000Z", // older than the local tombstone
+        },
+      ],
+      keys: [],
+      snippets: [],
+      knownHosts: [],
+    };
+
+    const summary = applyImportedLocalConfigBundle(bundle, { mode: "merge" });
+
+    expect(useHostsStore.getState().hosts).toEqual([]);
+    // The tombstone survives so the deletion keeps propagating.
+    expect(useVaultSyncStore.getState().deletions.hosts.map((entry) => entry.id)).toContain("host-x");
+    expect(summary.hostCount).toBe(0);
+    expect(summary.mergePlan?.hosts).toMatchObject({ added: 0, removed: 1 });
+  });
+
+  it("resurrects a locally deleted record when the imported copy is newer than the deletion", () => {
+    useAppStore.getState().setVaultId("vault-current");
+    useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+    useHostsStore.setState({ ...baseHostState, hosts: [] });
+    useVaultSyncStore.getState().markDeleted("hosts", "host-x", "2026-03-29T12:00:00.000Z");
+
+    const bundle: LocalConfigBundle = {
+      app: "terminal-workspace",
+      version: 6,
+      identities: [],
+      exportedAt: "2026-03-29T13:00:00.000Z",
+      vault: {
+        schema: "local-first-vault",
+        vaultId: "vault-current",
+        sourceDeviceId: "device-remote",
+        snapshotId: "snapshot-next",
+        baseSnapshotId: "snapshot-current",
+      },
+      deletions: {
+        hosts: [],
+        keys: [],
+        snippets: [],
+        knownHosts: [],
+        identities: [],
+      },
+      hosts: [
+        {
+          id: "host-x",
+          label: "Edited remotely after deletion",
+          protocol: "ssh",
+          hostname: "10.0.0.10",
+          username: "ops",
+          port: 22,
+          authMethod: "privateKey",
+          privateKeyPath: "/tmp/id_x",
+          group: "Ops",
+          tags: [],
+          note: "",
+          favorite: false,
+          keyLabel: "Key X",
+          hostKeyPolicy: "allowUnknown",
+          agentForwarding: false,
+          environment: {},
+          sftpRoot: "/srv",
+          snippetCount: 0,
+          forwardingCount: 0,
+          createdAt: "2026-03-29T10:00:00.000Z",
+          updatedAt: "2026-03-29T12:30:00.000Z", // newer than the local tombstone
+        },
+      ],
+      keys: [],
+      snippets: [],
+      knownHosts: [],
+    };
+
+    const summary = applyImportedLocalConfigBundle(bundle, { mode: "merge" });
+
+    expect(useHostsStore.getState().hosts.map((host) => host.id)).toEqual(["host-x"]);
+    expect(summary.hostCount).toBe(1);
+    expect(summary.mergePlan?.hosts).toMatchObject({ added: 0, updated: 1 });
+  });
+
   it("allows same-vault merge conflicts to resolve toward local or imported records", () => {
     useAppStore.getState().setVaultId("vault-current");
     useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
@@ -807,5 +941,278 @@ describe("local config", () => {
         knownHosts: [],
       })
     ).toThrow("Config import failed: unsupported config version.");
+  });
+
+  // #793 independent-review P0: a merge import must weigh the local record,
+  // the imported copy and the tombstone together. The newest write wins; a
+  // tie at the top, or a missing timestamp anywhere, is a conflict — never
+  // a silent deletion of a record that may be newer than both rivals.
+  describe("merge tombstone contests", () => {
+    type MergeStamp = "older" | "same" | "newer" | "missing";
+    type MergeWinner = "local" | "imported" | "removed" | "conflict";
+    type MergeCollectionKind = "hosts" | "keys" | "snippets" | "knownHosts" | "identities";
+
+    const RECORD_ID = "rec-contested";
+    const LOCAL_MARKER = "local-copy";
+    const IMPORTED_MARKER = "imported-copy";
+    const STAMPS: MergeStamp[] = ["older", "same", "newer", "missing"];
+    const STAMP_TIMES: Record<Exclude<MergeStamp, "missing">, string> = {
+      older: "2026-03-29T11:00:00.000Z",
+      same: "2026-03-29T12:00:00.000Z",
+      newer: "2026-03-29T13:00:00.000Z",
+    };
+    const stampOf = (stamp: MergeStamp) => (stamp === "missing" ? "" : STAMP_TIMES[stamp]);
+
+    // Spec oracle, written straight from the rule: the newest present
+    // timestamp wins; a tie at the top, or a missing timestamp anywhere,
+    // is a conflict (which "keep-local" resolves to the local copy).
+    function expectedWinner(local: MergeStamp, imported: MergeStamp, deletion: MergeStamp): MergeWinner {
+      if (local === "missing" || imported === "missing" || deletion === "missing") {
+        return "conflict";
+      }
+      const times = [
+        Date.parse(STAMP_TIMES[local]),
+        Date.parse(STAMP_TIMES[imported]),
+        Date.parse(STAMP_TIMES[deletion]),
+      ];
+      const newest = Math.max(...times);
+      if (times.filter((time) => time === newest).length !== 1) {
+        return "conflict";
+      }
+      if (times[2] === newest) {
+        return "removed";
+      }
+      return times[1] === newest ? "imported" : "local";
+    }
+
+    const makeHost = (marker: string, updatedAt: string): HostRecord => ({
+      id: RECORD_ID,
+      label: marker,
+      protocol: "ssh",
+      hostname: "10.0.0.10",
+      username: "ops",
+      port: 22,
+      authMethod: "privateKey",
+      privateKeyPath: "/tmp/id_fixture",
+      group: "Ops",
+      tags: [],
+      note: "",
+      favorite: false,
+      keyLabel: "Fixture Key",
+      hostKeyPolicy: "allowUnknown",
+      agentForwarding: false,
+      environment: {},
+      sftpRoot: "/srv",
+      snippetCount: 0,
+      forwardingCount: 0,
+      createdAt: "2026-03-29T10:00:00.000Z",
+      updatedAt,
+    });
+
+    const makeKey = (marker: string, updatedAt: string): KeyRecord => ({
+      id: RECORD_ID,
+      label: marker,
+      algorithm: "ED25519",
+      bits: 256,
+      fingerprint: "SHA256:fixture",
+      comment: "",
+      privateKeyPath: "/tmp/id_fixture",
+      source: "imported",
+      hasPassphrase: false,
+      assignedHostIds: [],
+      createdAt: "2026-03-29T10:00:00.000Z",
+      updatedAt,
+    });
+
+    const makeSnippet = (marker: string, updatedAt: string): SnippetRecord => ({
+      id: RECORD_ID,
+      title: marker,
+      description: "",
+      command: "uptime",
+      tags: [],
+      targetHostIds: [],
+      createdAt: "2026-03-29T10:00:00.000Z",
+      updatedAt,
+    });
+
+    const makeKnownHost = (marker: string, updatedAt: string): KnownHostRecord => ({
+      id: RECORD_ID,
+      hostname: "10.0.0.20",
+      port: 22,
+      algorithm: "ssh-ed25519",
+      publicKey: marker,
+      fingerprint: "SHA256:fixture",
+      trustedAt: "2026-03-29T10:00:00.000Z",
+      updatedAt,
+    });
+
+    const makeIdentity = (marker: string, updatedAt: string): IdentityRecord => ({
+      id: RECORD_ID,
+      label: marker,
+      username: "ops",
+      authMethod: "privateKey",
+      privateKeyPath: "/tmp/id_fixture",
+      hasPassphrase: false,
+      comment: "",
+      source: "imported",
+      createdAt: "2026-03-29T10:00:00.000Z",
+      updatedAt,
+    });
+
+    const makers = {
+      hosts: makeHost,
+      keys: makeKey,
+      snippets: makeSnippet,
+      knownHosts: makeKnownHost,
+      identities: makeIdentity,
+    } as const;
+
+    function setLocalRecord(kind: MergeCollectionKind, record: { id: string; updatedAt: string }) {
+      switch (kind) {
+        case "hosts":
+          useHostsStore.setState({ ...baseHostState, hosts: [record as HostRecord] });
+          break;
+        case "keys":
+          useKeysStore.setState({ ...baseKeyState, keys: [record as KeyRecord] });
+          break;
+        case "snippets":
+          useSnippetsStore.setState({ ...baseSnippetState, snippets: [record as SnippetRecord] });
+          break;
+        case "knownHosts":
+          useKnownHostsStore.setState({ ...baseKnownHostState, knownHosts: [record as KnownHostRecord] });
+          break;
+        case "identities":
+          useIdentitiesStore.setState({ ...baseIdentitiesState, identities: [record as IdentityRecord] });
+          break;
+      }
+    }
+
+    function readRecord(kind: MergeCollectionKind) {
+      switch (kind) {
+        case "hosts":
+          return useHostsStore.getState().hosts.find((record) => record.id === RECORD_ID);
+        case "keys":
+          return useKeysStore.getState().keys.find((record) => record.id === RECORD_ID);
+        case "snippets":
+          return useSnippetsStore.getState().snippets.find((record) => record.id === RECORD_ID);
+        case "knownHosts":
+          return useKnownHostsStore.getState().knownHosts.find((record) => record.id === RECORD_ID);
+        case "identities":
+          return useIdentitiesStore.getState().identities.find((record) => record.id === RECORD_ID);
+      }
+    }
+
+    function markerOf(record: unknown): string | null {
+      const fields = record as { label?: unknown; title?: unknown; publicKey?: unknown };
+      if (typeof fields.label === "string") {
+        return fields.label;
+      }
+      if (typeof fields.title === "string") {
+        return fields.title;
+      }
+      return typeof fields.publicKey === "string" ? fields.publicKey : null;
+    }
+
+    function buildContestBundle(
+      kind: MergeCollectionKind,
+      record: { id: string; updatedAt: string }
+    ): LocalConfigBundle {
+      return {
+        app: "terminal-workspace",
+        version: 6,
+        exportedAt: "2026-03-29T14:00:00.000Z",
+        vault: {
+          schema: "local-first-vault",
+          vaultId: "vault-current",
+          sourceDeviceId: "device-remote",
+          snapshotId: "snapshot-next",
+          baseSnapshotId: "snapshot-current",
+        },
+        deletions: { hosts: [], keys: [], snippets: [], knownHosts: [], identities: [] },
+        hosts: kind === "hosts" ? [record as HostRecord] : [],
+        keys: kind === "keys" ? [record as KeyRecord] : [],
+        snippets: kind === "snippets" ? [record as SnippetRecord] : [],
+        knownHosts: kind === "knownHosts" ? [record as KnownHostRecord] : [],
+        identities: kind === "identities" ? [record as IdentityRecord] : [],
+      };
+    }
+
+    // Store-action regression for the review repro: a delete in a second
+    // window leaves a tombstone; a later group rename bumps the host's
+    // updatedAt past both the tombstone and the pre-delete copy the bundle
+    // still carries. The merge must keep the edited host.
+    it("keeps a host edited after its deletion when the bundle carries an older copy", () => {
+      useAppStore.getState().setVaultId("vault-current");
+      useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+      useHostsStore.setState({
+        ...baseHostState,
+        hosts: [makeHost(LOCAL_MARKER, "2026-03-29T10:00:00.000Z")],
+      });
+      useVaultSyncStore.getState().markDeleted("hosts", RECORD_ID, "2026-03-29T12:00:00.000Z");
+      useHostsStore.getState().renameGroup("Ops", "Prod");
+
+      const summary = applyImportedLocalConfigBundle(
+        buildContestBundle("hosts", makeHost(IMPORTED_MARKER, "2026-03-29T10:30:00.000Z")),
+        { mode: "merge" }
+      );
+
+      const host = useHostsStore.getState().hosts.find((record) => record.id === RECORD_ID);
+      expect(host?.group).toBe("Prod");
+      expect(host?.label).toBe(LOCAL_MARKER);
+      expect(summary.mergePlan?.hosts).toMatchObject({ removed: 0, updated: 0, conflicts: 0, retainedLocal: 1 });
+    });
+
+    const kinds = Object.keys(makers) as MergeCollectionKind[];
+    for (const kind of kinds) {
+      for (const local of STAMPS) {
+        for (const imported of STAMPS) {
+          for (const deletion of STAMPS) {
+            const expected = expectedWinner(local, imported, deletion);
+            it(`${kind}: local=${local} imported=${imported} deletion=${deletion} -> ${expected}`, () => {
+              useAppStore.getState().setVaultId("vault-current");
+              useAppStore.getState().setLastAppliedSnapshotId("snapshot-current");
+              setLocalRecord(kind, makers[kind](LOCAL_MARKER, stampOf(local)));
+              // The tombstone is injected into the raw local deletion map:
+              // every store write path compacts tombstones, which drops a
+              // missing deletedAt, so only raw persisted state (as an older
+              // build could leave behind) can carry one into the merge.
+              const deletions: VaultDeletionMap = {
+                hosts: [],
+                keys: [],
+                snippets: [],
+                knownHosts: [],
+                identities: [],
+              };
+              deletions[kind] = [{ id: RECORD_ID, deletedAt: stampOf(deletion) }];
+              useVaultSyncStore.setState({ deletions });
+
+              const summary = applyImportedLocalConfigBundle(
+                buildContestBundle(kind, makers[kind](IMPORTED_MARKER, stampOf(imported))),
+                { mode: "merge", conflictResolution: "keep-local" }
+              );
+
+              const surviving = readRecord(kind);
+              if (expected === "removed") {
+                expect(surviving).toBeUndefined();
+              } else {
+                const expectedMarker = expected === "imported" ? IMPORTED_MARKER : LOCAL_MARKER;
+                expect(markerOf(surviving)).toBe(expectedMarker);
+              }
+
+              const section = summary.mergePlan?.[kind];
+              if (expected === "removed") {
+                expect(section).toMatchObject({ removed: 1, conflicts: 0 });
+              } else if (expected === "imported") {
+                expect(section).toMatchObject({ updated: 1, conflicts: 0 });
+              } else if (expected === "local") {
+                expect(section).toMatchObject({ retainedLocal: 1, conflicts: 0 });
+              } else {
+                expect(section).toMatchObject({ conflicts: 1, conflictingIds: [RECORD_ID] });
+              }
+            });
+          }
+        }
+      }
+    }
   });
 });

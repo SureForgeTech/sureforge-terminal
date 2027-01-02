@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createMigratingLocalStorage } from "../lib/persistence";
-import type { VaultSyncTrustPolicy, VaultSyncTrustedKey } from "../lib/vault-sync-contract";
+import {
+  normalizeVaultSyncTimestamp,
+  type VaultSyncTrustPolicy,
+  type VaultSyncTrustedKey,
+} from "../lib/vault-sync-contract";
 
 const fallbackStorage: StateStorage = {
   getItem: () => null,
@@ -25,6 +29,12 @@ function normalizeTrustedKey(key: VaultSyncTrustedKey): VaultSyncTrustedKey {
 
   return {
     ...key,
+    // Persist only the canonical form the trust-policy importer reads back:
+    // a hand-typed "2026-04-01T00:00:00+00:00" or ".123456Z" would otherwise
+    // be stored verbatim and rejected by parseVaultSyncTrustPolicy on import.
+    validFrom: normalizeVaultSyncTimestamp(key.validFrom),
+    rotateAfter: key.rotateAfter === null ? null : normalizeVaultSyncTimestamp(key.rotateAfter),
+    retireAfter: key.retireAfter === null ? null : normalizeVaultSyncTimestamp(key.retireAfter),
     allowedVaultIds: normalizeOptionalIds(key.allowedVaultIds),
     replacementKeyIds: Array.from(new Set(key.replacementKeyIds.filter(Boolean))).sort((left, right) =>
       left.localeCompare(right)
