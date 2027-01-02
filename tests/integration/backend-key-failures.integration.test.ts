@@ -116,6 +116,22 @@ describe("browser backend key failures", () => {
     expect(result.body.reason).toBe("path-required");
   });
 
+  it("names an unsupported key type instead of a generic failure", async () => {
+    // The native shell answers a key type it cannot generate with
+    // "unsupported-key-type"; the browser backend rewrote it to
+    // "worker-failed", so a wrong request was reported as a server fault.
+    const result = await post("/api/backend/keys/generate", {
+      comment: "test",
+      passphrase: "",
+      path: join(workDir, "unsupported_key"),
+      type: "dsa",
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.error).not.toBe("Internal server error.");
+    expect(result.body.reason).toBe("unsupported-key-type");
+  });
+
   it("asks for a key path when the request carries none", async () => {
     const result = await post("/api/backend/keys/generate", {
       comment: "test",

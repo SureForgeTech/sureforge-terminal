@@ -27,6 +27,7 @@ export const KEY_OPERATION_FAILURE_REASONS = Object.freeze([
   "private-key-write-failed",
   "ssh-keygen-failed",
   "invalid-key-metadata",
+  "unsupported-key-type",
   "worker-failed",
 ]);
 
@@ -47,6 +48,7 @@ const STATUS_BY_REASON = Object.freeze({
   "private-key-write-failed": 500,
   "ssh-keygen-failed": 500,
   "invalid-key-metadata": 500,
+  "unsupported-key-type": 400,
   "worker-failed": 500,
 });
 
