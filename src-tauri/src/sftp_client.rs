@@ -242,6 +242,9 @@ impl SftpClient {
         let handle = self.open_directory(path, deadline)?;
         let mut entries: Vec<SftpDirectoryEntry> = Vec::new();
         let result = loop {
+            // Every request has its own deadline, so a directory with a great
+            // many entries is not cut short by the whole listing.
+            let deadline = self.deadline();
             let (packet_type, body) =
                 match self.request(SSH_FXP_READDIR, &encode_string(&handle), deadline) {
                     Ok(response) => response,
@@ -358,6 +361,9 @@ impl SftpClient {
         let result = (|| -> Result<(), String> {
             let mut offset = 0u64;
             while offset < contents.len() as u64 {
+                // Every request has its own deadline, so a transfer that takes
+                // a long time is not cut short by the whole operation.
+                let deadline = self.deadline();
                 let end = usize::min(contents.len(), offset as usize + TRANSFER_CHUNK);
                 let mut write_payload = encode_string(&handle);
                 write_payload.extend_from_slice(&offset.to_be_bytes());
@@ -390,6 +396,9 @@ impl SftpClient {
             let mut contents: Vec<u8> = Vec::new();
             let mut offset = 0u64;
             loop {
+                // Every request has its own deadline, so a transfer that takes
+                // a long time is not cut short by the whole operation.
+                let deadline = self.deadline();
                 let mut read_payload = encode_string(&handle);
                 read_payload.extend_from_slice(&offset.to_be_bytes());
                 read_payload.extend_from_slice(&(TRANSFER_CHUNK as u32).to_be_bytes());

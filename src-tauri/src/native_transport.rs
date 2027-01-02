@@ -1403,27 +1403,6 @@ pub(crate) fn drain_exited_process_output(
     captured.push_str(&decoder.finish());
 }
 
-/// How long one sftp command may take before the batch gives up. Listing,
-/// mkdir, rename and delete keep the control timeout. A transfer gets the
-/// budgets the browser runtime uses (backend-deadline.mjs): 222 s for an
-/// upload (about 48 MiB at a pessimistic 256 KiB/s, the browser runtime's
-/// request cap; the native path has no such cap, so a larger upload over a
-/// slow link can still time out) and a 30-minute ceiling for a download,
-/// whose size is not known up front. The browser runtime also stops a
-/// download after 30 s with no data; the native path cannot see progress, so
-/// it has only the ceiling, and a server that stays connected but stops
-/// sending holds a download for up to 30 minutes (keep-alives still end a
-/// dead connection in about 45 s). With `-q` sftp prints nothing while a transfer runs,
-/// so there is no progress to measure; the fixed 15 s used to cut off any
-/// transfer that took longer and leave a partial remote file.
-pub(crate) fn sftp_command_timeout(command: &str) -> Duration {
-    match command.split_whitespace().next().unwrap_or("") {
-        "put" => Duration::from_millis(222_000),
-        "get" => Duration::from_millis(1_800_000),
-        _ => Duration::from_millis(NATIVE_SSH_CONTROL_READY_TIMEOUT_MS),
-    }
-}
-
 pub(crate) fn open_native_ssh_control_session(
     host: &BackendHostConnection,
     session_label: &str,
@@ -2229,16 +2208,6 @@ mod tests {
         let mut remote = forward_request("remote", 443, 0);
         assign_local_forward_port(&mut remote).unwrap();
         assert_eq!(remote.remote_port, 0);
-    }
-
-    #[test]
-    fn sftp_transfers_get_longer_time_limits_than_other_commands() {
-        let control = Duration::from_millis(NATIVE_SSH_CONTROL_READY_TIMEOUT_MS);
-        assert_eq!(sftp_command_timeout(""), control);
-        assert_eq!(sftp_command_timeout("ls -la /d"), control);
-        assert_eq!(sftp_command_timeout("mkdir /d"), control);
-        assert_eq!(sftp_command_timeout("put /l /r"), Duration::from_secs(222));
-        assert_eq!(sftp_command_timeout("get /r /l"), Duration::from_secs(1800));
     }
 
     #[test]
