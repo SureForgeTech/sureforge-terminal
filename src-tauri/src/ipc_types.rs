@@ -90,6 +90,11 @@ pub struct RemoteFileEntry {
     pub path: String,
     pub permissions: Option<String>,
     pub size: u64,
+    /// Why no action can be offered on this entry, when none can. The native
+    /// listing reads the directory as text, and a name the text cannot
+    /// describe faithfully would send an action to another file. Such an
+    /// entry is listed with this reason and nothing else.
+    pub action_blocked_reason: Option<String>,
 }
 
 #[derive(Serialize)]

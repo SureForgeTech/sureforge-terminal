@@ -251,9 +251,13 @@ export function FileBrowser({ host }: FileBrowserProps) {
   }, [entries, search]);
 
   const selectedPath = selectedEntry?.path;
-  const canDownload = selectedEntry?.kind === "file";
-  const canRename = Boolean(selectedEntry);
-  const canDelete = Boolean(selectedEntry);
+  // An entry the listing could not read is listed, but no action may be
+  // offered on it: the path it carries was built from a name that may belong
+  // to another file.
+  const selectedBlockedReason = selectedEntry?.actionBlockedReason ?? undefined;
+  const canDownload = selectedEntry?.kind === "file" && !selectedBlockedReason;
+  const canRename = Boolean(selectedEntry) && !selectedBlockedReason;
+  const canDelete = Boolean(selectedEntry) && !selectedBlockedReason;
 
   const runTransfer = async (
     values: Parameters<typeof queueTransfer>[0],
@@ -605,6 +609,11 @@ export function FileBrowser({ host }: FileBrowserProps) {
                 ? `${selectedEntry.kind} · ${selectedEntry.path} · ${formatBytes(selectedEntry.size)}`
                 : "Select a file or folder to run operations."}
             </p>
+            {selectedBlockedReason ? (
+              <p className="mt-1 text-[11px] text-amber-300">
+                {selectedBlockedReason} No action is offered on this entry.
+              </p>
+            ) : null}
           </div>
           <input
             value={search}
@@ -664,7 +673,7 @@ export function FileBrowser({ host }: FileBrowserProps) {
                 onSelect={setSelectedEntry}
                 onOpen={(entry) => {
                   setSelectedEntry(entry);
-                  if (entry.kind === "directory") {
+                  if (entry.kind === "directory" && !entry.actionBlockedReason) {
                     navigateToPath(entry.path);
                   }
                 }}
